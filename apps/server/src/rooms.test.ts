@@ -69,9 +69,15 @@ function create(name = 'Ayşe') {
   mgr.handle(c, { t: 'create', name });
   return { c, joined: c.last('joined') };
 }
-function join_(code: string, name: string) {
+/** Ask to join, then let the room's host approve (every join now needs the host's OK). */
+function join_(code: string, name: string, approve = true) {
   const c = new FakeClient();
   mgr.handle(c, { t: 'join', code, name });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const room = (mgr as any).rooms.get(String(code).trim().toUpperCase());
+  const req = room && [...room.requests.values()].find((r: { client: FakeClient }) => r.client === c);
+  const host = room?.clients.get(room.hostSeat);
+  if (approve && req && host) mgr.handle(host, { t: 'approve', id: req.id });
   return c;
 }
 
@@ -358,3 +364,44 @@ describe('persistence', () => {
     expect(store.loadRoom(joined.code)?.status).toBe('playing');
   });
 });
+
+describe('host approval', () => {
+  it('a join waits for the host; approve gives a seat, reject turns it away', () => {
+    const { c: host, joined } = create('Ayşe');
+    const a = join_(joined.code, 'Bora', false);
+    expect(a.last('pending')).toMatchObject({ code: joined.code, name: 'Bora' });
+    expect(a.sent.some((m) => m.t === 'joined')).toBe(false);
+    const room1 = host.last('room').room;
+    expect(room1.members).toHaveLength(1);
+    expect(room1.requests).toHaveLength(1);
+    const id = room1.requests![0]!.id;
+    expect(room1.requests![0]!.name).toBe('Bora');
+
+    // only the host may decide
+    const b = join_(joined.code, 'Cem', false);
+    mgr.handle(b, { t: 'approve', id });
+    expect(b.last('error').code).toBe('notInRoom');
+
+    mgr.handle(host, { t: 'approve', id });
+    expect(a.last('joined').seat).toBe(1);
+    const idB = host.last('room').room.requests!.find((r) => r.name === 'Cem')!.id;
+    mgr.handle(host, { t: 'reject', id: idB });
+    expect(b.last('error').code).toBe('rejected');
+    expect(host.last('room').room.members.map((m: { name: string }) => m.name)).toEqual(['Ayşe', 'Bora']);
+    expect(host.last('room').room.requests).toEqual([]);
+    mgr.handle(host, { t: 'approve', id: idB });
+    expect(host.last('error').code).toBe('requestGone');
+  });
+
+  it('a waiting device that disconnects or leaves drops its request', () => {
+    const { c: host, joined } = create('Ayşe');
+    const a = join_(joined.code, 'Bora', false);
+    expect(host.last('room').room.requests).toHaveLength(1);
+    mgr.disconnect(a);
+    expect(host.last('room').room.requests).toHaveLength(0);
+    const b = join_(joined.code, 'Cem', false);
+    mgr.handle(b, { t: 'leave' });
+    expect(host.last('room').room.requests).toHaveLength(0);
+  });
+});
+

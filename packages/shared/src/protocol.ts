@@ -25,8 +25,18 @@ export interface RoomInfo {
   members: Member[];
   /** standard: 4, large: 6 */
   maxPlayers: number;
+  /** Join requests waiting for the host's approval (lobby only). */
+  requests?: JoinRequest[];
   createdAt: number;
   updatedAt: number;
+}
+
+export interface JoinRequest {
+  id: string;
+  name: string;
+  /** Rough device description from the browser, e.g. "Android telefon", "Windows bilgisayar". */
+  device: string;
+  ts: number;
 }
 
 export interface ChatMessage {
@@ -55,7 +65,9 @@ export type ClientMsg =
   | { t: 'chat'; text: string }
   | { t: 'pause' } // host: playing -> paused
   | { t: 'unpause' } // host: paused -> playing
-  | { t: 'leave' } // lobby: frees the seat. In game: just disconnects (seat is kept).
+  | { t: 'leave' } // lobby: frees the seat. In game: just disconnects (seat is kept). While pending: cancels the request.
+  | { t: 'approve'; id: string } // host, lobby only: let a waiting device in
+  | { t: 'reject'; id: string } // host, lobby only: turn a waiting device away
   | { t: 'ping' };
 
 // ----- server -> client -----
@@ -72,6 +84,8 @@ export type ServerMsg =
       view: PlayerView | null; // null while in lobby
     }
   | { t: 'room'; room: RoomInfo }
+  /** `join` was received; the device waits until the host approves (then `joined`) or rejects (error `rejected`). */
+  | { t: 'pending'; code: string; name: string }
   | { t: 'state'; view: PlayerView; events: GameEvent[] }
   | { t: 'chat'; msg: ChatMessage }
   | { t: 'error'; code: ServerErrorCode; message?: string }
@@ -89,6 +103,8 @@ export type ServerErrorCode =
   | 'tooManyPlayers'
   | 'colorTaken'
   | 'badRequest'
+  | 'rejected'
+  | 'requestGone'
   // plus any ActionError code from the engine, forwarded verbatim
   | (string & {});
 

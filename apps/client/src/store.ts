@@ -49,6 +49,8 @@ interface Store {
   takeBack: () => void;
   code: string | null;
   seat: Seat | null;
+  /** Waiting for the host to approve our join request. */
+  pending: { code: string; name: string } | null;
   room: RoomInfo | null;
   view: PlayerView | null;
   chat: ChatMessage[];
@@ -121,7 +123,7 @@ export const useStore = create<Store>((set, get) => {
 
   const resetRoom = () =>
     set({
-      conn: 'idle', replaced: false, code: null, seat: null, room: null, view: null, chat: [], log: [],
+      conn: 'idle', replaced: false, code: null, seat: null, pending: null, room: null, view: null, chat: [], log: [],
       mode: null, lastBuilt: null, panelOpen: false, unreadChat: 0, unreadLog: 0,
     });
 
@@ -161,6 +163,7 @@ export const useStore = create<Store>((set, get) => {
   const handle = (msg: ServerMsg) => {
     switch (msg.t) {
       case 'joined': {
+        set({ pending: null });
         const name = msg.room.members.find((m) => m.seat === msg.seat)?.name ?? get().settings.name;
         saveSeat({ code: msg.code, token: msg.token, name });
         intent = { t: 'resume', code: msg.code, token: msg.token };
@@ -179,6 +182,10 @@ export const useStore = create<Store>((set, get) => {
         });
         break;
       }
+      case 'pending':
+        set({ pending: { code: msg.code, name: msg.name } });
+        setUrlRoom(msg.code);
+        break;
       case 'room':
         set({ room: msg.room });
         break;
@@ -314,6 +321,7 @@ export const useStore = create<Store>((set, get) => {
     },
     code: demoData?.room.code ?? null,
     seat: demoData ? 0 : null,
+    pending: null,
     room: demoData?.room ?? null,
     view: demoData?.view ?? null,
     chat: demoData?.chat ?? [],

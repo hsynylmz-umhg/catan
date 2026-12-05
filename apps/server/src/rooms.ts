@@ -32,6 +32,18 @@ export interface Client {
   close(): void;
   code?: string;
   seat?: Seat;
+  /** Short device description shown to the host with a join request. */
+  device?: string;
+  /** Set while this connection waits for the host's approval. */
+  pending?: { code: string; id: string };
+}
+
+interface PendingJoin {
+  id: string;
+  name: string;
+  device: string;
+  ts: number;
+  client: Client;
 }
 
 interface Room {
@@ -51,6 +63,8 @@ interface Room {
   chatTimes: Map<Seat, number[]>;
   /** Last time a client was attached or detached (for eviction). */
   lastActive: number;
+  /** Join requests waiting for the host (runtime only). */
+  requests: Map<string, PendingJoin>;
 }
 
 export interface ManagerOptions {
@@ -63,6 +77,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const MAX_SEATS = 6;
 const MAX_NAME = 20;
 const MAX_CHAT = 300;
+const MAX_REQUESTS = 8;
 const CHAT_BURST = 5;
 const CHAT_WINDOW_MS = 3_000;
 export const EVICT_MS = 10 * 60_000;
@@ -100,6 +115,7 @@ export class RoomManager {
 
   /** The connection went away. */
   disconnect(client: Client): void {
+    if (client.pending) this.cancelPending(client);
     const room = client.code ? this.rooms.get(client.code) : undefined;
     const seat = client.seat;
     client.code = undefined;
@@ -174,7 +190,12 @@ export class RoomManager {
       case 'unpause':
         return this.onPause(client, false);
       case 'leave':
+        if (client.pending) return this.cancelPending(client);
         return this.onLeave(client);
+      case 'approve':
+        return this.onDecide(client, msg.id, true);
+      case 'reject':
+        return this.onDecide(client, msg.id, false);
       default:
         return this.err(client, 'badRequest');
     }
@@ -182,7 +203,7 @@ export class RoomManager {
 
   private onCreate(client: Client, rawName: unknown): void {
     const name = cleanName(rawName);
-    if (!name || client.code) return this.err(client, 'badRequest');
+    if (!name || client.code || client.pending) return this.err(client, 'badRequest');
     let code: string;
     do code = randomCode();
     while (this.rooms.has(code) || this.store.roomExists(code));
@@ -202,6 +223,7 @@ export class RoomManager {
       actionSeq: 0,
       chatTimes: new Map(),
       lastActive: now,
+      requests: new Map(),
     };
     this.rooms.set(code, room);
     this.save(room);
@@ -210,29 +232,67 @@ export class RoomManager {
     this.sendJoined(room, 0);
   }
 
+  /** A join only files a request; the host lets the device in with `approve`. */
   private onJoin(client: Client, rawCode: unknown, rawName: unknown): void {
     const base = cleanName(rawName);
-    if (!base || typeof rawCode !== 'string' || client.code) return this.err(client, 'badRequest');
+    if (!base || typeof rawCode !== 'string' || client.code || client.pending) return this.err(client, 'badRequest');
     const room = this.getRoom(rawCode);
     if (!room) return this.err(client, 'roomNotFound');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
     if (room.members.length >= MAX_SEATS) return this.err(client, 'roomFull');
+    if (room.requests.size >= MAX_REQUESTS) return this.err(client, 'roomFull');
+    const id = newToken().slice(0, 10);
+    room.requests.set(id, { id, name: base, device: client.device ?? '?', ts: this.now(), client });
+    client.pending = { code: room.code, id };
+    this.log(`room ${room.code}: join request from "${base}" (${client.device ?? '?'})`);
+    client.send({ t: 'pending', code: room.code, name: base });
+    this.broadcastRoom(room);
+  }
+
+  private onDecide(client: Client, rawId: unknown, approve: boolean): void {
+    const ctx = this.ctx(client);
+    if (!ctx) return;
+    const { room, member } = ctx;
+    if (room.hostSeat !== member.seat) return this.err(client, 'notHost');
+    if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
+    const req = typeof rawId === 'string' ? room.requests.get(rawId) : undefined;
+    if (!req) return this.err(client, 'requestGone');
+    room.requests.delete(req.id);
+    req.client.pending = undefined;
+    if (!approve) {
+      this.log(`room ${room.code}: rejected "${req.name}"`);
+      req.client.send({ t: 'error', code: 'rejected' });
+      return this.broadcastRoom(room);
+    }
+    if (room.members.length >= MAX_SEATS) {
+      req.client.send({ t: 'error', code: 'roomFull' });
+      return this.broadcastRoom(room);
+    }
     const seats = new Set(room.members.map((m) => m.seat));
     let seat = 0;
     while (seats.has(seat)) seat++;
     const used = new Set(room.members.map((m) => m.color));
     const color = PLAYER_COLORS.find((c) => !used.has(c))!;
-    const name = uniqueName(base, room.members.map((m) => m.name));
+    const name = uniqueName(req.name, room.members.map((m) => m.name));
     room.members.push({ seat, name, color, token: newToken() });
     room.members.sort((a, b) => a.seat - b.seat);
     this.touch(room);
-    this.attach(room, seat, client);
+    this.attach(room, seat, req.client);
+    this.log(`room ${room.code}: approved "${name}"`);
     this.sendJoined(room, seat);
     this.broadcastRoom(room);
   }
 
+  private cancelPending(client: Client): void {
+    const p = client.pending;
+    client.pending = undefined;
+    if (!p) return;
+    const room = this.rooms.get(p.code);
+    if (room?.requests.delete(p.id)) this.broadcastRoom(room);
+  }
+
   private onResume(client: Client, rawCode: unknown, token: unknown): void {
-    if (typeof rawCode !== 'string' || typeof token !== 'string' || client.code) return this.err(client, 'badRequest');
+    if (typeof rawCode !== 'string' || typeof token !== 'string' || client.code || client.pending) return this.err(client, 'badRequest');
     const room = this.getRoom(rawCode);
     if (!room) return this.err(client, 'roomNotFound');
     const member = room.members.find((m) => m.token === token);
@@ -459,6 +519,7 @@ export class RoomManager {
       actionSeq: seqs.actions,
       chatTimes: new Map(),
       lastActive: this.now(),
+      requests: new Map(),
     };
     this.rooms.set(code, room);
     return room;
@@ -489,6 +550,7 @@ export class RoomManager {
       config: room.config,
       members: room.members.map((m) => ({ seat: m.seat, name: m.name, color: m.color, connected: room.clients.has(m.seat) })),
       maxPlayers: maxPlayers(room.config.mapSize),
+      requests: [...room.requests.values()].map(({ id, name, device, ts }) => ({ id, name, device, ts })),
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     };

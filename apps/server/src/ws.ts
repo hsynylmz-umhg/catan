@@ -12,9 +12,10 @@ export function attachWs(server: Server, manager: RoomManager, log: (line: strin
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
   const alive = new WeakMap<WebSocket, boolean>();
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     alive.set(ws, true);
     const client: Client = {
+      device: describeDevice(String(req.headers['user-agent'] ?? '')),
       send(msg: ServerMsg) {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
       },
@@ -57,4 +58,12 @@ export function attachWs(server: Server, manager: RoomManager, log: (line: strin
       wss.close();
     },
   };
+}
+
+/** Rough, privacy-friendly device label for the host's approval list (no version numbers or IDs). */
+export function describeDevice(ua: string): string {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android telefon' : 'Android tablet')
+    : /Windows/.test(ua) ? 'Windows bilgisayar' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Bilinmeyen cihaz';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  return br ? `${os} · ${br}` : os;
 }

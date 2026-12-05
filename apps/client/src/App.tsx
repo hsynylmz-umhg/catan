@@ -3,6 +3,7 @@ import { useStore } from './store';
 import { useT, useThemeDef } from './hooks';
 import { applyThemeVars } from './themes';
 import { Home } from './screens/Home';
+import { Waiting } from './screens/Waiting';
 import { Lobby } from './screens/Lobby';
 import { Game } from './screens/Game';
 import { ReconnectBanner, Toasts } from './ui/common';
@@ -36,6 +37,7 @@ export function App() {
   const room = useStore((s) => s.room);
   const view = useStore((s) => s.view);
   const replaced = useStore((s) => s.replaced);
+  const pending = useStore((s) => s.pending);
 
   useEffect(() => applyThemeVars(theme), [theme]);
   useEffect(() => {
@@ -43,7 +45,8 @@ export function App() {
   }, [lang]);
 
   let screen;
-  if (!room) screen = <Home />;
+  if (!room && pending) screen = <Waiting />;
+  else if (!room) screen = <Home />;
   else if (room.status === 'lobby' || !view) screen = <Lobby room={room} />;
   else screen = <Game />;
 

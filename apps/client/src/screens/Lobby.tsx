@@ -71,6 +71,34 @@ export function Lobby({ room }: { room: RoomInfo }) {
               </div>
             </section>
 
+            {isHost && (room.requests?.length ?? 0) > 0 && (
+              <section className="lacquer requests" aria-labelledby="req-title" aria-live="polite">
+                <header className="panel-head strip">
+                  <h2 id="req-title">{t('req.title')}</h2>
+                </header>
+                <div className="panel-body">
+                  <p className="muted small">{t('req.hint')}</p>
+                  <ul className="req-list">
+                    {room.requests!.map((r) => (
+                      <li key={r.id} className="req-row">
+                        <div className="req-who">
+                          <b>{r.name}</b>
+                          <span className="muted small">{r.device}</span>
+                        </div>
+                        <button className="btn ghost small" onClick={() => send({ t: 'reject', id: r.id })}>
+                          {t('req.reject')}
+                        </button>
+                        <button className="btn primary small" onClick={() => send({ t: 'approve', id: r.id })}>
+                          {t('req.approve')}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
+            {!isHost && (room.requests?.length ?? 0) > 0 && <p className="muted small center">{t('req.waiting', { n: room.requests!.length })}</p>}
+
             <section className="lacquer" aria-labelledby="players-title">
               <header className="panel-head strip">
                 <h2 id="players-title">{t('lobby.players', { n, max: room.maxPlayers })}</h2>

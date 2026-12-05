@@ -117,6 +117,10 @@ describe.skipIf(!engineReady())('real engine over websockets', () => {
     a.send({ t: 'create', name: 'Ada' });
     const ja = await a.next('joined');
     b.send({ t: 'join', code: ja.code, name: 'Bora' });
+    await b.next('pending');
+    let req = null as null | { id: string };
+    while (!req) req = (await a.next('room')).room.requests?.[0] ?? null;
+    a.send({ t: 'approve', id: req.id });
     const jb = await b.next('joined');
     expect(jb.seat).toBe(1);
 

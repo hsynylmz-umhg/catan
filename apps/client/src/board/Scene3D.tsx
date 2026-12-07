@@ -631,13 +631,7 @@ function Medallions({ board, L }: { board: Board; L: Look3D }) {
 
 // ---------------------------------------------------------------- pieces
 const PG = {
-  yurtWall: new THREE.CylinderGeometry(0.12, 0.125, 0.1, 14),
-  yurtRoof: new THREE.ConeGeometry(0.14, 0.1, 14),
-  band: new THREE.TorusGeometry(0.122, 0.011, 6, 20),
-  crown: new THREE.SphereGeometry(0.022, 8, 6),
-  door: new THREE.BoxGeometry(0.05, 0.07, 0.02),
   box: new THREE.BoxGeometry(1, 1, 1),
-  tower: new THREE.CylinderGeometry(0.05, 0.055, 1, 8),
   dome: new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
   drum: new THREE.CylinderGeometry(1, 1, 1, 16),
   finial: new THREE.ConeGeometry(0.012, 0.06, 6),
@@ -645,58 +639,53 @@ const PG = {
   roadEdge: new THREE.BoxGeometry(0.64, 0.035, 0.15),
 };
 
-function Yurt({ body, trim, dark }: { body: THREE.Material; trim: THREE.Material; dark: THREE.Material }) {
+/** Gable roof prism of width w (x), depth d (z), height h, sitting on y = 0. */
+function gable(w: number, d: number, h: number) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2, 0);
+  shape.lineTo(w / 2, 0);
+  shape.lineTo(0, h);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+  g.translate(0, 0, -d / 2);
+  return g;
+}
+const HOUSE = {
+  roof: gable(0.25, 0.2, 0.11),
+  smallRoof: gable(0.17, 0.14, 0.08),
+};
+
+/** Village (köy): one house with a pitched roof, a door, a window and a gold finial. */
+function Village({ body, trim, dark }: { body: THREE.Material; trim: THREE.Material; dark: THREE.Material }) {
   return (
     <group>
-      <mesh geometry={PG.yurtWall} material={body} position={[0, 0.05, 0]} castShadow receiveShadow />
-      <mesh geometry={PG.yurtRoof} material={body} position={[0, 0.15, 0]} castShadow />
-      <mesh geometry={PG.band} material={trim} position={[0, 0.098, 0]} rotation={[Math.PI / 2, 0, 0]} />
-      <mesh geometry={PG.crown} material={trim} position={[0, 0.205, 0]} />
-      <mesh geometry={PG.door} material={dark} position={[0, 0.035, 0.118]} />
+      <mesh geometry={PG.box} material={body} scale={[0.21, 0.13, 0.17]} position={[0, 0.065, 0]} castShadow receiveShadow />
+      <mesh geometry={HOUSE.roof} material={body} position={[0, 0.13, 0]} castShadow />
+      <mesh geometry={PG.box} material={trim} scale={[0.255, 0.012, 0.205]} position={[0, 0.131, 0]} />
+      <mesh geometry={PG.box} material={dark} scale={[0.045, 0.07, 0.01]} position={[0.035, 0.035, 0.086]} />
+      <mesh geometry={PG.box} material={dark} scale={[0.035, 0.03, 0.01]} position={[-0.055, 0.08, 0.086]} />
+      <mesh geometry={PG.finial} material={trim} position={[0, 0.265, 0]} />
     </group>
   );
 }
 
-function Keep({ body, trim, dark }: { body: THREE.Material; trim: THREE.Material; dark: THREE.Material }) {
-  const corners: [number, number][] = [
-    [-0.15, -0.15],
-    [0.15, -0.15],
-    [-0.15, 0.15],
-    [0.15, 0.15],
-  ];
+/** City (şehir): a domed tower between two houses, larger and taller than a village. */
+function City({ body, trim, dark }: { body: THREE.Material; trim: THREE.Material; dark: THREE.Material }) {
   return (
     <group>
-      <mesh geometry={PG.box} material={body} scale={[0.32, 0.12, 0.32]} position={[0, 0.06, 0]} castShadow receiveShadow />
-      {corners.map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
-          <mesh geometry={PG.tower} material={body} scale={[1, 0.2, 1]} position={[0, 0.1, 0]} castShadow />
-          <mesh geometry={PG.box} material={trim} scale={[0.115, 0.03, 0.115]} position={[0, 0.215, 0]} />
+      <mesh geometry={PG.box} material={body} scale={[0.36, 0.05, 0.26]} position={[0, 0.025, 0]} castShadow receiveShadow />
+      {[-1, 1].map((sx) => (
+        <group key={sx} position={[sx * 0.115, 0.05, sx * 0.02]}>
+          <mesh geometry={PG.box} material={body} scale={[0.15, 0.1, 0.13]} position={[0, 0.05, 0]} castShadow />
+          <mesh geometry={HOUSE.smallRoof} material={body} position={[0, 0.1, 0]} castShadow />
+          <mesh geometry={PG.box} material={dark} scale={[0.035, 0.05, 0.01]} position={[0, 0.025, 0.066]} />
         </group>
       ))}
-      <mesh geometry={PG.box} material={body} scale={[0.17, 0.34, 0.17]} position={[0, 0.17, 0]} castShadow />
-      {[-1, 1].flatMap((sx) =>
-        [-1, 1].map((sz) => <mesh key={`${sx}${sz}`} geometry={PG.box} material={body} scale={[0.045, 0.045, 0.045]} position={[sx * 0.062, 0.36, sz * 0.062]} castShadow />),
-      )}
-      <mesh geometry={PG.box} material={trim} scale={[0.012, 0.16, 0.012]} position={[0, 0.44, 0]} />
-      <mesh geometry={PG.box} material={trim} scale={[0.09, 0.05, 0.008]} position={[0.05, 0.495, 0]} castShadow />
-      <mesh geometry={PG.box} material={dark} scale={[0.06, 0.08, 0.01]} position={[0, 0.04, 0.162]} />
-    </group>
-  );
-}
-
-function Bazaar({ body, trim, dark }: { body: THREE.Material; trim: THREE.Material; dark: THREE.Material }) {
-  return (
-    <group>
-      <mesh geometry={PG.box} material={body} scale={[0.34, 0.13, 0.24]} position={[0, 0.065, 0]} castShadow receiveShadow />
-      <mesh geometry={PG.drum} material={body} scale={[0.085, 0.05, 0.085]} position={[0, 0.155, 0]} castShadow />
-      <mesh geometry={PG.dome} material={trim} scale={[0.09, 0.085, 0.09]} position={[0, 0.18, 0]} castShadow />
-      <mesh geometry={PG.finial} material={trim} position={[0, 0.29, 0]} />
-      {[-1, 1].map((s) => (
-        <mesh key={s} geometry={PG.dome} material={trim} scale={[0.05, 0.045, 0.05]} position={[s * 0.12, 0.13, 0]} castShadow />
-      ))}
-      {[-1, 0, 1].map((s) => (
-        <mesh key={s} geometry={PG.box} material={dark} scale={[0.045, 0.07, 0.01]} position={[s * 0.1, 0.035, 0.121]} />
-      ))}
+      <mesh geometry={PG.drum} material={body} scale={[0.065, 0.24, 0.065]} position={[0, 0.17, -0.02]} castShadow />
+      <mesh geometry={PG.box} material={trim} scale={[0.15, 0.014, 0.15]} position={[0, 0.29, -0.02]} />
+      <mesh geometry={PG.dome} material={trim} scale={[0.072, 0.07, 0.072]} position={[0, 0.296, -0.02]} castShadow />
+      <mesh geometry={PG.finial} material={trim} position={[0, 0.395, -0.02]} />
+      <mesh geometry={PG.box} material={dark} scale={[0.03, 0.05, 0.01]} position={[0, 0.2, 0.046]} />
     </group>
   );
 }
@@ -1031,7 +1020,7 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
         if (!v) return null;
         const anim = lastBuilt?.kind === 'vertex' && lastBuilt.id === n;
         const face = Math.atan2(v.x, v.y); // door faces outward from the board centre
-        const P: Record<BuildingKind, typeof Yurt> = { outpost: Yurt, keep: Keep, market: Bazaar };
+        const P: Record<BuildingKind, typeof Village> = { outpost: Village, keep: City };
         const C = P[b.kind];
         return (
           <Drop key={`${id}-${b.kind}`} animate={anim} position={[v.x, vTop(n), v.y]} rotation={[0, face, 0]}>

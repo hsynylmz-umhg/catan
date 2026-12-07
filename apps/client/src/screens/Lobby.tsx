@@ -190,6 +190,32 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </div>
                 </div>
                 <div className="field">
+                  <span id="dice-label">{t('lobby.dice')}</span>
+                  <div className="dice-opts" role="radiogroup" aria-labelledby="dice-label">
+                    {(['digital', 'tabletop'] as const).map((d) => {
+                      const on = (room.config.dice ?? 'digital') === d;
+                      return (
+                        <button
+                          key={d}
+                          role="radio"
+                          aria-checked={on}
+                          className={`dice-opt${on ? ' on' : ''}`}
+                          disabled={!isHost}
+                          onClick={() => !on && cfg({ dice: d })}
+                        >
+                          <span className="dice-opt-ico" aria-hidden>
+                            <Ico name={d === 'digital' ? 'phone' : 'dice'} size={20} />
+                          </span>
+                          <span className="dice-opt-text">
+                            <b>{t(d === 'digital' ? 'lobby.diceDigital' : 'lobby.diceTabletop')}</b>
+                            <small>{t(d === 'digital' ? 'lobby.diceDigitalD' : 'lobby.diceTabletopD')}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="field">
                   <span>{t('lobby.roomTheme')}</span>
                   <ThemePicker value={room.config.theme} onChange={(v) => v && cfg({ theme: v })} disabled={!isHost} />
                 </div>

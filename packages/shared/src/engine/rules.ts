@@ -20,11 +20,10 @@ export interface PieceCounts {
   road: number;
   outpost: number;
   keep: number;
-  market: number;
 }
 
 export function pieceCounts(s: Situation, seat: Seat): PieceCounts {
-  const c: PieceCounts = { road: 0, outpost: 0, keep: 0, market: 0 };
+  const c: PieceCounts = { road: 0, outpost: 0, keep: 0 };
   for (const k in s.roads) if (s.roads[k] === seat) c.road++;
   for (const k in s.buildings) {
     const b = s.buildings[k]!;
@@ -39,14 +38,13 @@ export function piecesLeft(s: Situation, seat: Seat): PieceCounts {
     road: PIECE_LIMITS.road - c.road,
     outpost: PIECE_LIMITS.outpost - c.outpost,
     keep: PIECE_LIMITS.keep - c.keep,
-    market: PIECE_LIMITS.market - c.market,
   };
 }
 
 /** Points everyone can see: buildings + bonuses. */
 export function publicPoints(s: Situation, seat: Seat): number {
   const c = pieceCounts(s, seat);
-  let p = c.outpost + c.market + c.keep * 2;
+  let p = c.outpost + c.keep * 2;
   if (s.longestRoute.owner === seat) p += 2;
   if (s.strongestGuard.owner === seat) p += 2;
   return p;
@@ -133,12 +131,12 @@ export function validRoadEdges(s: Situation, seat: Seat): number[] {
   return out;
 }
 
-/** Own outposts that can be upgraded (at least one keep or market piece left). Ignores cost. */
+/** Own villages that can become cities (at least one city piece left). Ignores cost. */
 export function validUpgradeVertices(s: Situation, seat: Seat): number[] {
   const out: number[] = [];
   if (!inActions(s, seat)) return out;
   const left = piecesLeft(s, seat);
-  if (left.keep <= 0 && left.market <= 0) return out;
+  if (left.keep <= 0) return out;
   for (const k in s.buildings) {
     const b = s.buildings[k]!;
     if (b.owner === seat && b.kind === 'outpost') out.push(Number(k));
@@ -155,16 +153,7 @@ export function validBanditHexes(s: Situation): number[] {
 /** How many `give` the bank asks for one resource: 4, 3 or 2 (see RULES.md). */
 export function bankRate(s: Situation, seat: Seat, give: Resource): number {
   if (s.bargainActive && s.current === seat) return 2;
-  let hasMarket = false;
-  for (const k in s.buildings) {
-    const b = s.buildings[k]!;
-    if (b.owner !== seat || b.kind !== 'market') continue;
-    hasMarket = true;
-    for (const h of s.board.vertices[Number(k)]!.hexes) {
-      if (TERRAIN_RESOURCE[s.board.hexes[h]!.terrain] === give) return 2;
-    }
-  }
-  let rate = hasMarket ? 3 : 4;
+  let rate = 4;
   for (const h of s.board.harbors ?? []) {
     const e = s.board.edges[h.edge];
     if (!e) continue;

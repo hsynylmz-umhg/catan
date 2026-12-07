@@ -26,8 +26,13 @@ export function eventLine(
         .map((p) => `${nameOf(p.seat)}: ${p.txt}`);
       return { seat: null, text: parts.length ? t('ev.produced', { list: parts.join('; ') }) : t('ev.producedNone') };
     }
-    case 'tribute':
-      return { seat: ev.seat, text: t('ev.tribute', { name: nameOf(ev.seat), list: ev.resources.map((r) => names.res(r)).join(', ') }) };
+    case 'mustDiscard': {
+      const list = Object.entries(ev.counts)
+        .filter(([, n]) => n > 0)
+        .map(([seat, n]) => t('ev.discardEntry', { name: nameOf(Number(seat)), n }))
+        .join(', ');
+      return { seat: null, text: list ? t('ev.mustDiscard', { list }) : t('ev.mustDiscardNone') };
+    }
     case 'banditMoved': {
       const hex = view?.board.hexes[ev.hex];
       return {

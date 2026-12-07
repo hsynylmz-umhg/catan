@@ -33,7 +33,7 @@ docs/             PLAN.md · RULES.md · DEVLOG.md · DEPLOY.md
 | grain | Buğday | Pirinç | Yosun Kültürü |
 | fiber | Yün | Keten | Polimer |
 | ore | Demir | Bakır | Titanyum |
-| road / outpost / keep / market | Yol / Oba / Kale / Pazar | Rota / İskele / Hisar / Liman Pazarı | Hat / Üs / İstasyon / Takas Merkezi |
+| road / outpost / keep | Yol / Köy / Şehir | Rota / Sahil Köyü / Liman Şehri | Hat / Koloni / Metropol |
 | bandit | Eşkıya | Korsan | Yağmacı Dron |
 
 ## Agent sistemi

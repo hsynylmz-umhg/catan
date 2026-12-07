@@ -9,7 +9,7 @@ const JUNK: unknown[] = [
   null,
   { type: 'buildRoad', edge: -1 },
   { type: 'buildOutpost', vertex: 100000 },
-  { type: 'endTurn', discard: { timber: -1 } },
+  { type: 'discard', resources: { timber: -1 } },
   { type: 'steal', victim: 99 },
   { type: 'moveBandit', hex: 1e9 },
   { type: 'upgrade', vertex: -3, to: 'keep' },

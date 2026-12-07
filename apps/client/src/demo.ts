@@ -1,5 +1,6 @@
 // ?demo=1 — hand-built fake PlayerView so the game screen can be checked without a server.
-// Optional: &step=roll|sevenChoice|moveBandit|steal|actions|setup|trade|finished|paused  &size=large
+// Optional: &step=roll|discard|moveBandit|steal|actions|setup|trade|finished|paused|lobby  &size=large
+//   &dice=tabletop (face-to-face dice: the host enters each roll)  &host=N (host seat, default 0 = you)  &cur=N (whose turn)
 import {
   PLAYER_COLORS,
   placeHarbors,
@@ -84,6 +85,10 @@ export interface DemoData {
 
 export function makeDemo(params: URLSearchParams): DemoData {
   const stepParam = params.get('step') ?? 'actions';
+  const seatParam = (key: string, max: number) => {
+    const n = Number(params.get(key));
+    return Number.isInteger(n) && n >= 0 && n < max ? n : null;
+  };
   const large = params.get('size') === 'large';
   const board = demoBoard(large);
   const names = large ? ['Elif', 'Kaan', 'Zeynep', 'Mert', 'Defne'] : ['Elif', 'Kaan', 'Zeynep'];
@@ -93,7 +98,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
 
   const buildings: PlayerView['buildings'] = {};
   const roads: PlayerView['roads'] = {};
-  const put = (seat: number, hex: number, corner: number, kind: 'outpost' | 'keep' | 'market', roadTo: number) => {
+  const put = (seat: number, hex: number, corner: number, kind: 'outpost' | 'keep', roadTo: number) => {
     const v = h(hex).vertices[corner];
     buildings[v] = { owner: seat, kind };
     roads[edgeOf(v, h(hex).vertices[roadTo])] = seat;
@@ -102,7 +107,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
   put(0, mid.id, 3, 'outpost', 2);
   roads[edgeOf(mid.vertices[1], mid.vertices[2])] = 0;
   put(1, 0, 0, 'outpost', 1);
-  put(1, 2, 2, 'market', 3);
+  put(1, 2, 2, 'keep', 3);
   put(2, board.hexes.length - 1, 3, 'outpost', 4);
   put(2, board.hexes.length - 3, 4, 'keep', 5);
 
@@ -111,7 +116,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     name,
     color: PLAYER_COLORS[seat],
     resources: seat === 0 ? { timber: 3, stone: 2, grain: 4, fiber: 1, ore: 3 } : null,
-    resourceCount: seat === 0 ? 13 : 3 + seat,
+    resourceCount: seat === 0 ? 13 : seat === 2 && stepParam === 'discard' ? 9 : 3 + seat,
     cards: seat === 0 ? ['raider', 'bounty', 'glory'] : null,
     newCards: seat === 0 ? ['caravan'] : null,
     cardCount: seat === 0 ? 4 : seat,
@@ -119,25 +124,27 @@ export function makeDemo(params: URLSearchParams): DemoData {
     playedCardThisTurn: false,
     publicPoints: seat === 0 ? 5 : 2 + seat,
     totalPoints: seat === 0 ? 6 : null,
-    piecesLeft: { road: 12, outpost: 3, keep: 3, market: 3 },
+    piecesLeft: { road: 12, outpost: 3, keep: 3 },
   }));
 
   const finished = stepParam === 'finished';
+  const discard = stepParam === 'discard';
   const setup = stepParam === 'setup';
   const view: PlayerView = {
     config: { mapSize: board.size, targetPoints: 10, seed: 1 },
     board,
     players: finished ? players.map((p) => ({ ...p, totalPoints: p.seat === 0 ? 10 : p.publicPoints })) : players,
     phase: finished ? 'finished' : setup ? 'setup' : 'main',
-    current: stepParam === 'trade' ? 1 : 0,
+    current: seatParam('cur', names.length) ?? (stepParam === 'trade' ? 1 : 0),
     turn: 7,
     setup: setup ? { round: 1, expecting: 'outpost', lastVertex: null } : null,
-    step: (['roll', 'sevenChoice', 'moveBandit', 'steal', 'actions'] as const).find((s) => s === stepParam) ?? 'actions',
-    dice: stepParam === 'roll' ? null : [3, 5],
+    step: (['roll', 'discard', 'moveBandit', 'steal', 'actions'] as const).find((s) => s === stepParam) ?? 'actions',
+    dice: stepParam === 'roll' ? null : discard ? [3, 4] : [3, 5],
     buildings,
     roads,
     bandit: mid.id,
     stealCandidates: stepParam === 'steal' ? [1, 2] : [],
+    discards: discard ? { 0: 6, 2: 4 } : {},
     freeRoads: 0,
     bargainActive: false,
     trade:
@@ -159,9 +166,9 @@ export function makeDemo(params: URLSearchParams): DemoData {
   const now = Date.now();
   const room: RoomInfo = {
     code: 'DEMO1',
-    status: stepParam === 'paused' ? 'paused' : finished ? 'finished' : 'playing',
-    hostSeat: 0,
-    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia' },
+    status: stepParam === 'lobby' ? 'lobby' : stepParam === 'paused' ? 'paused' : finished ? 'finished' : 'playing',
+    hostSeat: seatParam('host', names.length) ?? 0,
+    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' ? 'tabletop' : 'digital' },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: seat !== 2 })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,
@@ -174,8 +181,9 @@ export function makeDemo(params: URLSearchParams): DemoData {
     { ts: now - 40_000, event: { type: 'built', seat: 2, kind: 'road', edge: 3 } },
     { ts: now - 30_000, event: { type: 'bonusChanged', bonus: 'strongestGuard', owner: 1 } },
     { ts: now - 20_000, event: { type: 'turnStarted', seat: 0, turn: 7 } },
-    { ts: now - 10_000, event: { type: 'rolled', seat: 0, dice: [3, 5] } },
+    { ts: now - 10_000, event: { type: 'rolled', seat: 0, dice: discard ? [3, 4] : [3, 5] } },
   ];
+  if (discard) log.push({ ts: now - 9_000, event: { type: 'mustDiscard', counts: { 0: 6, 2: 4 } } });
   const chat: ChatMessage[] = [
     { seat: 1, name: 'Kaan', text: 'Taş verecek olan var mı?', ts: now - 45_000 },
     { seat: 2, name: 'Zeynep', text: 'Buğday karşılığı olur.', ts: now - 30_000 },

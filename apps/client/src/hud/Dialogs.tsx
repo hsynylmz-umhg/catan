@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  HAND_LIMIT,
   RESOURCES,
   bagTotal,
   emptyBag,
@@ -17,6 +16,7 @@ import * as eng from '../engineSafe';
 import { CostView, Ico, ResIcon, type IcoName } from '../ui/Icons';
 import { ResourcePicker, Sheet } from '../ui/common';
 import { PieceIcon } from '../ui/Pieces';
+import { HandPreview, NeedsStrip, addBag } from './HandBar';
 
 const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown' };
 
@@ -42,7 +42,6 @@ export function BuildDialog({ view, me, onClose }: Props) {
     { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free: view.freeRoads > 0, points: 0 },
     { kind: 'outpost', spots: eng.outpostVertices(view, me.seat).length, points: 1 },
     { kind: 'keep', spots: upgrades, points: 2 },
-    { kind: 'market', spots: upgrades, points: 1 },
   ];
   return (
     <Sheet title={t('build.title')} onClose={onClose}>
@@ -51,7 +50,7 @@ export function BuildDialog({ view, me, onClose }: Props) {
           const left = me.piecesLeft[row.kind];
           const afford = row.free || eng.canAfford(view, me.seat, row.kind);
           const reason = left <= 0 ? t('build.noPieces') : !afford ? t('build.cantAfford') : row.spots === 0 ? t('build.noSpot') : null;
-          const isUpgrade = row.kind === 'keep' || row.kind === 'market';
+          const isUpgrade = row.kind === 'keep';
           return (
             <div key={row.kind} className={`list-row${reason ? ' dim' : ''}`}>
               <span className="piece-ico">
@@ -193,9 +192,12 @@ export function BankDialog({ view, me, onClose }: Props) {
   const bag = me.resources ?? emptyBag();
   const rate = (r: Resource) => eng.bankRate(view, me.seat, r);
   const ok = give !== null && want !== null && give !== want && bag[give] >= rate(give);
+  const after = ok ? addBag(addBag(bag, { [give!]: rate(give!) }, -1), { [want!]: 1 }) : undefined;
   return (
     <Sheet title={t('bank.title')} onClose={onClose}>
-      <p className="muted">{t('bank.hint')}</p>
+      <HandPreview bag={bag} after={after} />
+      <NeedsStrip bag={after ?? bag} before={after && bag} />
+      <p className="muted small">{t('bank.hint')}</p>
       <h3>{t('bank.give')}</h3>
       <div className="res-grid">
         {RESOURCES.map((r) => {
@@ -240,8 +242,12 @@ export function TradeDialog({ me, onClose }: Props) {
   const bag = me.resources ?? emptyBag();
   const overlap = RESOURCES.some((r) => give[r] > 0 && want[r] > 0);
   const ok = bagTotal(give) > 0 && bagTotal(want) > 0 && !overlap;
+  const changed = bagTotal(give) + bagTotal(want) > 0;
+  const after = changed ? addBag(addBag(bag, give, -1), want) : undefined;
   return (
     <Sheet title={t('trade.title')} onClose={onClose} wide>
+      <HandPreview bag={bag} after={after} />
+      <NeedsStrip bag={after ?? bag} before={after && bag} />
       <div className="two-col">
         <div>
           <h3>{t('trade.give')}</h3>
@@ -269,65 +275,42 @@ export function TradeDialog({ me, onClose }: Props) {
   );
 }
 
-export function DiscardDialog({ me, onClose }: Props) {
+/**
+ * After a 7: everyone holding more than 7 cards throws away `need` of them. Not dismissible — the game waits for it.
+ * Shown to every seat that owes cards, whether or not it is their turn.
+ */
+export function DiscardDialog({ me, need }: { me: PublicPlayer; need: number }) {
   const t = useT();
   const act = useStore((s) => s.act);
   const [pick, setPick] = useState<ResourceBag>(emptyBag());
+  const [sent, setSent] = useState(false);
   const bag = me.resources ?? emptyBag();
-  const need = Math.max(0, me.resourceCount - HAND_LIMIT);
+  const n = bagTotal(pick);
+  useEffect(() => {
+    // If the server rejects the discard the dialog stays open: let the player try again.
+    if (!sent) return;
+    const id = setTimeout(() => setSent(false), 4000);
+    return () => clearTimeout(id);
+  }, [sent]);
   return (
-    <Sheet title={t('discard.title')} onClose={onClose}>
-      <p>{t('discard.text', { n: need })}</p>
+    <Sheet title={t('discard.title')}>
+      <p>{t('discard.text', { have: me.resourceCount, n: need })}</p>
+      <HandPreview bag={bag} after={n > 0 ? addBag(bag, pick, -1) : undefined} />
       <ResourcePicker value={pick} onChange={setPick} max={(r) => bag[r]} total={need} />
+      <NeedsStrip bag={addBag(bag, pick, -1)} />
       <div className="sheet-foot">
-        <span className="muted">{t('pick.count', { n: bagTotal(pick), total: need })}</span>
+        <span className={`pick-count${n === need ? ' done' : ''}`} aria-live="polite">
+          {t('pick.count', { n, total: need })}
+        </span>
         <button
           className="btn primary"
-          disabled={bagTotal(pick) !== need}
+          disabled={n !== need || sent}
           onClick={() => {
-            act({ type: 'endTurn', discard: pick });
-            onClose();
+            setSent(true);
+            act({ type: 'discard', resources: pick });
           }}
         >
-          {t('discard.do')}
-        </button>
-      </div>
-    </Sheet>
-  );
-}
-
-export function SevenDialog() {
-  const t = useT();
-  const names = useNames();
-  const act = useStore((s) => s.act);
-  const [pick, setPick] = useState<ResourceBag | null>(null);
-  if (pick) {
-    return (
-      <Sheet title={t('seven.tribute')} onClose={() => setPick(null)}>
-        <ResourcePicker value={pick} onChange={setPick} total={2} />
-        <div className="sheet-foot">
-          <span className="muted">{t('pick.count', { n: bagTotal(pick), total: 2 })}</span>
-          <button
-            className="btn primary"
-            disabled={bagTotal(pick) !== 2}
-            onClick={() => act({ type: 'sevenChoice', choice: 'tribute', resources: toPair(pick) })}
-          >
-            {t('seven.take')}
-          </button>
-        </div>
-      </Sheet>
-    );
-  }
-  return (
-    <Sheet title={t('seven.title')}>
-      <div className="choice">
-        <button className="btn big primary" onClick={() => setPick(emptyBag())}>
-          <Ico name="hand" />
-          {t('seven.tribute')}
-        </button>
-        <button className="btn big" onClick={() => act({ type: 'sevenChoice', choice: 'bandit' })}>
-          <Ico name="swords" />
-          {t('seven.bandit', { bandit: names.bandit })}
+          {sent ? t('discard.sending') : t('discard.do')}
         </button>
       </div>
     </Sheet>

@@ -22,12 +22,11 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 | Parça | Yer | Maliyet | Puan | Limit |
 |---|---|---|---|---|
 | road (yol) | kenar | timber 1, stone 1 | – | 15 |
-| outpost (oba) | köşe | timber 1, stone 1, grain 1, fiber 1 | 1 | 5 |
-| keep (kale) — outpost yükseltmesi | köşe | grain 2, ore 3 | 2 | 4 |
-| market (pazar) — outpost yükseltmesi | köşe | timber 2, fiber 1, stone 1 | 1 | 3 |
+| outpost (köy) | köşe | timber 1, stone 1, grain 1, fiber 1 | 1 | 5 |
+| keep (şehir) — köy yükseltmesi | köşe | grain 2, ore 3 | 2 | 4 |
 | decree card (ferman) | – | grain 1, fiber 1, ore 1 | – | deste |
 
-- Yükseltince outpost parçası stoğa geri döner. keep ↔ market arası dönüşüm yoktur.
+- Yapı olarak yalnızca **yol, köy ve şehir** vardır (2026-12-07: pazar kaldırıldı). Şehre yükseltince köy parçası stoğa geri döner.
 - **Mesafe kuralı:** bir köşeye bina konabilmesi için komşu köşelerin hepsi boş olmalı.
 - Yol: kendi binasına ya da kendi yoluna değmeli; aradaki köşede rakip binası varsa o köşeden öteye bağlanamaz.
 - Ana evrede outpost: kendi yoluna değen, mesafe kuralına uyan boş köşe.
@@ -38,22 +37,23 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 - Son yol konunca ana evre başlar: `current = 0`, `turn = 1`, `step = 'roll'`.
 
 ## Ana evre — sıra akışı
-1. **roll**: 2 zar (2d6).
-   - Toplam ≠ 7: sayısı tutan ve eşkıya olmayan her karo, köşelerindeki binalara üretir: outpost 1, market 1, keep 2. Banka sınırsızdır. → `step = 'actions'`.
-   - Toplam = 7: üretim yok → `step = 'sevenChoice'`. Zarı atan seçer:
-     - **tribute (haraç):** bankadan istediği 2 kaynağı alır → `actions`.
-     - **bandit (eşkıya):** → `moveBandit`.
+1. **roll**: 2 zar (2d6). Zarı oyuncunun cihazı atmaz:
+   - **Sanal zar** (`dice: 'digital'`): sunucu Node'un kriptografik üreteciyle (`crypto.randomInt(1, 7)`) atar. Her yüz tam olarak 1/6; istemcinin gönderdiği değer yok sayılır.
+   - **Yüz yüze** (`dice: 'tabletop'`): masada gerçek zar atılır, sonucu yalnızca oda kurucusu girer; sonuç sırası gelen oyuncu adına uygulanır.
+   - Motorun yedek zarı (testler, sunucusuz kullanım) reddetme örneklemeli mulberry32: tam eşit dağılım.
+   - Toplam ≠ 7: sayısı tutan ve eşkıya olmayan her karo, köşelerindeki binalara üretir: köy 1, şehir 2. Banka sınırsızdır. → `step = 'actions'`.
+   - Toplam = 7: üretim yok, haraç seçeneği yok. Elinde **7'den fazla** kaynak kartı olan her oyuncu kartlarının yarısını (aşağı yuvarlanarak: 8→4, 9→4, 11→5) atar → `step = 'discard'`, `discards = {koltuk: adet}`. Sırası olsun olmasın her borçlu oyuncu `discard {resources}` gönderir; hepsi atınca → `moveBandit`. Kimse 7'yi aşmıyorsa doğrudan `moveBandit`.
 2. **moveBandit**: eşkıyayı başka bir karoya taşır. O karonun köşelerinde binası olan ve en az 1 kaynağı olan *rakipler* aday olur:
    0 aday → `actions`; 1 aday → otomatik ondan rastgele 1 kaynak çalınır → `actions`; 2+ aday → `step = 'steal'`, oyuncu `steal {victim}` gönderir.
 3. **actions**: sırası gelen oyuncu serbestçe (istediği sırayla, istediği kadar): yol/outpost kurar, yükseltir, ferman alır, en fazla 1 ferman oynar, bankayla takas eder, oyunculara takas teklif eder.
-4. **endTurn**: elinde 10'dan fazla kaynak varsa `discard` ile tam olarak (el − 10) kadar kaynağı atmak zorundadır (yoksa `invalidDiscard`). Açık takas iptal olur, `newCards → cards`, `playedCardThisTurn/bargainActive/freeRoads` sıfırlanır, sıra bir sonraki koltuğa geçer (`turn += 1`, `step = 'roll'`).
+4. **endTurn**: tur sonunda el sınırı yoktur. Açık takas iptal olur, `newCards → cards`, `playedCardThisTurn/bargainActive/freeRoads` sıfırlanır, sıra bir sonraki koltuğa geçer (`turn += 1`, `step = 'roll'`).
 
 Zar atmadan önce (`step = 'roll'`) yalnızca `roll` ve `playCard` (raider dahil her ferman) serbesttir.
 
 ## Banka takası
 `bankTrade {give, want}`: oran kadar `give` verip 1 `want` alır (`give ≠ want`). Oran (`bankRate`):
-- 2 — bargain fermanı bu tur etkinse, **veya** oyuncunun bir market'i `give` kaynağını üreten bir karoya komşuysa, **veya** oyuncunun binası `give` için 2:1 bir limanın köşesindeyse
-- 3 — oyuncunun en az bir market'i varsa **veya** binası 3:1 bir limanın köşesindeyse
+- 2 — bargain fermanı bu tur etkinse **veya** oyuncunun binası `give` için 2:1 bir limanın köşesindeyse
+- 3 — oyuncunun binası 3:1 bir limanın köşesindeyse
 - 4 — aksi halde
 
 ## Oyuncular arası takas
@@ -77,7 +77,7 @@ Zar atmadan önce (`step = 'roll'`) yalnızca `roll` ve `playCard` (raider dahil
 - **En Güçlü Muhafız (+2):** en az 3 raider oynamış ve en çok oynamış oyuncu; devralmak için kesin olarak fazlası gerekir.
 
 ## Kazanma
-Puan = outpost×1 + market×1 + keep×2 + bonuslar + glory kartları. Bir oyuncu **kendi sırasında** `targetPoints`'e ulaştığı anda (herhangi bir eylemden sonra kontrol edilir) oyun biter: `phase = 'finished'`, `winner` atanır. Varsayılan hedef: standard 10, large 11.
+Puan = köy×1 + şehir×2 + bonuslar + glory kartları. Bir oyuncu **kendi sırasında** `targetPoints`'e ulaştığı anda (herhangi bir eylemden sonra kontrol edilir) oyun biter: `phase = 'finished'`, `winner` atanır. Varsayılan hedef: standard 10, large 11.
 
 ## Gizlilik (`getView`)
 - Rakiplerin kaynak dağılımı ve ferman kartları gizli; yalnızca sayıları görünür. Deste ve `rng` gönderilmez.

@@ -18,7 +18,8 @@ export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
 
 export type MapSize = 'standard' | 'large'; // standard: 2-4 players (19 hexes), large: 5-6 players (37 hexes)
 export type ThemeId = 'anatolia' | 'archipelago' | 'space';
-export type BuildingKind = 'outpost' | 'keep' | 'market';
+/** outpost = village (köy, 1 point), keep = city (şehir, 2 points, double production). */
+export type BuildingKind = 'outpost' | 'keep';
 export type DecreeCard = 'raider' | 'caravan' | 'bounty' | 'bargain' | 'glory';
 
 /** Seat index 0..5. Seats are assigned in join order and are also turn order. */
@@ -109,12 +110,12 @@ export type Phase = 'setup' | 'main' | 'finished';
 /**
  * What the current player must do next (main phase):
  *  roll        -> must send `roll`
- *  sevenChoice -> rolled a 7: must send `sevenChoice`
+ *  discard     -> rolled a 7: every seat listed in `discards` must send `discard` (any order, not only current)
  *  moveBandit  -> must send `moveBandit`
  *  steal       -> must send `steal` (only when 2+ possible victims; engine auto-resolves 0 or 1)
  *  actions     -> free build / trade / card actions, then `endTurn`
  */
-export type Step = 'roll' | 'sevenChoice' | 'moveBandit' | 'steal' | 'actions';
+export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'actions';
 
 export interface SetupState {
   /** 1 = seats ascending, 2 = seats descending (snake). */
@@ -144,6 +145,8 @@ export interface GameState {
   bandit: number;
   /** Seats that can be stolen from while step === 'steal'. */
   stealCandidates: Seat[];
+  /** Cards each seat still has to throw away after a 7 (only while step === 'discard'). */
+  discards: Record<Seat, number>;
   /** Free roads remaining from a caravan card. */
   freeRoads: number;
   /** Bargain card active: bank rate is 2:1 for everything until end of turn. */
@@ -160,14 +163,15 @@ export interface GameState {
 
 // ---------- Actions ----------
 export type Action =
-  | { type: 'roll' }
-  | { type: 'sevenChoice'; choice: 'bandit' }
-  | { type: 'sevenChoice'; choice: 'tribute'; resources: [Resource, Resource] }
+  /** Dice are supplied by the server (crypto RNG, or entered by the host in tabletop mode). Without them the engine's PRNG rolls. */
+  | { type: 'roll'; dice?: [number, number] }
+  /** After a 7: a seat owing cards throws away exactly `discards[seat]` of them. */
+  | { type: 'discard'; resources: ResourceBag }
   | { type: 'moveBandit'; hex: number }
   | { type: 'steal'; victim: Seat }
   | { type: 'buildRoad'; edge: number } // setup (free), main (cost or freeRoads)
   | { type: 'buildOutpost'; vertex: number } // setup (free), main (cost)
-  | { type: 'upgrade'; vertex: number; to: 'keep' | 'market' }
+  | { type: 'upgrade'; vertex: number; to?: 'keep' } // village -> city
   | { type: 'buyCard' }
   | { type: 'playCard'; card: 'raider' }
   | { type: 'playCard'; card: 'caravan' }
@@ -178,7 +182,7 @@ export type Action =
   | { type: 'respondTrade'; accept: boolean } // any NON-current player
   | { type: 'confirmTrade'; with: Seat } // current player picks an accepter
   | { type: 'cancelTrade' } // current player
-  | { type: 'endTurn'; discard?: ResourceBag }; // discard required (exactly hand-10) when holding > 10 cards
+  | { type: 'endTurn' };
 
 /** Error codes returned by applyAction. The client maps them to localized messages. */
 export type ActionError =
@@ -201,7 +205,8 @@ export type ActionError =
 export type GameEvent =
   | { type: 'rolled'; seat: Seat; dice: [number, number] }
   | { type: 'produced'; gains: Record<Seat, Partial<ResourceBag>> }
-  | { type: 'tribute'; seat: Seat; resources: Resource[] }
+  /** A 7 was rolled: these seats must discard this many cards. */
+  | { type: 'mustDiscard'; counts: Record<Seat, number> }
   | { type: 'banditMoved'; seat: Seat; hex: number }
   | { type: 'stole'; seat: Seat; victim: Seat } // stolen resource is NOT revealed
   | { type: 'built'; seat: Seat; kind: 'road'; edge: number }
@@ -236,7 +241,7 @@ export interface PublicPlayer {
   publicPoints: number;
   /** Own seat (and everyone once the game is finished): publicPoints + glory cards. Others: null. */
   totalPoints: number | null;
-  piecesLeft: { road: number; outpost: number; keep: number; market: number };
+  piecesLeft: { road: number; outpost: number; keep: number };
 }
 
 export interface PlayerView extends Omit<GameState, 'players' | 'deck' | 'rng'> {
@@ -248,19 +253,22 @@ export interface PlayerView extends Omit<GameState, 'players' | 'deck' | 'rng'> 
 
 // ---------- Constants ----------
 export const PLAYER_COLORS = ['#c0392b', '#2471a3', '#d4a017', '#1e8449', '#7d3c98', '#d35400'] as const;
-export const PIECE_LIMITS = { road: 15, outpost: 5, keep: 4, market: 3 } as const;
-export const HAND_LIMIT = 10;
+export const PIECE_LIMITS = { road: 15, outpost: 5, keep: 4 } as const;
+/** On a 7, a player holding MORE than this many resource cards discards half of them, rounded down. */
+export const DISCARD_OVER = 7;
+export function discardCount(handSize: number): number {
+  return handSize > DISCARD_OVER ? Math.floor(handSize / 2) : 0;
+}
 export const MIN_ROUTE_FOR_BONUS = 5;
 export const MIN_RAIDERS_FOR_BONUS = 3;
 /** Harbours per map: one 2:1 per resource (+1 extra on large) and the rest 3:1. */
 export const HARBOR_COUNTS = { standard: { any: 4, specific: 5 }, large: { any: 5, specific: 6 } } as const;
 
-export type Buyable = 'road' | 'outpost' | 'keep' | 'market' | 'card';
+export type Buyable = 'road' | 'outpost' | 'keep' | 'card';
 export const COSTS: Record<Buyable, Partial<ResourceBag>> = {
   road: { timber: 1, stone: 1 },
   outpost: { timber: 1, stone: 1, grain: 1, fiber: 1 },
   keep: { grain: 2, ore: 3 },
-  market: { timber: 2, fiber: 1, stone: 1 },
   card: { grain: 1, fiber: 1, ore: 1 },
 };
 

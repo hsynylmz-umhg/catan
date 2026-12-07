@@ -35,3 +35,24 @@ export function shuffle<T>(r: Rng, items: readonly T[]): T[] {
   }
   return out;
 }
+
+/** Next raw uint32. Advances the cursor. */
+export function nextU32(r: Rng): number {
+  r.s = (r.s + 0x6d2b79f5) >>> 0;
+  let t = r.s;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return (t ^ (t >>> 14)) >>> 0;
+}
+
+/**
+ * Exactly uniform die 1..6 by rejection sampling: 2^32 is not a multiple of 6, so plain
+ * `floor(u * 6)` would favour some faces by ~1e-9. Values in the incomplete last block are redrawn.
+ */
+export function nextDie(r: Rng): number {
+  const limit = 4294967296 - (4294967296 % 6); // largest multiple of 6 <= 2^32
+  for (;;) {
+    const u = nextU32(r);
+    if (u < limit) return (u % 6) + 1;
+  }
+}

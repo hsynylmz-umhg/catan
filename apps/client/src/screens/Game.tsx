@@ -7,7 +7,7 @@ import { NO_HIGHLIGHTS, webglAvailable, type Highlights, type PickKind } from '.
 import { PlayersStrip } from '../hud/Players';
 import { Dock, type DialogName } from '../hud/Dock';
 import { SidePanel } from '../hud/SidePanel';
-import { BankDialog, BuildDialog, CardsDialog, DiscardDialog, SevenDialog, StealDialog, TradeDialog } from '../hud/Dialogs';
+import { BankDialog, BuildDialog, CardsDialog, DiscardDialog, StealDialog, TradeDialog } from '../hud/Dialogs';
 import { FinishedOverlay, MenuDialog, PausedOverlay } from '../hud/Menu';
 import { Ico } from '../ui/Icons';
 
@@ -44,6 +44,8 @@ export function Game() {
   const finished = view?.phase === 'finished';
   const myTurn = !!view && !!me && view.current === me.seat && !finished && !paused;
   const isHost = !!room && !!me && room.hostSeat === me.seat;
+  const tabletop = room?.config.dice === 'tabletop';
+  const myDiscard = view && me && view.phase === 'main' && view.step === 'discard' ? view.discards?.[me.seat] ?? 0 : 0;
 
   // Close action dialogs when the situation changes under them.
   const sig = view ? `${view.phase}|${view.current}|${view.step}` : '';
@@ -75,7 +77,7 @@ export function Game() {
         return;
       }
       if (view.phase === 'setup' || mode === 'outpost') act({ type: 'buildOutpost', vertex: id });
-      else if (mode === 'keep' || mode === 'market') act({ type: 'upgrade', vertex: id, to: mode });
+      else if (mode === 'keep') act({ type: 'upgrade', vertex: id, to: 'keep' });
       if (view.phase === 'main') setMode(null);
     },
     [view, myTurn, mode, act, setMode],
@@ -106,6 +108,13 @@ export function Game() {
         ) : (
           <Board2D {...boardProps} />
         )}
+        {tabletop && (
+          <span className="mode-badge" title={t('dice.tabletopHint')}>
+            <Ico name="dice" size={14} />
+            {t('dice.tabletop')}
+            <span className="sr-only">{t('dice.tabletopHint')}</span>
+          </span>
+        )}
         <div className="board-tools">
           <button className="tool" onClick={() => setDialog('menu')} aria-label={t('menu.title')}>
             <Ico name="menu" />
@@ -134,16 +143,15 @@ export function Game() {
         )}
       </main>
 
-      <Dock view={view} me={me} paused={!!paused} open={setDialog} />
+      <Dock view={view} me={me} room={room} paused={!!paused} open={setDialog} />
       <SidePanel />
 
-      {me && myTurn && view.phase === 'main' && view.step === 'sevenChoice' && <SevenDialog />}
       {me && myTurn && view.phase === 'main' && view.step === 'steal' && <StealDialog view={view} />}
       {me && dialog === 'build' && myTurn && <BuildDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'cards' && <CardsDialog view={view} me={me} canAct={myTurn} onClose={() => setDialog(null)} />}
       {me && dialog === 'bank' && myTurn && <BankDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'trade' && myTurn && <TradeDialog view={view} me={me} onClose={() => setDialog(null)} />}
-      {me && dialog === 'discard' && myTurn && <DiscardDialog view={view} me={me} onClose={() => setDialog(null)} />}
+      {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}`} me={me} need={myDiscard} />}
       {dialog === 'menu' && <MenuDialog view={view} room={room} isHost={isHost} onClose={() => setDialog(null)} />}
 
       {paused && room && !finished && <PausedOverlay room={room} isHost={isHost} />}

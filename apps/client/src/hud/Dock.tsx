@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { HAND_LIMIT, RESOURCES, type PlayerView, type PublicPlayer, type Resource } from '@kervan/shared';
+import { RESOURCES, type PlayerView, type PublicPlayer, type Resource, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT } from '../hooks';
 import { BagView, Ico, ResEmblem, Star8 } from '../ui/Icons';
 
-export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'discard' | 'menu' | null;
+export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | null;
 
 const PIPS: Record<number, number[]> = {
   1: [4],
@@ -49,7 +49,7 @@ export function Dice({ dice }: { dice: [number, number] | null }) {
   );
 }
 
-function useStatus(view: PlayerView, me: PublicPlayer | null): { mine: boolean; text: string } {
+function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | null): { mine: boolean; text: string } {
   const t = useT();
   const names = useNames();
   const mode = useStore((s) => s.mode);
@@ -57,6 +57,19 @@ function useStatus(view: PlayerView, me: PublicPlayer | null): { mine: boolean; 
   const name = cur?.name ?? '?';
   const mine = !!me && view.current === me.seat && view.phase !== 'finished';
   if (view.phase === 'finished') return { mine: false, text: '' };
+  if (view.phase === 'main' && view.step === 'discard') {
+    const owing = view.players.filter((p) => (view.discards?.[p.seat] ?? 0) > 0);
+    const myDebt = me ? view.discards?.[me.seat] ?? 0 : 0;
+    if (myDebt > 0) return { mine, text: t('exp.discard', { n: myDebt }) };
+    const list = owing.map((p) => p.name).join(', ');
+    return { mine, text: owing.length === 1 ? t('wait.discardOne', { names: list }) : t('wait.discard', { n: owing.length, names: list }) };
+  }
+  if (view.phase === 'main' && view.step === 'roll' && room?.config.dice === 'tabletop') {
+    const isHost = !!me && room.hostSeat === me.seat;
+    const host = view.players.find((p) => p.seat === room.hostSeat)?.name ?? '?';
+    if (mine) return { mine, text: isHost ? t('exp.rollHost') : t('exp.rollTabletop', { host }) };
+    return { mine, text: isHost ? t('wait.rollEnter', { name }) : t('wait.rollTabletop', { name }) };
+  }
   if (view.phase === 'setup') {
     if (!mine) return { mine, text: t('wait.setup', { name }) };
     return {
@@ -68,14 +81,12 @@ function useStatus(view: PlayerView, me: PublicPlayer | null): { mine: boolean; 
     };
   }
   if (!mine) {
-    const key = ({ roll: 'wait.roll', sevenChoice: 'wait.seven', moveBandit: 'wait.moveBandit', steal: 'wait.steal', actions: 'wait.actions' } as const)[view.step];
+    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', actions: 'wait.actions' } as const)[view.step];
     return { mine, text: t(key, { name, bandit: names.bandit }) };
   }
   switch (view.step) {
     case 'roll':
       return { mine, text: t('exp.roll') };
-    case 'sevenChoice':
-      return { mine, text: t('exp.seven', { bandit: names.bandit }) };
     case 'moveBandit':
       return { mine, text: t('exp.moveBandit', { bandit: names.bandit }) };
     case 'steal':
@@ -162,6 +173,78 @@ function TradePanel({ view, me }: { view: PlayerView; me: PublicPlayer }) {
   );
 }
 
+function PipFace({ n }: { n: number }) {
+  return (
+    <>
+      {Array.from({ length: 9 }, (_, i) => (
+        <i key={i} className={PIPS[n].includes(i) ? 'on' : ''} />
+      ))}
+    </>
+  );
+}
+
+/** Tabletop mode, host only: tap the faces the real dice show, then send the roll for the current player. */
+function DiceEntry({ view, me }: { view: PlayerView; me: PublicPlayer | null }) {
+  const t = useT();
+  const act = useStore((s) => s.act);
+  const [dice, setDice] = useState<[number | null, number | null]>([null, null]);
+  const cur = view.players.find((p) => p.seat === view.current);
+  const [a, b] = dice;
+  const ready = a !== null && b !== null;
+  const sum = ready ? a + b : null;
+  return (
+    <section className="dice-entry" aria-labelledby="de-title">
+      <div className="de-head">
+        <b id="de-title">{t('entry.title')}</b>
+        <span className="de-who" style={{ ['--pc' as string]: cur?.color ?? 'var(--muted)' }}>
+          <i className="pl-dot" />
+          {cur && me && cur.seat === me.seat ? t('entry.forYou') : t('entry.for', { name: cur?.name ?? '?' })}
+        </span>
+      </div>
+      {([0, 1] as const).map((d) => (
+        <div key={d} className="de-row" role="group" aria-label={t('entry.die', { n: d + 1 })}>
+          <span className="de-label" aria-hidden>
+            {d + 1}
+          </span>
+          {[1, 2, 3, 4, 5, 6].map((n) => {
+            const on = dice[d] === n;
+            return (
+              <button
+                key={n}
+                className={`pipface${on ? ' on' : ''}${dice[d] !== null && !on ? ' off' : ''}`}
+                aria-pressed={on}
+                aria-label={t('entry.face', { die: d + 1, n })}
+                onClick={() => setDice((cur2) => (d === 0 ? [n, cur2[1]] : [cur2[0], n]))}
+              >
+                <PipFace n={n} />
+              </button>
+            );
+          })}
+        </div>
+      ))}
+      <div className="de-foot">
+        <span className="de-total">
+          <small>{t('entry.total')}</small>
+          <b className={sum === 7 ? 'seven' : ''} aria-live="polite">
+            {sum ?? '–'}
+          </b>
+        </span>
+        <button
+          className="btn primary big grow"
+          disabled={!ready}
+          onClick={() => {
+            if (!ready) return;
+            act({ type: 'roll', dice: [a, b] });
+            setDice([null, null]);
+          }}
+        >
+          <Ico name="dice" size={22} /> {t('entry.do')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** One illustrated resource card; glows briefly whenever its count goes up. */
 function ResCard({ res, n, label }: { res: Resource; n: number; label: string }) {
   const prev = useRef(n);
@@ -188,14 +271,13 @@ function Hand({ me, open }: { me: PublicPlayer; open: (d: DialogName) => void })
   const t = useT();
   const names = useNames();
   const bag = me.resources;
-  const over = me.resourceCount > HAND_LIMIT;
   return (
     <div className="hand" role="list" aria-label={t('pl.resources')}>
       {RESOURCES.map((r) => (
         <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} />
       ))}
       <button
-        className={`rcard decree${over ? ' over' : ''}`}
+        className="rcard decree"
         onClick={() => open('cards')}
         aria-label={`${t('cards.title', { decree: names.decree })}: ${me.cardCount}`}
       >
@@ -213,21 +295,35 @@ function Hand({ me, open }: { me: PublicPlayer; open: (d: DialogName) => void })
   );
 }
 
-export function Dock({ view, me, paused, open }: { view: PlayerView; me: PublicPlayer | null; paused: boolean; open: (d: DialogName) => void }) {
+export function Dock({
+  view,
+  me,
+  room,
+  paused,
+  open,
+}: {
+  view: PlayerView;
+  me: PublicPlayer | null;
+  room: RoomInfo | null;
+  paused: boolean;
+  open: (d: DialogName) => void;
+}) {
   const t = useT();
   const names = useNames();
   const act = useStore((s) => s.act);
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
-  const status = useStatus(view, me);
+  const status = useStatus(view, me, room);
   const cur = view.players.find((p) => p.seat === view.current);
+  const tabletop = room?.config.dice === 'tabletop';
+  const isHost = !!me && !!room && room.hostSeat === me.seat;
+  const rollStep = view.phase === 'main' && view.step === 'roll' && !paused;
   const myActions = status.mine && view.phase === 'main' && view.step === 'actions' && !paused;
-  const myRoll = status.mine && view.phase === 'main' && view.step === 'roll' && !paused;
+  const myRoll = status.mine && rollStep && !tabletop;
+  // Face-to-face dice: the host types in every roll, whoever's turn it is.
+  const hostEntry = rollStep && tabletop && isHost;
 
-  const endTurn = () => {
-    if (me && me.resourceCount > HAND_LIMIT) open('discard');
-    else act({ type: 'endTurn' });
-  };
+  const endTurn = () => act({ type: 'endTurn' });
 
   return (
     <section className={`dock${status.mine ? ' mine' : ''}`} aria-label={t('game.dock')}>
@@ -249,8 +345,10 @@ export function Dock({ view, me, paused, open }: { view: PlayerView; me: PublicP
       </div>
 
       {me && view.trade && view.phase === 'main' && <TradePanel view={view} me={me} />}
+      {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
       {me && <Hand me={me} open={open} />}
 
+      {!hostEntry && (
       <div className="actions">
         {myRoll && (
           <button className="btn primary big grow" onClick={() => act({ type: 'roll' })}>
@@ -292,6 +390,7 @@ export function Dock({ view, me, paused, open }: { view: PlayerView; me: PublicP
           </span>
         )}
       </div>
+      )}
     </section>
   );
 }

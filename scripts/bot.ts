@@ -3,7 +3,6 @@
 import {
   bagTotal,
   canAfford,
-  HAND_LIMIT,
   RESOURCES,
   validBanditHexes,
   validOutpostVertices,
@@ -31,9 +30,9 @@ const act = (action: Action) => {
 };
 const pick = <T>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
 
-function discardFor(bag: ResourceBag): ResourceBag {
+function discardFor(bag: ResourceBag, count: number): ResourceBag {
   const out = { timber: 0, stone: 0, grain: 0, fiber: 0, ore: 0 } as ResourceBag;
-  let need = bagTotal(bag) - HAND_LIMIT;
+  let need = count;
   const left = { ...bag };
   while (need > 0) {
     const r = RESOURCES.reduce((a, b) => (left[a] >= left[b] ? a : b));
@@ -55,6 +54,16 @@ function play(v: PlayerView) {
     act({ type: 'respondTrade', accept: ok });
     return;
   }
+  // After a 7 anyone over the limit throws cards away, whoever's turn it is.
+  const owed = v.step === 'discard' ? (v.discards?.[me] ?? 0) : 0;
+  if (owed > 0) {
+    const key = `discard|${v.turn}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      act({ type: 'discard', resources: discardFor(mine.resources!, owed) });
+    }
+    return;
+  }
   if (v.current !== me) return;
 
   const key = JSON.stringify([v.phase, v.step, v.setup, v.turn, mine.resourceCount, Object.keys(v.roads).length, Object.keys(v.buildings).length]);
@@ -70,8 +79,6 @@ function play(v: PlayerView) {
     switch (v.step) {
       case 'roll':
         return act({ type: 'roll' });
-      case 'sevenChoice':
-        return act({ type: 'sevenChoice', choice: 'bandit' });
       case 'moveBandit':
         return act({ type: 'moveBandit', hex: pick(validBanditHexes(v)) });
       case 'steal':
@@ -83,8 +90,7 @@ function play(v: PlayerView) {
     if (op.length && canAfford(v, me, 'outpost')) return act({ type: 'buildOutpost', vertex: pick(op) });
     const rd = validRoadEdges(v, me);
     if (rd.length && canAfford(v, me, 'road') && mine.resourceCount > 4) return act({ type: 'buildRoad', edge: pick(rd) });
-    const bag = mine.resources!;
-    act(bagTotal(bag) > HAND_LIMIT ? { type: 'endTurn', discard: discardFor(bag) } : { type: 'endTurn' });
+    act({ type: 'endTurn' });
   }, 600);
 }
 

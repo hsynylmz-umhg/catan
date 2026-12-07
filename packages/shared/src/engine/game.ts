@@ -7,7 +7,6 @@ import {
   type GameConfig,
   type GameEvent,
   type GameState,
-  HAND_LIMIT,
   type MapSize,
   MIN_RAIDERS_FOR_BONUS,
   MIN_ROUTE_FOR_BONUS,
@@ -17,10 +16,11 @@ import {
   type Seat,
   TERRAIN_RESOURCE,
   bagTotal,
+  discardCount,
   emptyBag,
 } from '../types';
 import { generateBoard } from './board';
-import { type Rng, nextInt, seedToState, shuffle } from './rng';
+import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
 import {
   bankRate,
   distanceOk,
@@ -46,7 +46,7 @@ const MAX_PLAYERS: Record<MapSize, number> = { standard: 4, large: 6 };
 
 const ACTION_TYPES: readonly string[] = [
   'roll',
-  'sevenChoice',
+  'discard',
   'moveBandit',
   'steal',
   'buildRoad',
@@ -113,6 +113,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     roads: {},
     bandit: barren ? barren.id : 0,
     stealCandidates: [],
+    discards: {},
     freeRoads: 0,
     bargainActive: false,
     trade: null,
@@ -300,19 +301,51 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
     return null;
   }
 
+  // After a 7 every seat that owes cards discards, in any order; nothing else happens until they all did.
+  if (action.type === 'discard') {
+    if (st.step !== 'discard') return 'wrongStep';
+    const owed = st.discards[seat] ?? 0;
+    if (owed <= 0) return 'invalidDiscard';
+    const bag = parseBag(action.resources);
+    if (!bag || bagTotal(bag) !== owed || !hasBag(me.resources, bag)) return 'invalidDiscard';
+    pay(me.resources, bag);
+    delete st.discards[seat];
+    ev.push({ type: 'discarded', seat, count: owed });
+    if (Object.keys(st.discards).length === 0) st.step = 'moveBandit';
+    return null;
+  }
+  if (st.step === 'discard') return 'wrongStep';
+
   if (seat !== st.current) return 'notYourTurn';
 
   switch (action.type) {
     case 'roll': {
       if (st.step !== 'roll') return 'wrongStep';
-      const rng: Rng = { s: st.rng };
-      const dice: [number, number] = [1 + nextInt(rng, 6), 1 + nextInt(rng, 6)];
-      st.rng = rng.s;
+      let dice: [number, number];
+      if (action.dice !== undefined) {
+        // Supplied by the server: crypto RNG, or physical dice entered by the host in tabletop mode.
+        const d = action.dice as unknown;
+        if (!Array.isArray(d) || d.length !== 2 || !d.every((x) => Number.isInteger(x) && x >= 1 && x <= 6)) return 'badAction';
+        dice = [d[0], d[1]];
+      } else {
+        const rng: Rng = { s: st.rng };
+        dice = [nextDie(rng), nextDie(rng)];
+        st.rng = rng.s;
+      }
       st.dice = dice;
       ev.push({ type: 'rolled', seat, dice });
       const sum = dice[0] + dice[1];
       if (sum === 7) {
-        st.step = 'sevenChoice';
+        const counts: Record<Seat, number> = {};
+        for (const p of st.players) {
+          const n = discardCount(bagTotal(p.resources));
+          if (n > 0) counts[p.seat] = n;
+        }
+        st.discards = counts;
+        if (Object.keys(counts).length > 0) {
+          ev.push({ type: 'mustDiscard', counts: { ...counts } });
+          st.step = 'discard';
+        } else st.step = 'moveBandit';
         return null;
       }
       const gains: Record<Seat, Partial<ResourceBag>> = {};
@@ -330,21 +363,6 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       }
       for (const k in gains) gain(st.players[Number(k)]!.resources, gains[k]!);
       ev.push({ type: 'produced', gains });
-      st.step = 'actions';
-      return null;
-    }
-
-    case 'sevenChoice': {
-      if (st.step !== 'sevenChoice') return 'wrongStep';
-      if (action.choice === 'bandit') {
-        st.step = 'moveBandit';
-        return null;
-      }
-      if (action.choice !== 'tribute') return 'badAction';
-      const pair = parseResourcePair(action.resources);
-      if (!pair) return 'badAction';
-      for (const r of pair) me.resources[r] += 1;
-      ev.push({ type: 'tribute', seat, resources: pair });
       st.step = 'actions';
       return null;
     }
@@ -414,8 +432,8 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
 
     case 'upgrade': {
       if (st.step !== 'actions') return 'wrongStep';
-      const to: BuildingKind = action.to;
-      if (to !== 'keep' && to !== 'market') return 'badAction';
+      const to: BuildingKind = action.to ?? 'keep';
+      if (to !== 'keep') return 'badAction';
       const b = Number.isInteger(action.vertex) ? st.buildings[action.vertex] : undefined;
       if (!b || b.owner !== seat || b.kind !== 'outpost') return 'invalidLocation';
       if (piecesLeft(st, seat)[to] <= 0) return 'noPiecesLeft';
@@ -515,15 +533,6 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
 
     case 'endTurn': {
       if (st.step !== 'actions') return 'wrongStep';
-      const excess = bagTotal(me.resources) - HAND_LIMIT;
-      const discard = action.discard === undefined || action.discard === null ? emptyBag() : parseBag(action.discard);
-      if (!discard) return 'invalidDiscard';
-      const count = bagTotal(discard);
-      if (count !== Math.max(0, excess) || !hasBag(me.resources, discard)) return 'invalidDiscard';
-      if (count > 0) {
-        pay(me.resources, discard);
-        ev.push({ type: 'discarded', seat, count });
-      }
       if (st.trade) {
         st.trade = null;
         ev.push({ type: 'tradeCancelled', seat });

@@ -48,6 +48,6 @@ oyuncu eylemine cevaptır: parça kurulunca düşüp yerine oturur, zar atılın
 - Işık: alçak sıcak akşam güneşi + soğuk gökyüzü dolgu ışığı, ACES ton eşleme, yumuşak gölge.
 - Arazi başına yükseklik ve model: orman (servi + çam kümeleri), tarla (sıra sıra sallanan başaklar), yayla (çimen + koyun),
   taş ocağı (kesme taş blokları + yar), maden (karlı dağ + maden ağzı), bozkır (kuru ot + yıkık kemer).
-- Parçalar (oyuncu rengi + altın süs): Oba = **çadır (yurt)**, Kale = **mazgallı kale kulesi**, Pazar = **kubbeli bedesten**, Yol = taş döşeli şerit.
+- Parçalar (oyuncu rengi + altın süs): Köy = **beşik çatılı ev**, Şehir = **iki ev arasında altın kubbeli kule**, Yol = taş döşeli şerit.
 - Sayı pulu: fildişi madalyon, altın çerçeve; 6 ve 8 mercan kırmızısı.
 - Seçilebilir yerler: beyaz lekeler değil, **yerde parlayan altın halkalar** (nefes alır gibi).

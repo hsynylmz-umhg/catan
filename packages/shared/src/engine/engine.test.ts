@@ -117,7 +117,7 @@ describe('roll and production', () => {
     expect(validBanditHexes(s)).toEqual([]);
   });
 
-  it('produces 1 per outpost/market and 2 per keep, skipping the bandit hex', () => {
+  it('produces 1 per village and 2 per city, skipping the bandit hex', () => {
     const base = blankMain(3);
     const hex = base.board.hexes.find((h) => h.number !== null && h.id !== base.bandit)!;
     const res = TERRAIN_RESOURCE[hex.terrain]!;
@@ -126,7 +126,7 @@ describe('roll and production', () => {
       d.dice = null;
       d.buildings[hex.vertices[0]!] = { owner: 0, kind: 'outpost' };
       d.buildings[hex.vertices[2]!] = { owner: 1, kind: 'keep' };
-      d.buildings[hex.vertices[4]!] = { owner: 2, kind: 'market' };
+      d.buildings[hex.vertices[4]!] = { owner: 2, kind: 'outpost' };
     });
     // reference computation over all hexes sharing the number
     const expected = (st: GameState) => {
@@ -168,30 +168,68 @@ describe('seven, bandit and steal', () => {
     return rollUntil(s, (sum) => sum === 7);
   };
 
-  it('a 7 produces nothing and asks for a choice', () => {
+  it('a 7 produces nothing; with nobody over 7 cards the bandit moves at once (no tribute)', () => {
     const before = runSetup(newGame(3));
     const r = seven();
-    expect(r.state.step).toBe('sevenChoice');
+    expect(r.state.step).toBe('moveBandit');
+    expect(r.state.discards).toEqual({});
     expect(r.events.map((e) => e.type)).toEqual(['rolled']);
     expect(r.state.players.map((p) => p.resources)).toEqual(before.players.map((p) => p.resources));
     expect(err(r.state, 0, { type: 'endTurn' })).toBe('wrongStep');
     expect(err(r.state, 0, { type: 'roll' })).toBe('wrongStep');
-    expect(err(r.state, 0, { type: 'playCard', card: 'raider' })).toBe('wrongStep');
+    expect(err(r.state, 0, { type: 'sevenChoice', choice: 'tribute', resources: ['ore', 'ore'] })).toBe('badAction');
   });
 
-  it('tribute grants two chosen resources', () => {
-    const s = seven().state;
-    expect(err(s, 0, { type: 'sevenChoice', choice: 'tribute', resources: ['gold', 'ore'] })).toBe('badAction');
-    expect(err(s, 0, { type: 'sevenChoice', choice: 'tribute' })).toBe('badAction');
-    expect(err(s, 0, { type: 'sevenChoice', choice: 'x' })).toBe('badAction');
-    const r = must(s, 0, { type: 'sevenChoice', choice: 'tribute', resources: ['ore', 'ore'] });
-    expect(r.state.step).toBe('actions');
-    expect(r.state.players[0]!.resources.ore).toBe(s.players[0]!.resources.ore + 2);
-    expect(r.events).toEqual([{ type: 'tribute', seat: 0, resources: ['ore', 'ore'] }]);
+  it('everyone holding more than 7 cards discards half, rounded down, before the bandit moves', () => {
+    const base = edit(blankMain(4), (d) => {
+      d.step = 'roll';
+      d.dice = null;
+      d.players[0]!.resources = bag({ timber: 8 }); // 8 -> 4
+      d.players[1]!.resources = bag({ ore: 5, grain: 4 }); // 9 -> 4
+      d.players[2]!.resources = bag({ fiber: 7 }); // exactly 7 -> keeps all
+      d.players[3]!.resources = bag({ stone: 11 }); // 11 -> 5
+    });
+    const r = must(base, 0, { type: 'roll', dice: [3, 4] });
+    expect(r.state.step).toBe('discard');
+    expect(r.state.discards).toEqual({ 0: 4, 1: 4, 3: 5 });
+    expect(r.events).toEqual([
+      { type: 'rolled', seat: 0, dice: [3, 4] },
+      { type: 'mustDiscard', counts: { 0: 4, 1: 4, 3: 5 } },
+    ]);
+    const s = r.state;
+    // nothing else may happen until all discards are in; any owing seat may go first
+    expect(err(s, 0, { type: 'moveBandit', hex: 0 })).toBe('wrongStep');
+    expect(err(s, 0, { type: 'endTurn' })).toBe('wrongStep');
+    expect(err(s, 2, { type: 'discard', resources: bag({ fiber: 3 }) })).toBe('invalidDiscard'); // owes nothing
+    expect(err(s, 1, { type: 'discard', resources: bag({ ore: 3 }) })).toBe('invalidDiscard'); // wrong count
+    expect(err(s, 1, { type: 'discard', resources: bag({ timber: 4 }) })).toBe('invalidDiscard'); // not held
+    expect(err(s, 1, { type: 'discard', resources: bag({ ore: 5, grain: -1 }) })).toBe('invalidDiscard');
+    const a = must(s, 1, { type: 'discard', resources: bag({ ore: 2, grain: 2 }) });
+    expect(a.events).toEqual([{ type: 'discarded', seat: 1, count: 4 }]);
+    expect(a.state.players[1]!.resources).toEqual(bag({ ore: 3, grain: 2 }));
+    expect(a.state.step).toBe('discard');
+    expect(err(a.state, 1, { type: 'discard', resources: bag({ ore: 1 }) })).toBe('invalidDiscard'); // already done
+    const b2 = must(a.state, 3, { type: 'discard', resources: bag({ stone: 5 }) }).state;
+    const c = must(b2, 0, { type: 'discard', resources: bag({ timber: 4 }) }).state;
+    expect(c.step).toBe('moveBandit');
+    expect(c.discards).toEqual({});
+    expect(c.players.map((p) => bagTotal(p.resources))).toEqual([4, 5, 7, 6]);
+  });
+
+  it('the dice can be supplied (server RNG / tabletop entry) and are validated', () => {
+    const s = edit(blankMain(2), (d) => {
+      d.step = 'roll';
+      d.dice = null;
+    });
+    for (const bad of [[0, 3], [7, 1], [2.5, 3], [1], [1, 2, 3], 'x', null]) {
+      expect(err(s, 0, { type: 'roll', dice: bad })).toBe('badAction');
+    }
+    expect(must(s, 0, { type: 'roll', dice: [6, 2] }).state.dice).toEqual([6, 2]);
+    expect(err(s, 1, { type: 'roll', dice: [1, 1] })).toBe('notYourTurn');
   });
 
   it('bandit choice leads to moveBandit; hex must differ', () => {
-    const s = must(seven().state, 0, { type: 'sevenChoice', choice: 'bandit' }).state;
+    const s = seven().state;
     expect(s.step).toBe('moveBandit');
     expect(validBanditHexes(s)).toHaveLength(18);
     expect(validBanditHexes(s)).not.toContain(s.bandit);
@@ -262,7 +300,10 @@ describe('seven, bandit and steal', () => {
 describe('building', () => {
   it('roads must connect to own network and cost timber + stone', () => {
     const s0 = must(runSetup(newGame(3)), 0, { type: 'roll' }).state;
-    const s = s0.step === 'actions' ? s0 : must(s0, 0, { type: 'sevenChoice', choice: 'tribute', resources: ['ore', 'ore'] }).state;
+    const s = s0.step === 'actions' ? s0 : edit(s0, (d) => {
+      d.step = 'actions';
+      d.discards = {};
+    });
     const poor = edit(s, (d) => (d.players[0]!.resources = emptyBag()));
     const legal = validRoadEdges(poor, 0);
     expect(legal.length).toBeGreaterThan(0);
@@ -312,7 +353,7 @@ describe('building', () => {
     expect(err(again, 0, { type: 'buildOutpost', vertex: p.vertices[2]! })).toBe('cannotAfford');
   });
 
-  it('upgrades to keep / market, returning the outpost piece and respecting limits', () => {
+  it('upgrades a village to a city, returning the village piece and respecting limits', () => {
     const base = blankMain(2);
     const p = findPath(base.board, 12);
     const spots = [0, 2, 4, 6, 8, 10, 12].map((i) => p.vertices[i]!);
@@ -324,24 +365,22 @@ describe('building', () => {
     expect(validUpgradeVertices(s, 0)).toEqual([spots[0]]);
     expect(validUpgradeVertices(s, 1)).toEqual([]);
     expect(err(s, 0, { type: 'upgrade', vertex: spots[1]!, to: 'keep' })).toBe('invalidLocation');
-    expect(err(s, 0, { type: 'upgrade', vertex: spots[0]!, to: 'market' })).toBe('cannotAfford');
+    expect(err(s, 0, { type: 'upgrade', vertex: spots[0]!, to: 'market' as 'keep' })).toBe('badAction');
     expect(err(s, 0, { type: 'upgrade', vertex: spots[0]!, to: 'castle' })).toBe('badAction');
     const r = must(s, 0, { type: 'upgrade', vertex: spots[0]!, to: 'keep' });
     expect(r.state.buildings[spots[0]!]).toEqual({ owner: 0, kind: 'keep' });
     expect(total(r.state, 0)).toBe(0);
     expect(r.events).toEqual([{ type: 'built', seat: 0, kind: 'keep', vertex: spots[0]! }]);
-    expect(getView(r.state, 0).players[0]!.piecesLeft).toEqual({ road: 15, outpost: 5, keep: 3, market: 3 });
-    expect(err(r.state, 0, { type: 'upgrade', vertex: spots[0]!, to: 'market' })).toBe('invalidLocation'); // no keep <-> market
+    expect(getView(r.state, 0).players[0]!.piecesLeft).toEqual({ road: 15, outpost: 5, keep: 3 });
+    expect(err(r.state, 0, { type: 'upgrade', vertex: spots[0]! })).toBe('invalidLocation'); // already a city
 
     const full = edit(base, (d) => {
-      for (const i of [0, 1, 2]) d.buildings[spots[i]!] = { owner: 0, kind: 'market' };
-      for (const i of [3, 4, 5]) d.buildings[spots[i]!] = { owner: 0, kind: 'keep' };
+      for (const i of [0, 1, 2, 3]) d.buildings[spots[i]!] = { owner: 0, kind: 'keep' };
       d.buildings[spots[6]!] = { owner: 0, kind: 'outpost' };
       d.players[0]!.resources = { ...RICH };
     });
-    expect(err(full, 0, { type: 'upgrade', vertex: spots[6]!, to: 'market' })).toBe('noPiecesLeft');
-    const k4 = must(full, 0, { type: 'upgrade', vertex: spots[6]!, to: 'keep' }).state;
-    expect(getView(k4, 0).players[0]!.piecesLeft).toEqual({ road: 15, outpost: 5, keep: 0, market: 0 });
+    expect(err(full, 0, { type: 'upgrade', vertex: spots[6]!, to: 'keep' })).toBe('noPiecesLeft');
+    expect(getView(full, 0).players[0]!.piecesLeft).toEqual({ road: 15, outpost: 4, keep: 0 });
   });
 
   it('enforces road and outpost piece limits', () => {
@@ -481,11 +520,10 @@ describe('decree cards', () => {
 });
 
 describe('bank trade', () => {
-  it('uses 4:1, 3:1 with a market and 2:1 next to the matching terrain', () => {
+  it('uses 4:1 without a harbour', () => {
     const base = blankMain(2);
     const forest = base.board.hexes.find((h) => h.terrain === 'forest')!;
     const vertex = forest.vertices[0]!;
-    const local = new Set(base.board.vertices[vertex]!.hexes.map((h) => TERRAIN_RESOURCE[base.board.hexes[h]!.terrain]));
     const s = edit(base, (d) => (d.players[0]!.resources = bag({ timber: 4, ore: 3 })));
     for (const r of RESOURCES) expect(bankRate(s, 0, r)).toBe(4);
     expect(err(s, 0, { type: 'bankTrade', give: 'ore', want: 'grain' })).toBe('cannotAfford');
@@ -496,19 +534,9 @@ describe('bank trade', () => {
       bag({ ore: 3, grain: 1 }),
     );
 
-    const m = edit(s, (d) => (d.buildings[vertex] = { owner: 0, kind: 'market' }));
-    for (const r of RESOURCES) {
-      expect(bankRate(m, 0, r)).toBe(local.has(r) ? 2 : 3);
-      expect(bankRate(m, 1, r)).toBe(4);
-      expect(bankRate(getView(m, 1), 0, r)).toBe(local.has(r) ? 2 : 3);
-    }
-    expect(bankRate(m, 0, 'timber')).toBe(2);
-    const t = must(m, 0, { type: 'bankTrade', give: 'timber', want: 'grain' });
-    expect(t.state.players[0]!.resources.timber).toBe(2);
-    expect(t.events[0]).toMatchObject({ giveCount: 2 });
-    // an outpost or keep on the same spot gives no discount
+    // buildings themselves no longer give a discount (only harbours do)
     const k = edit(s, (d) => (d.buildings[vertex] = { owner: 0, kind: 'keep' }));
-    expect(bankRate(k, 0, 'timber')).toBe(4);
+    for (const r of RESOURCES) expect(bankRate(k, 0, r)).toBe(4);
   });
 });
 
@@ -597,26 +625,11 @@ describe('endTurn and the hand limit', () => {
     expect(r.events).toEqual([{ type: 'turnStarted', seat: 0, turn: 2 }]);
   });
 
-  it('requires discarding exactly hand - 10', () => {
-    const s = edit(blankMain(3), (d) => (d.players[0]!.resources = bag({ timber: 6, ore: 6, grain: 1 })));
-    const end = (discard?: unknown) => ({ type: 'endTurn', discard });
-    expect(err(s, 0, end())).toBe('invalidDiscard');
-    expect(err(s, 0, end(bag({ timber: 2 })))).toBe('invalidDiscard');
-    expect(err(s, 0, end(bag({ timber: 4 })))).toBe('invalidDiscard');
-    expect(err(s, 0, end(bag({ grain: 3 })))).toBe('invalidDiscard');
-    expect(err(s, 0, end(bag({ timber: 4, ore: -1 })))).toBe('invalidDiscard');
-    expect(err(s, 0, end('lots'))).toBe('invalidDiscard');
-    const r = must(s, 0, { type: 'endTurn', discard: bag({ timber: 2, grain: 1 }) });
-    expect(r.state.players[0]!.resources).toEqual(bag({ timber: 4, ore: 6 }));
-    expect(r.events).toEqual([
-      { type: 'discarded', seat: 0, count: 3 },
-      { type: 'turnStarted', seat: 1, turn: 2 },
-    ]);
-
-    const ten = edit(s, (d) => (d.players[0]!.resources = bag({ timber: 10 })));
-    expect(err(ten, 0, end(bag({ timber: 1 })))).toBe('invalidDiscard');
-    expect(must(ten, 0, { type: 'endTurn', discard: emptyBag() }).state.current).toBe(1);
-    expect(must(ten, 0, { type: 'endTurn' }).state.players[0]!.resources.timber).toBe(10);
+  it('ends the turn whatever the hand size (no hand limit at end of turn)', () => {
+    const s = edit(blankMain(3), (d) => (d.players[0]!.resources = bag({ timber: 9, ore: 9 })));
+    const r = must(s, 0, { type: 'endTurn' });
+    expect(r.state.players[0]!.resources).toEqual(bag({ timber: 9, ore: 9 }));
+    expect(r.state.current).toBe(1);
   });
 });
 
@@ -823,7 +836,7 @@ describe('getView', () => {
       cardCount: 3,
       publicPoints: 2,
       totalPoints: 3,
-      piecesLeft: { road: 13, outpost: 3, keep: 4, market: 3 },
+      piecesLeft: { road: 13, outpost: 3, keep: 4 },
     });
     expect(v.players[1]).toMatchObject({
       resources: null,
@@ -902,8 +915,10 @@ describe('robustness', () => {
       { type: 'offerTrade', give: null, want: [] },
       { type: 'confirmTrade' },
       { type: 'respondTrade' },
-      { type: 'endTurn', discard: 3 },
       { type: 'sevenChoice' },
+      { type: 'discard' },
+      { type: 'discard', resources: 'all' },
+      { type: 'roll', dice: [9, 9] },
     ];
     for (const s of states) {
       const snapshot = JSON.stringify(s);

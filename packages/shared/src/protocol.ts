@@ -8,6 +8,12 @@ export interface LobbyConfig {
   targetPoints: number; // 8..14
   /** Room's default visual theme. Each client may override it locally. */
   theme: ThemeId;
+  /**
+   * digital: the server rolls (crypto-secure, unbiased).
+   * tabletop ("yüz yüze"): players roll real dice at the table and the HOST enters each roll
+   * (`action {type:'roll', dice:[a,b]}`, sent by the host on behalf of whoever's turn it is).
+   */
+  dice: 'digital' | 'tabletop';
 }
 
 export interface Member {

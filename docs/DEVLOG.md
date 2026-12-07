@@ -53,3 +53,28 @@
   - 3D'de denize uzanan iskele, köşelere kalaslar ve oran madalyonu; liman önündeki kumsal açık suya çevrildi. 2D'de de aynı öğeler var.
   - 7 yeni test, toplam 94/94. Kurallar ve oyun içi özet güncellendi.
 - `npm test` artık yalnızca `packages` ve `apps` klasörlerini tarıyor; çekimden kalan Chrome profili testlere karışıyordu.
+
+## 2026-12-05 — Onaylı katılım ve geçici yayın (`test` dalı)
+- Odaya katılım oda kurucusunun onayına bağlandı: bekleyen cihaz "Onay bekleniyor" ekranında kalıyor; kurucu adı ve kaba cihaz türünü görüp onaylıyor ya da reddediyor.
+- Cloudflare hesapsız tüneliyle (`cloudflared`, winget ile kuruldu) geçici HTTPS adresinden test edildi.
+  - Kullanıcı 1 dizüstü, 1 tablet ve 2 telefonla 4 kişilik bir oyunu sonuna kadar oynadı (74 tur).
+  - Tünel ve sunucu sonra kapatıldı.
+
+## 2026-12-07 — Kural düzenlemeleri ve yüz yüze modu (`test` dalı)
+- **Yapılar:** yalnızca yol, köy (1 puan) ve şehir (köy yükseltmesi, 2 puan, 2 kat üretim). Pazar kaldırıldı; banka indirimi artık yalnızca limanlardan geliyor.
+- **7 kuralı:** haraç seçeneği kaldırıldı.
+  - Elinde 7'den fazla kart olan herkes yarısını (aşağı yuvarlanarak) atıyor: yeni `discard` adımı.
+  - Sonra eşkıya taşınıyor; o karoda yerleşimi olanlardan biri seçilip ondan rastgele 1 kart alınıyor.
+  - Tur sonundaki 10 kart el sınırı kaldırıldı.
+- **Adil zar:**
+  - Zarı oyuncu cihazı atmıyor; sunucu `crypto.randomInt(1, 7)` ile atıyor (kriptografik, eşit dağılımlı). İstemcinin gönderdiği değer yok sayılıyor.
+  - Motorun yedek zarı reddetme örneklemeli hale getirildi.
+  - Ki-kare testleri eklendi.
+- **Yüz yüze modu** (`LobbyConfig.dice = 'tabletop'`): masada gerçek zar atılıyor, sonucu yalnızca kurucu giriyor ve sonuç sırası gelen oyuncu adına uygulanıyor. Kurucu dışından gelen zar `notHost` ile reddediliyor.
+- **Takas ekranları:** banka, takas ve kart atma pencerelerinde eldeki kaynak sayıları, takas sonrası önizleme ve "İhtiyaçların" (her yapı için eksikler) gösteriliyor.
+- 3D'de köy beşik çatılı ev, şehir iki ev arasında kubbeli kule oldu.
+- İstemci değişikliklerini paralel bir agent yaptı; motor, sunucu ve 3D modelleri orkestratör.
+- Doğrulama:
+  - Typecheck temiz, 103/103 test, build başarılı.
+  - Gerçek sunucu + 2 botla yüz yüze modu denendi: kurucu kendi zarını ve botların zarını girdi; 7 gelince eşkıya akışı haraçsız işledi.
+  - Kart atma penceresi demo ile kontrol edildi.

@@ -12,12 +12,12 @@ const noop = () => {};
 export default function Showcase({ theme }: { theme: ThemeDef }) {
   const view = useMemo(() => {
     const board = generateBoard('standard', 20261118);
-    // Sprinkle a believable mid-game: a few camps, a fortress, a bazaar and the roads between them.
+    // Sprinkle a believable mid-game: a few villages, two cities and the roads between them.
     const picks: [number, number, Building['kind']][] = [
       [0, 3, 'outpost'],
       [1, 11, 'keep'],
       [2, 20, 'outpost'],
-      [3, 27, 'market'],
+      [3, 27, 'keep'],
       [0, 38, 'outpost'],
       [1, 46, 'outpost'],
     ];

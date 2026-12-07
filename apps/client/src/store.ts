@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { RESOURCES, discardCount } from '@kervan/shared';
 import type {
   Action,
   ChatMessage,
@@ -16,7 +17,7 @@ import { makeDemo } from './demo';
 import type { Key, Vars } from './i18n';
 
 export type Conn = 'idle' | 'connecting' | 'open' | 'reconnecting';
-export type BuildMode = 'road' | 'outpost' | 'keep' | 'market';
+export type BuildMode = 'road' | 'outpost' | 'keep';
 export interface Toast {
   id: number;
   kind: 'error' | 'info';
@@ -364,7 +365,12 @@ export const useStore = create<Store>((set, get) => {
     resumeRoom: (code, token) => start({ t: 'resume', code, token }),
 
     send: (msg) => {
-      if (get().demo) return;
+      const st = get();
+      if (st.demo) {
+        // Lobby settings still react in the demo so the controls can be tried out.
+        if (msg.t === 'config' && st.room) set({ room: { ...st.room, config: { ...st.room.config, ...msg.config } } });
+        return;
+      }
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
       else get().pushToast({ kind: 'error', code: 'network' });
     },
@@ -374,9 +380,30 @@ export const useStore = create<Store>((set, get) => {
         // Minimal local reactions so the demo isn't completely inert.
         const v = st.view!;
         if (action.type === 'roll') {
-          const dice: [number, number] = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
-          set({ view: { ...v, dice, step: 'actions' } });
-          onEvents([{ type: 'rolled', seat: 0, dice }], v);
+          const dice: [number, number] = action.dice ?? [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+          const events: GameEvent[] = [{ type: 'rolled', seat: v.current, dice }];
+          if (dice[0] + dice[1] === 7) {
+            const discards: Record<Seat, number> = {};
+            for (const p of v.players) if (discardCount(p.resourceCount) > 0) discards[p.seat] = discardCount(p.resourceCount);
+            const owe = Object.keys(discards).length > 0;
+            if (owe) events.push({ type: 'mustDiscard', counts: discards });
+            set({ view: { ...v, dice, discards, step: owe ? 'discard' : 'moveBandit' } });
+          } else set({ view: { ...v, dice, step: 'actions' } });
+          onEvents(events, v);
+        } else if (action.type === 'discard') {
+          // Pretend everybody else threw their cards away at the same moment.
+          const players = v.players.map((p) => {
+            const n = v.discards[p.seat] ?? 0;
+            if (p.seat === v.you && p.resources) {
+              const resources = { ...p.resources };
+              for (const r of RESOURCES) resources[r] -= action.resources[r];
+              return { ...p, resources, resourceCount: p.resourceCount - n };
+            }
+            return { ...p, resourceCount: p.resourceCount - n };
+          });
+          const events: GameEvent[] = Object.entries(v.discards).map(([seat, count]) => ({ type: 'discarded', seat: Number(seat), count }));
+          set({ view: { ...v, players, discards: {}, step: 'moveBandit' } });
+          onEvents(events, v);
         } else if (action.type === 'endTurn') set({ view: { ...v, step: 'roll' }, mode: null });
         else if (action.type === 'buildRoad') {
           set({ view: { ...v, roads: { ...v.roads, [action.edge]: 0 } }, mode: null });
@@ -385,10 +412,9 @@ export const useStore = create<Store>((set, get) => {
           set({ view: { ...v, buildings: { ...v.buildings, [action.vertex]: { owner: 0, kind: 'outpost' } } }, mode: null });
           onEvents([{ type: 'built', seat: 0, kind: 'outpost', vertex: action.vertex }], v);
         } else if (action.type === 'upgrade') {
-          set({ view: { ...v, buildings: { ...v.buildings, [action.vertex]: { owner: 0, kind: action.to } } }, mode: null });
-          onEvents([{ type: 'built', seat: 0, kind: action.to, vertex: action.vertex }], v);
-        } else if (action.type === 'moveBandit') set({ view: { ...v, bandit: action.hex, step: 'actions' } });
-        else if (action.type === 'sevenChoice') set({ view: { ...v, step: action.choice === 'bandit' ? 'moveBandit' : 'actions' } });
+          set({ view: { ...v, buildings: { ...v.buildings, [action.vertex]: { owner: 0, kind: 'keep' } } }, mode: null });
+          onEvents([{ type: 'built', seat: 0, kind: 'keep', vertex: action.vertex }], v);
+        } else if (action.type === 'moveBandit') set({ view: { ...v, bandit: action.hex, step: 'steal', stealCandidates: [1, 2] } });
         else if (action.type === 'steal') set({ view: { ...v, step: 'actions', stealCandidates: [] } });
         else console.info('[demo] action', action);
         return;

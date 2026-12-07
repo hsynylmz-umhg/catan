@@ -144,7 +144,7 @@ export function checkInvariants(s: GameState): void {
       if (!Number.isInteger(p.resources[r]) || p.resources[r] < 0) bad(`seat ${p.seat} ${r}=${p.resources[r]}`);
     }
     const c = pieceCounts(s, p.seat);
-    for (const k of ['road', 'outpost', 'keep', 'market'] as const) {
+    for (const k of ['road', 'outpost', 'keep'] as const) {
       if (c[k] > PIECE_LIMITS[k]) bad(`seat ${p.seat} has ${c[k]} ${k}`);
     }
     if (p.raidersPlayed < 0) bad('raidersPlayed');
@@ -189,10 +189,18 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
     case 'roll':
       if (cardPlays.length && nextFloat(rng) < 0.3) return { seat, action: pick(rng, cardPlays) };
       return { seat, action: { type: 'roll' } };
-    case 'sevenChoice':
-      return nextFloat(rng) < 0.5
-        ? { seat, action: { type: 'sevenChoice', choice: 'bandit' } }
-        : { seat, action: { type: 'sevenChoice', choice: 'tribute', resources: [pick(rng, RESOURCES), pick(rng, RESOURCES)] } };
+    case 'discard': {
+      // whoever still owes cards (any seat) throws away random ones
+      const who = Number(Object.keys(s.discards)[0]);
+      const hand = { ...s.players[who]!.resources };
+      const out = emptyBag();
+      for (let n = s.discards[who]!; n > 0; n--) {
+        const r = pick(rng, RESOURCES.filter((x) => hand[x] > 0));
+        hand[r] -= 1;
+        out[r] += 1;
+      }
+      return { seat: who, action: { type: 'discard', resources: out } };
+    }
     case 'moveBandit':
       return { seat, action: { type: 'moveBandit', hex: pick(rng, validBanditHexes(s)) } };
     case 'steal':
@@ -222,7 +230,6 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
   }
   for (const vertex of validUpgradeVertices(s, seat)) {
     if (left.keep > 0 && canAfford(s, seat, 'keep')) big.push({ type: 'upgrade', vertex, to: 'keep' });
-    if (left.market > 0 && canAfford(s, seat, 'market')) big.push({ type: 'upgrade', vertex, to: 'market' });
   }
   if (big.length) return { seat, action: pick(rng, big) };
 
@@ -247,16 +254,5 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
   }
   if (small.length && nextFloat(rng) < 0.7) return { seat, action: pick(rng, small) };
 
-  // End the turn, discarding random cards down to the hand limit.
-  let excess = bagTotal(me.resources) - 10;
-  if (excess <= 0) return { seat, action: { type: 'endTurn' } };
-  const hand = { ...me.resources };
-  const discard = emptyBag();
-  while (excess > 0) {
-    const r = pick(rng, RESOURCES.filter((x) => hand[x] > 0));
-    hand[r] -= 1;
-    discard[r] += 1;
-    excess -= 1;
-  }
-  return { seat, action: { type: 'endTurn', discard } };
+  return { seat, action: { type: 'endTurn' } };
 }

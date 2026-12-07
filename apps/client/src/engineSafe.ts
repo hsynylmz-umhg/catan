@@ -3,7 +3,6 @@
 import {
   COSTS,
   RESOURCES,
-  TERRAIN_RESOURCE,
   bankRate as eBankRate,
   canAfford as eCanAfford,
   validBanditHexes as eBanditHexes,
@@ -84,12 +83,14 @@ export function bankRate(v: PlayerView, seat: Seat, give: Resource): number {
     () => eBankRate(v, seat, give),
     () => {
       if (v.bargainActive && v.current === seat) return 2;
-      const markets = Object.entries(v.buildings).filter(([, b]) => b.owner === seat && b.kind === 'market');
-      if (markets.length === 0) return 4;
-      const near = markets.some(([id]) =>
-        v.board.vertices[Number(id)].hexes.some((h) => TERRAIN_RESOURCE[v.board.hexes[h].terrain] === give),
-      );
-      return near ? 2 : 3;
+      let rate = 4;
+      for (const h of v.board.harbors ?? []) {
+        const e = v.board.edges[h.edge];
+        if (!e || (v.buildings[e.a]?.owner !== seat && v.buildings[e.b]?.owner !== seat)) continue;
+        if (h.kind === give) return 2;
+        if (h.kind === 'any') rate = 3;
+      }
+      return rate;
     },
   );
 }

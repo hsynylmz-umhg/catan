@@ -148,7 +148,7 @@ describe('lobby', () => {
     expect(host.last('room').room).toMatchObject({ maxPlayers: 6, config: { mapSize: 'large', targetPoints: 11, theme: 'space' } });
     mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
     mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
-    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space' });
+    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital' });
   });
 
   it('color must be a free palette entry', () => {
@@ -405,3 +405,58 @@ describe('host approval', () => {
   });
 });
 
+
+describe('dice', () => {
+  function withRecorder() {
+    const calls: { seat: number; action: { type: string; dice?: number[] } }[] = [];
+    const engine: Engine = {
+      ...fakeEngine,
+      applyAction: (state, seat, action) => {
+        calls.push({ seat, action: action as { type: string; dice?: number[] } });
+        return fakeEngine.applyAction(state, seat, action);
+      },
+    };
+    mgr = new RoomManager(store, { engine, now: () => clock });
+    return calls;
+  }
+  function room(dice?: 'digital' | 'tabletop') {
+    const { c: host, joined } = create('A');
+    const b = join_(joined.code, 'B');
+    if (dice) mgr.handle(host, { t: 'config', config: { dice } });
+    mgr.handle(host, { t: 'start' });
+    return { host, b };
+  }
+
+  it('digital: the server rolls with a CSPRNG and ignores dice sent by a player', () => {
+    const calls = withRecorder();
+    const { host } = room();
+    expect(host.last('room').room.config.dice).toBe('digital');
+    const seen = new Set<string>();
+    for (let i = 0; i < 300; i++) {
+      mgr.handle(host, { t: 'action', action: { type: 'roll', dice: [6, 6] } });
+      const d = calls[calls.length - 1]!.action.dice!;
+      expect(d).toHaveLength(2);
+      for (const x of d) expect(Number.isInteger(x) && x >= 1 && x <= 6).toBe(true);
+      seen.add(d.join(','));
+    }
+    expect(seen.size).toBeGreaterThan(20); // not stuck on the cheater's 6+6
+  });
+
+  it('tabletop: only the host enters the roll, applied for the current player', () => {
+    const calls = withRecorder();
+    const { host, b } = room('tabletop');
+    expect(host.last('room').room.config.dice).toBe('tabletop');
+    mgr.handle(b, { t: 'action', action: { type: 'roll', dice: [3, 4] } });
+    expect(b.lastError()).toBe('notHost');
+    mgr.handle(host, { t: 'action', action: { type: 'roll' } });
+    expect(host.lastError()).toBe('badAction');
+    mgr.handle(host, { t: 'action', action: { type: 'roll', dice: [3, 4] } });
+    expect(calls[calls.length - 1]).toEqual({ seat: 0, action: { type: 'roll', dice: [3, 4] } });
+  });
+
+  it('rejects an unknown dice mode', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { dice: 'loaded' } });
+    expect(host.lastError()).toBe('badRequest');
+  });
+});

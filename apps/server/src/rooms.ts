@@ -1,5 +1,5 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { PLAYER_COLORS, applyAction, createGame, getView } from '@kervan/shared';
 import type {
   Action,
@@ -212,7 +212,7 @@ export class RoomManager {
       code,
       status: 'lobby',
       hostSeat: 0,
-      config: { mapSize: 'standard', targetPoints: defaultTarget('standard'), theme: 'anatolia' },
+      config: { mapSize: 'standard', targetPoints: defaultTarget('standard'), theme: 'anatolia', dice: 'digital' },
       targetTouched: false,
       members: [{ seat: 0, name, color: PLAYER_COLORS[0], token: newToken() }],
       state: null,
@@ -315,7 +315,8 @@ export class RoomManager {
     if (!isObj(patch)) return this.err(client, 'badRequest');
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
-    const { mapSize, targetPoints, theme } = patch;
+    const { mapSize, targetPoints, theme, dice } = patch;
+    if (dice !== undefined && dice !== 'digital' && dice !== 'tabletop') return this.err(client, 'badRequest');
     if (mapSize !== undefined && !MAP_SIZES.includes(mapSize as MapSize)) return this.err(client, 'badRequest');
     if (theme !== undefined && !THEMES.includes(theme as ThemeId)) return this.err(client, 'badRequest');
     if (targetPoints !== undefined && !(Number.isInteger(targetPoints) && (targetPoints as number) >= 8 && (targetPoints as number) <= 14)) {
@@ -331,6 +332,7 @@ export class RoomManager {
       if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize);
     }
     if (theme !== undefined) next.theme = theme as ThemeId;
+    if (dice !== undefined) next.dice = dice;
     room.config = next;
     this.touch(room);
     this.broadcastRoom(room);
@@ -403,9 +405,25 @@ export class RoomManager {
     if (room.status === 'paused') return this.err(client, 'paused');
     if (room.status !== 'playing' || !room.state) return this.err(client, 'wrongPhase');
 
+    // Dice never come from a player's own device:
+    //  digital  -> the server rolls with Node's CSPRNG (crypto.randomInt: unbiased, unpredictable);
+    //  tabletop -> real dice are rolled at the table and only the HOST may enter the result,
+    //              which is applied on behalf of whoever's turn it is.
+    let actor = seat;
+    let act = action as Action;
+    if (act.type === 'roll') {
+      if ((room.config.dice ?? 'digital') === 'tabletop') {
+        if (seat !== room.hostSeat) return this.err(client, 'notHost');
+        if (!Array.isArray(act.dice)) return this.err(client, 'badAction');
+        actor = room.state.current;
+      } else {
+        act = { type: 'roll', dice: [randomInt(1, 7), randomInt(1, 7)] };
+      }
+    }
+
     let res: ReturnType<Engine['applyAction']>;
     try {
-      res = this.engine.applyAction(room.state, seat, action as Action);
+      res = this.engine.applyAction(room.state, actor, act);
     } catch (e) {
       this.log(`room ${room.code} applyAction threw: ${(e as Error)?.stack ?? e}`);
       return this.err(client, 'badAction');
@@ -418,7 +436,7 @@ export class RoomManager {
     room.state = state;
     if (finished) room.status = 'finished';
     this.store.tx(() => {
-      this.store.addAction(room.code, ++room.actionSeq, ts, seat, action as Action);
+      this.store.addAction(room.code, ++room.actionSeq, ts, actor, act);
       for (const event of events) this.store.addLog(room.code, ++room.logSeq, ts, event);
       if (finished) this.store.addFinished(this.finishedRecord(room, state, ts));
       this.touch(room);
@@ -514,6 +532,7 @@ export class RoomManager {
     const seqs = this.store.seqs(code);
     const room: Room = {
       ...stored,
+      config: { ...stored.config, dice: stored.config.dice ?? 'digital' },
       clients: new Map(),
       logSeq: seqs.log,
       actionSeq: seqs.actions,

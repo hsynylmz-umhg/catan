@@ -2,7 +2,7 @@ import type { DecreeCard, Resource, Terrain, ThemeId } from '@kervan/shared';
 
 export type Lang = 'tr' | 'en';
 export type L = Record<Lang, string>;
-export type PieceKind = 'road' | 'outpost' | 'keep' | 'market';
+export type PieceKind = 'road' | 'outpost' | 'keep';
 
 export interface ThemeDef {
   id: ThemeId;
@@ -79,9 +79,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     },
     piece: {
       road: { tr: 'Yol', en: 'Road' },
-      outpost: { tr: 'Oba', en: 'Camp' },
-      keep: { tr: 'Kale', en: 'Fortress' },
-      market: { tr: 'Pazar', en: 'Bazaar' },
+      outpost: { tr: 'Köy', en: 'Village' },
+      keep: { tr: 'Şehir', en: 'City' },
     },
     bandit: { tr: 'Eşkıya', en: 'Bandit' },
     decree: { tr: 'Ferman', en: 'Decree' },
@@ -151,9 +150,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     },
     piece: {
       road: { tr: 'Rota', en: 'Route' },
-      outpost: { tr: 'İskele', en: 'Jetty' },
-      keep: { tr: 'Hisar', en: 'Citadel' },
-      market: { tr: 'Liman Pazarı', en: 'Harbor Market' },
+      outpost: { tr: 'Sahil Köyü', en: 'Coastal Village' },
+      keep: { tr: 'Liman Şehri', en: 'Harbour City' },
     },
     bandit: { tr: 'Korsan', en: 'Pirate' },
     decree: { tr: 'Buyruk', en: 'Edict' },
@@ -223,9 +221,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     },
     piece: {
       road: { tr: 'Hat', en: 'Line' },
-      outpost: { tr: 'Üs', en: 'Base' },
-      keep: { tr: 'İstasyon', en: 'Station' },
-      market: { tr: 'Takas Merkezi', en: 'Exchange Hub' },
+      outpost: { tr: 'Koloni', en: 'Colony' },
+      keep: { tr: 'Metropol', en: 'Metropolis' },
     },
     bandit: { tr: 'Yağmacı Dron', en: 'Raider Drone' },
     decree: { tr: 'Direktif', en: 'Directive' },

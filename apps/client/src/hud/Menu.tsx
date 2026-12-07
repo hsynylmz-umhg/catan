@@ -95,7 +95,7 @@ export function ThemeDots() {
 export function CostCard() {
   const t = useT();
   const names = useNames();
-  const rows: PieceKind[] = ['road', 'outpost', 'keep', 'market'];
+  const rows: PieceKind[] = ['road', 'outpost', 'keep'];
   return (
     <div className="cost-card">
       {rows.map((k) => (
@@ -119,7 +119,6 @@ export function RulesSummary({ target }: { target: number }) {
     target,
     outpost: names.piece('outpost'),
     keep: names.piece('keep'),
-    market: names.piece('market'),
     road: names.piece('road'),
     bandit: names.bandit,
     raider: names.card('raider'),

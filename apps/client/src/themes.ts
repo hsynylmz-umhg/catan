@@ -79,8 +79,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     },
     piece: {
       road: { tr: 'Yol', en: 'Road' },
-      outpost: { tr: 'Köy', en: 'Village' },
-      keep: { tr: 'Şehir', en: 'City' },
+      outpost: { tr: 'Oba', en: 'Camp' },
+      keep: { tr: 'Kale', en: 'Castle' },
     },
     bandit: { tr: 'Eşkıya', en: 'Bandit' },
     decree: { tr: 'Ferman', en: 'Decree' },
@@ -150,8 +150,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       barren: { tr: 'Kumsal', en: 'Sandbar' },
     },
     piece: {
-      road: { tr: 'Rota', en: 'Route' },
-      outpost: { tr: 'Sahil Köyü', en: 'Coastal Village' },
+      road: { tr: 'Yol', en: 'Road' },
+      outpost: { tr: 'Bungalov', en: 'Bungalow' },
       keep: { tr: 'Liman Şehri', en: 'Harbour City' },
     },
     bandit: { tr: 'Korsan', en: 'Pirate' },
@@ -223,7 +223,7 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
     },
     piece: {
       road: { tr: 'Hat', en: 'Line' },
-      outpost: { tr: 'Koloni', en: 'Colony' },
+      outpost: { tr: 'Yerleşke', en: 'Habitat' },
       keep: { tr: 'Metropol', en: 'Metropolis' },
     },
     bandit: { tr: 'Yağmacı Dron', en: 'Raider Drone' },

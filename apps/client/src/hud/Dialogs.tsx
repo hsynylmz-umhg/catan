@@ -54,7 +54,7 @@ export function BuildDialog({ view, me, onClose }: Props) {
           return (
             <div key={row.kind} className={`list-row${reason ? ' dim' : ''}`}>
               <span className="piece-ico">
-                <PieceIcon kind={row.kind} color={me.color} gold={theme.ui.gold} />
+                <PieceIcon kind={row.kind} color={me.color} gold={theme.ui.gold} theme={theme.id} />
               </span>
               <div className="list-main">
                 <b>{names.piece(row.kind)}</b>
@@ -89,6 +89,8 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
   const names = useNames();
   const act = useStore((s) => s.act);
   const [bounty, setBounty] = useState<ResourceBag | null>(null);
+  /** undefined = picker closed, null = open with nothing chosen yet */
+  const [levy, setLevy] = useState<Resource | null | undefined>(undefined);
   const myTurn = canAct && view.current === me.seat && view.phase === 'main';
   const canPlayNow = myTurn && (view.step === 'roll' || view.step === 'actions') && !me.playedCardThisTurn;
   const canBuy = myTurn && view.step === 'actions' && view.deckCount > 0 && eng.canAfford(view, me.seat, 'card');
@@ -99,10 +101,44 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
 
   const play = (card: DecreeCard) => {
     if (card === 'bounty') return setBounty(emptyBag());
-    if (card === 'glory' || card === 'levy') return; // levy picker UI arrives with the client task
+    if (card === 'levy') return setLevy(null);
+    if (card === 'glory') return;
     act({ type: 'playCard', card });
     onClose();
   };
+
+  if (levy !== undefined) {
+    return (
+      <Sheet title={`${names.card('levy')} — ${t('cards.pickLevy')}`} onClose={() => setLevy(undefined)}>
+        <div className="dice-opts" role="radiogroup" aria-label={t('cards.pickLevy')}>
+          {RESOURCES.map((r) => (
+            <button key={r} role="radio" aria-checked={levy === r} className={`dice-opt${levy === r ? ' on' : ''}`} onClick={() => setLevy(r)}>
+              <span className="dice-opt-ico" aria-hidden>
+                <ResIcon res={r} size={30} />
+              </span>
+              <span className="dice-opt-text">
+                <b>{names.res(r)}</b>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="sheet-foot">
+          <span />
+          <button
+            className="btn primary"
+            disabled={levy === null}
+            onClick={() => {
+              if (levy === null) return;
+              act({ type: 'playCard', card: 'levy', resource: levy });
+              onClose();
+            }}
+          >
+            {t('cards.play')}
+          </button>
+        </div>
+      </Sheet>
+    );
+  }
 
   if (bounty) {
     return (

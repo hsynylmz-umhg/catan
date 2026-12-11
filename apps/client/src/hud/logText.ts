@@ -52,6 +52,8 @@ export function eventLine(
       return { seat: ev.seat, text: t('ev.boughtCard', { name: nameOf(ev.seat), decree: names.decree }) };
     case 'playedCard':
       return { seat: ev.seat, text: t('ev.playedCard', { name: nameOf(ev.seat), card: names.card(ev.card) }) };
+    case 'levied':
+      return { seat: ev.seat, text: t('ev.levied', { name: nameOf(ev.seat), res: names.res(ev.resource), n: ev.total }) };
     case 'bankTraded':
       return {
         seat: ev.seat,

@@ -414,6 +414,26 @@ export const useStore = create<Store>((set, get) => {
         } else if (action.type === 'upgrade') {
           set({ view: { ...v, buildings: { ...v.buildings, [action.vertex]: { owner: 0, kind: 'keep' } } }, mode: null });
           onEvents([{ type: 'built', seat: 0, kind: 'keep', vertex: action.vertex }], v);
+        } else if (action.type === 'playCard' && action.card === 'levy') {
+          const res = action.resource;
+          const from: Record<Seat, number> = {};
+          const players = v.players.map((p) => {
+            if (p.seat === v.you) return p;
+            from[p.seat] = 1;
+            return { ...p, resourceCount: Math.max(0, p.resourceCount - 1) };
+          });
+          const total = Object.keys(from).length;
+          set({
+            view: {
+              ...v,
+              players: players.map((p) =>
+                p.seat === v.you
+                  ? { ...p, resourceCount: p.resourceCount + total, cards: p.cards ? p.cards.filter((c, i, arr) => c !== 'levy' || arr.indexOf('levy') !== i) : p.cards, playedCardThisTurn: true, resources: p.resources ? { ...p.resources, [res]: p.resources[res] + total } : p.resources }
+                  : p,
+              ),
+            },
+          });
+          onEvents([{ type: 'levied', seat: (v.you ?? 0), resource: res, total, from }], v);
         } else if (action.type === 'moveBandit') set({ view: { ...v, bandit: action.hex, step: 'steal', stealCandidates: [1, 2] } });
         else if (action.type === 'steal') set({ view: { ...v, step: 'actions', stealCandidates: [] } });
         else console.info('[demo] action', action);

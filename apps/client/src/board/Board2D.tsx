@@ -485,7 +485,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
           const p = V(Number(vid));
           return (
             <g key={vid} transform={`translate(${p.x} ${p.y})`}>
-              <PieceShape kind={b.kind} color={colorOf(b.owner)} gold={gold} />
+              <PieceShape kind={b.kind} color={colorOf(b.owner)} gold={gold} theme={theme.id} />
             </g>
           );
         })}

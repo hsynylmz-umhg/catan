@@ -49,7 +49,11 @@ export function roadEdges(v: PlayerView, seat: Seat): number[] {
       const free = v.board.edges.filter((e) => v.roads[e.id] === undefined);
       if (v.phase === 'setup') {
         const lv = v.setup?.lastVertex;
-        return free.filter((e) => e.a === lv || e.b === lv).map((e) => e.id);
+        const lr = v.setup?.lastRoad != null ? v.board.edges[v.setup.lastRoad] : null;
+        const me = lv != null ? v.buildings[lv]?.owner : undefined;
+        // quick start: the second road may also continue from the first road's far end
+        const via = (x: number) => lr != null && (x === lr.a || x === lr.b) && (!v.buildings[x] || v.buildings[x].owner === me);
+        return free.filter((e) => e.a === lv || e.b === lv || via(e.a) || via(e.b)).map((e) => e.id);
       }
       const ok = (vertex: number) => {
         const b = v.buildings[vertex];

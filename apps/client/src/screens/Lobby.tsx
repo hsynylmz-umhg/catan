@@ -216,6 +216,23 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </div>
                 </div>
                 <div className="field">
+                  <button
+                    role="switch"
+                    aria-checked={!!room.config.quickStart}
+                    className={`dice-opt${room.config.quickStart ? ' on' : ''}`}
+                    disabled={!isHost}
+                    onClick={() => cfg({ quickStart: !room.config.quickStart })}
+                  >
+                    <span className="dice-opt-ico" aria-hidden>
+                      <Ico name="route" size={20} />
+                    </span>
+                    <span className="dice-opt-text">
+                      <b>{t('lobby.quickStart')}</b>
+                      <small>{t('lobby.quickStartD')}</small>
+                    </span>
+                  </button>
+                </div>
+                <div className="field">
                   <span>{t('lobby.roomTheme')}</span>
                   <ThemePicker value={room.config.theme} onChange={(v) => v && cfg({ theme: v })} disabled={!isHost} />
                 </div>

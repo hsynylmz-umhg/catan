@@ -76,8 +76,12 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
       mine,
       text:
         view.setup?.expecting === 'road'
-          ? t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece('outpost') })
-          : t('exp.setupOutpost', { piece: names.piece('outpost') }),
+          ? view.setup.lastRoad !== null && view.setup.lastRoad !== undefined
+            ? t('setup.placeRoad2', { piece: names.piece('road') })
+            : t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
+          : view.setup?.expecting === 'keep'
+            ? t('setup.placeKeep', { piece: names.piece('keep') })
+            : t('exp.setupOutpost', { piece: names.piece('outpost') }),
     };
   }
   if (!mine) {

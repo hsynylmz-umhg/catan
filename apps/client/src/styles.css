@@ -526,7 +526,7 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
   .side-backdrop, .side-close, .only-narrow { display: none !important; }
   .dock { padding: 10px 16px calc(12px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "trade" "dicein" "hand" "actions"; gap: 10px 20px; align-items: end; }
   .dock > .status { grid-area: status; }
-  .dock > .trade-panel { grid-area: trade; }
+  .dock > .trade-panel, .dock > .trade-list { grid-area: trade; }
   .dock > .dice-entry { grid-area: dicein; }
   .dock > .hand { grid-area: hand; grid-template-columns: repeat(6, minmax(0, 76px)); justify-content: start; gap: 8px; padding-top: 6px; }
   .dock > .actions .actions-idle { justify-content: flex-end; }
@@ -695,6 +695,43 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
   .pl { min-width: 112px; }
   .plate > span { font-size: var(--t5); }
 }
+/* ---------- RUSH ---------- */
+.seg-wrap { flex-wrap: wrap; max-width: 100%; }
+.rush-ribbon { gap: 5px; padding: 0 10px; background: color-mix(in srgb, var(--accent2) 26%, var(--panel2)); border-color: color-mix(in srgb, var(--accent2) 65%, var(--line)); }
+.mode-badge.rush-badge { background: var(--leaf); color: var(--gold-ink); border-color: var(--gold-lo); letter-spacing: .06em; }
+/* dice in a draining ring (conic sweep, one tick = 250 ms); with prefers-reduced-motion only the number shows */
+.rush-dice { position: relative; flex: none; display: inline-flex; padding: 3px; border-radius: 16px; background: conic-gradient(from 0deg, var(--gold) var(--p, 100%), color-mix(in srgb, var(--ink) 16%, transparent) 0); }
+.rush-dice.held { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.rush-in { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 6px; border-radius: 13px; background: var(--panel); }
+.rush-secs { min-width: 2ch; text-align: center; font: 800 var(--t3)/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); display: inline-grid; place-items: center; }
+.rush-dice.held .rush-secs { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .rush-dice { background: none; padding: 0; }
+  .rush-in { padding: 0 2px; }
+}
+.rush-dice .dice-sum { animation: none; }
+.trade-list { display: flex; flex-direction: column; gap: 6px; max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
+.trade-list > .trade-panel { flex: none; }
+/* discard lock: actions are greyed out under a veil */
+.actions.locked { position: relative; }
+.actions.locked > .btn { opacity: .35; }
+.lock-veil {
+  position: absolute; inset: -2px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 12px; border-radius: 12px; text-align: left;
+  background: color-mix(in srgb, var(--panel) 82%, transparent); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  border: 1px solid color-mix(in srgb, var(--warn-ink, var(--gold)) 55%, transparent); color: var(--ink);
+}
+.lock-veil > span { display: flex; flex-direction: column; min-width: 0; }
+.lock-veil b { font-size: 15px; }
+.lock-veil small { color: var(--muted); font-size: 12px; line-height: 1.2; }
+/* bandit marker next to the player who moves it at the next 7 */
+.bandit-mark { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 22px; padding: 0 6px 0 4px; border-radius: 99px; background: var(--ink); color: var(--panel); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.bandit-mark b { font-weight: 800; }
+.bandit-mark.now { background: var(--gold); color: var(--gold-ink); animation: bandit-pulse 1s ease-in-out infinite; }
+@keyframes bandit-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 35%, transparent); } }
+.pl.mover { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold), 0 0 16px -4px color-mix(in srgb, var(--gold) 80%, transparent); }
+.pl.owes { border-color: var(--warn-ink, var(--gold)); }
+.pl-owes { color: var(--warn-ink, var(--gold)) !important; }
+
 @media (max-width: 350px) { .rcard-name { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

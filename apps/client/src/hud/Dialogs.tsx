@@ -16,6 +16,7 @@ import * as eng from '../engineSafe';
 import { CostView, Ico, ResIcon, type IcoName } from '../ui/Icons';
 import { ResourcePicker, Sheet } from '../ui/common';
 import { PieceIcon } from '../ui/Pieces';
+import { freeRoadsOf } from '../rush';
 import { HandPreview, NeedsStrip, addBag } from './HandBar';
 
 const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown', levy: 'scroll' };
@@ -39,7 +40,7 @@ export function BuildDialog({ view, me, onClose }: Props) {
   const theme = useThemeDef();
   const upgrades = eng.upgradeVertices(view, me.seat).length;
   const rows: { kind: BuildMode; spots: number; free?: boolean; points: number }[] = [
-    { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free: view.freeRoads > 0, points: 0 },
+    { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free: freeRoadsOf(view, me.seat) > 0, points: 0 },
     { kind: 'outpost', spots: eng.outpostVertices(view, me.seat).length, points: 1 },
     { kind: 'keep', spots: upgrades, points: 2 },
   ];
@@ -91,9 +92,12 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
   const [bounty, setBounty] = useState<ResourceBag | null>(null);
   /** undefined = picker closed, null = open with nothing chosen yet */
   const [levy, setLevy] = useState<Resource | null | undefined>(undefined);
-  const myTurn = canAct && view.current === me.seat && view.phase === 'main';
-  const canPlayNow = myTurn && (view.step === 'roll' || view.step === 'actions') && !me.playedCardThisTurn;
-  const canBuy = myTurn && view.step === 'actions' && view.deckCount > 0 && eng.canAfford(view, me.seat, 'card');
+  // RUSH has no turns: `canAct` already says whether this seat may act right now.
+  const rush = !!view.rush;
+  const myTurn = canAct && (rush || view.current === me.seat) && view.phase === 'main';
+  const playStep = rush ? view.step === 'running' : view.step === 'roll' || view.step === 'actions';
+  const canPlayNow = myTurn && playStep && !me.playedCardThisTurn;
+  const canBuy = myTurn && (rush ? view.step === 'running' : view.step === 'actions') && view.deckCount > 0 && eng.canAfford(view, me.seat, 'card');
   const counts = new Map<DecreeCard, number>();
   for (const c of me.cards ?? []) counts.set(c, (counts.get(c) ?? 0) + 1);
   const fresh = new Map<DecreeCard, number>();
@@ -174,7 +178,7 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
           </div>
           <small className={view.deckCount === 0 ? 'warn' : ''}>
             <span>{view.deckCount > 0 ? t('cards.deck', { n: view.deckCount }) : t('cards.deckEmpty')}</span>
-            {myTurn && view.step === 'roll' && <span>{t('cards.afterRoll')}</span>}
+            {myTurn && !rush && view.step === 'roll' && <span>{t('cards.afterRoll')}</span>}
           </small>
         </div>
         <button className="btn primary" disabled={!canBuy} onClick={() => act({ type: 'buyCard' })}>

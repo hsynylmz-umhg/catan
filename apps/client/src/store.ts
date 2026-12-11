@@ -27,6 +27,12 @@ export interface Toast {
   key?: Key;
   vars?: Vars;
 }
+/** RUSH clock: absolute server times; `offset` = server clock minus local clock (ms). */
+export interface RushClock {
+  nextRollAt: number | null;
+  banditDeadline: number | null;
+  offset: number;
+}
 export interface LastBuilt {
   kind: 'edge' | 'vertex';
   id: number;
@@ -56,6 +62,7 @@ interface Store {
   view: PlayerView | null;
   chat: ChatMessage[];
   log: LogEntry[];
+  rushClock: RushClock | null;
 
   toasts: Toast[];
   pushToast: (t: Omit<Toast, 'id'>) => void;
@@ -124,7 +131,7 @@ export const useStore = create<Store>((set, get) => {
 
   const resetRoom = () =>
     set({
-      conn: 'idle', replaced: false, code: null, seat: null, pending: null, room: null, view: null, chat: [], log: [],
+      conn: 'idle', replaced: false, code: null, seat: null, pending: null, room: null, view: null, chat: [], log: [], rushClock: null,
       mode: null, lastBuilt: null, panelOpen: false, unreadChat: 0, unreadLog: 0,
     });
 
@@ -153,7 +160,7 @@ export const useStore = create<Store>((set, get) => {
         blip('build');
         clearTimeout(builtTimer);
         builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);
-      } else if (ev.type === 'turnStarted' && ev.seat === view.you) blip('turn');
+      } else if ((ev.type === 'turnStarted' || ev.type === 'banditTurn') && ev.seat === view.you) blip('turn');
       else if (ev.type === 'tradeOffered' && ev.seat !== view.you) blip('trade');
       else if (ev.type === 'tradeCompleted') blip('trade');
       else if (ev.type === 'gameWon') blip('win');
@@ -201,6 +208,9 @@ export const useStore = create<Store>((set, get) => {
         onEvents(msg.events, msg.view);
         break;
       }
+      case 'clock':
+        set({ rushClock: { nextRollAt: msg.nextRollAt, banditDeadline: msg.banditDeadline, offset: msg.now - Date.now() } });
+        break;
       case 'chat': {
         const st = get();
         const visible = st.panelTab === 'chat' && (st.panelOpen || isWide());
@@ -327,6 +337,7 @@ export const useStore = create<Store>((set, get) => {
     view: demoData?.view ?? null,
     chat: demoData?.chat ?? [],
     log: demoData?.log ?? [],
+    rushClock: demoData?.clock ?? null,
 
     toasts: [],
     pushToast: (t) => {
@@ -402,8 +413,10 @@ export const useStore = create<Store>((set, get) => {
             return { ...p, resourceCount: p.resourceCount - n };
           });
           const events: GameEvent[] = Object.entries(v.discards).map(([seat, count]) => ({ type: 'discarded', seat: Number(seat), count }));
-          set({ view: { ...v, players, discards: {}, step: 'moveBandit' } });
+          set({ view: { ...v, players, discards: {}, step: v.rush ? 'running' : 'moveBandit' } });
           onEvents(events, v);
+        } else if (action.type === 'moveBandit' && v.rush) {
+          set({ view: { ...v, bandit: action.hex, rush: { ...v.rush, banditMover: null, banditStep: null } }, rushClock: st.rushClock && { ...st.rushClock, banditDeadline: null, nextRollAt: Date.now() + st.rushClock.offset + 8_000 } });
         } else if (action.type === 'endTurn') set({ view: { ...v, step: 'roll' }, mode: null });
         else if (action.type === 'buildRoad') {
           set({ view: { ...v, roads: { ...v.roads, [action.edge]: 0 } }, mode: null });

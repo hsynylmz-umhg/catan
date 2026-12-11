@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { RESOURCES, type PlayerView, type PublicPlayer, type Resource, type RoomInfo } from '@kervan/shared';
+import { RESOURCES, type PlayerView, type TradeOffer, type PublicPlayer, type Resource, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT } from '../hooks';
 import { BagView, Ico, ResEmblem, Star8 } from '../ui/Icons';
+import { discardDebt, freeRoadsOf, hasBargain, isLocked, isRush, useCountdown } from '../rush';
 
 export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | null;
 
@@ -49,13 +50,42 @@ export function Dice({ dice }: { dice: [number, number] | null }) {
   );
 }
 
+/** RUSH: the dice sit in a ring that drains until the server rolls; with reduced motion only the number shows. */
+function RushDice({ view, room }: { view: PlayerView; room: RoomInfo | null }) {
+  const t = useT();
+  const at = useStore((s) => s.rushClock?.nextRollAt);
+  const secs = useCountdown(at);
+  const total = (room?.config.rush?.intervalSec ?? 10) * 1000;
+  const held = at == null;
+  const pct = held || secs === null ? 100 : Math.min(100, (secs * 1000 * 100) / total);
+  const shown = secs === null ? null : Math.ceil(secs);
+  return (
+    <span
+      className={`rush-dice${held ? ' held' : ''}`}
+      style={{ ['--p' as string]: `${pct}%` }}
+      title={held ? t('rush.waiting') : t('rush.next', { n: shown ?? 0 })}
+    >
+      <span className="rush-in">
+        <Dice dice={view.dice} />
+        <b className="rush-secs" aria-hidden>
+          {held ? <Ico name="pause" size={14} /> : shown}
+        </b>
+        <span className="sr-only" role="timer">
+          {held ? t('rush.waiting') : t('rush.next', { n: shown ?? 0 })}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | null): { mine: boolean; text: string } {
   const t = useT();
   const names = useNames();
   const mode = useStore((s) => s.mode);
   const cur = view.players.find((p) => p.seat === view.current);
   const name = cur?.name ?? '?';
-  const mine = !!me && view.current === me.seat && view.phase !== 'finished';
+  const rush = isRush(view) ? view.rush! : null;
+  const mine = !rush && !!me && view.current === me.seat && view.phase !== 'finished';
   if (view.phase === 'finished') return { mine: false, text: '' };
   if (view.phase === 'main' && view.step === 'discard') {
     const owing = view.players.filter((p) => (view.discards?.[p.seat] ?? 0) > 0);
@@ -63,6 +93,16 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
     if (myDebt > 0) return { mine, text: t('exp.discard', { n: myDebt }) };
     const list = owing.map((p) => p.name).join(', ');
     return { mine, text: owing.length === 1 ? t('wait.discardOne', { names: list }) : t('wait.discard', { n: owing.length, names: list }) };
+  }
+  if (rush && view.step === 'running') {
+    if (rush.banditMover !== null) {
+      const mover = view.players.find((p) => p.seat === rush.banditMover)?.name ?? '?';
+      if (me && rush.banditMover === me.seat) return { mine, text: rush.banditStep === 'steal' ? t('exp.steal') : t('exp.moveBandit', { bandit: names.bandit }) };
+      return { mine, text: rush.banditStep === 'steal' ? t('wait.steal', { name: mover }) : t('wait.moveBandit', { name: mover, bandit: names.bandit }) };
+    }
+    if (mode === 'road') return { mine, text: t('exp.pickRoad', { piece: names.piece('road') }) };
+    if (mode) return { mine, text: t('exp.pickVertex', { piece: names.piece(mode) }) };
+    return { mine, text: t('exp.rush') };
   }
   if (view.phase === 'main' && view.step === 'roll' && room?.config.dice === 'tabletop') {
     const isHost = !!me && room.hostSeat === me.seat;
@@ -85,7 +125,7 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
     };
   }
   if (!mine) {
-    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step]; // running: RUSH UI comes later
+    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step];
     return { mine, text: t(key, { name, bandit: names.bandit }) };
   }
   switch (view.step) {
@@ -103,11 +143,25 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
   }
 }
 
+/** Classic: the one open offer. RUSH: every seat's open offer, mine with confirm/cancel, the others with accept/decline. */
 function TradePanel({ view, me }: { view: PlayerView; me: PublicPlayer }) {
   const t = useT();
+  const offers = view.rush ? Object.values(view.rush.offers).sort((x, y) => (x.from === me.seat ? -1 : y.from === me.seat ? 1 : x.from - y.from)) : view.trade ? [view.trade] : [];
+  if (offers.length === 0) return null;
+  if (!view.rush) return <OfferBlock view={view} me={me} offer={offers[0]} />;
+  return (
+    <div className="trade-list" role="group" aria-label={t('trade.offersTitle')}>
+      {offers.map((o) => (
+        <OfferBlock key={o.from} view={view} me={me} offer={o} />
+      ))}
+    </div>
+  );
+}
+
+function OfferBlock({ view, me, offer }: { view: PlayerView; me: PublicPlayer; offer: TradeOffer }) {
+  const t = useT();
   const act = useStore((s) => s.act);
-  const offer = view.trade;
-  if (!offer) return null;
+  const from0 = view.rush ? { from: offer.from } : {};
   if (offer.from === me.seat) {
     return (
       <div className="trade-panel">
@@ -163,12 +217,12 @@ function TradePanel({ view, me }: { view: PlayerView; me: PublicPlayer }) {
         {!can && mine !== 'decline' && <small className="warn">{t('trade.cant')}</small>}
         <span className="grow" />
         {mine !== 'decline' && (
-          <button className="btn small ghost" onClick={() => act({ type: 'respondTrade', accept: false })}>
+          <button className="btn small ghost" onClick={() => act({ type: 'respondTrade', accept: false, ...from0 })}>
             {t('trade.decline')}
           </button>
         )}
         {mine !== 'accept' && (
-          <button className="btn small primary" disabled={!can} onClick={() => act({ type: 'respondTrade', accept: true })}>
+          <button className="btn small primary" disabled={!can} onClick={() => act({ type: 'respondTrade', accept: true, ...from0 })}>
             {t('trade.accept')}
           </button>
         )}
@@ -318,22 +372,34 @@ export function Dock({
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
   const status = useStatus(view, me, room);
+  const rush = isRush(view) ? view.rush! : null;
   const cur = view.players.find((p) => p.seat === view.current);
-  const tabletop = room?.config.dice === 'tabletop';
+  const tabletop = !rush && room?.config.dice === 'tabletop';
   const isHost = !!me && !!room && room.hostSeat === me.seat;
-  const rollStep = view.phase === 'main' && view.step === 'roll' && !paused;
-  const myActions = status.mine && view.phase === 'main' && view.step === 'actions' && !paused;
+  const rollStep = !rush && view.phase === 'main' && view.step === 'roll' && !paused;
+  const locked = !!rush && isLocked(view, me?.seat ?? null) && !paused;
+  // RUSH: nobody has a turn; everyone may act unless a discard lock is on (then only the seats that owe cards).
+  const rushActs = !!rush && !!me && !paused && !locked && (view.step === 'running' || discardDebt(view, me.seat) > 0);
+  const myActions = rush ? rushActs : status.mine && view.phase === 'main' && view.step === 'actions' && !paused;
   const myRoll = status.mine && rollStep && !tabletop;
   // Face-to-face dice: the host types in every roll, whoever's turn it is.
   const hostEntry = rollStep && tabletop && isHost;
+  const free = me ? freeRoadsOf(view, me.seat) : 0;
+  const bargain = me ? hasBargain(view, me.seat) : false;
+  const hasOffers = !!rush && Object.keys(rush.offers).length > 0;
 
   const endTurn = () => act({ type: 'endTurn' });
 
   return (
-    <section className={`dock${status.mine ? ' mine' : ''}`} aria-label={t('game.dock')}>
+    <section className={`dock${status.mine ? ' mine' : ''}${rush ? ' rush' : ''}`} aria-label={t('game.dock')}>
       <div className="status" aria-live="polite">
         {view.phase !== 'finished' &&
-          (status.mine ? (
+          (rush ? (
+            <span className="turn-ribbon rush-ribbon">
+              <Ico name="dice" size={15} />
+              {t('rush.rolls', { n: rush.rolls })}
+            </span>
+          ) : status.mine ? (
             <span className="turn-ribbon mine">
               <Star8 size={16} />
               {t('game.yourTurn')}
@@ -345,15 +411,15 @@ export function Dock({
             </span>
           ))}
         <span className="status-text">{status.text}</span>
-        <Dice dice={view.dice} />
+        {rush ? <RushDice view={view} room={room} /> : <Dice dice={view.dice} />}
       </div>
 
-      {me && view.trade && view.phase === 'main' && <TradePanel view={view} me={me} />}
+      {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
       {me && <Hand me={me} open={open} />}
 
       {!hostEntry && (
-      <div className="actions">
+      <div className={`actions${locked ? ' locked' : ''}`}>
         {myRoll && (
           <button className="btn primary big grow" onClick={() => act({ type: 'roll' })}>
             <Ico name="dice" size={22} /> {t('act.roll')}
@@ -375,22 +441,44 @@ export function Dock({
             <button className="btn" onClick={() => open('trade')}>
               <Ico name="trade" /> {t('act.trade')}
             </button>
-            <button className="btn primary" onClick={endTurn}>
-              <Ico name="end" /> {t('act.end')}
-            </button>
+            {!rush && (
+              <button className="btn primary" onClick={endTurn}>
+                <Ico name="end" /> {t('act.end')}
+              </button>
+            )}
           </>
         )}
-        {!myRoll && !myActions && (
+        {locked && (
+          <>
+            <button className="btn" disabled>
+              <Ico name="build" /> {t('act.build')}
+            </button>
+            <button className="btn" disabled>
+              <Ico name="bank" /> {t('act.bank')}
+            </button>
+            <button className="btn" disabled>
+              <Ico name="trade" /> {t('act.trade')}
+            </button>
+            <div className="lock-veil" role="status">
+              <Ico name="hand" size={18} />
+              <span>
+                <b>{t('rush.locked')}</b>
+                <small>{t('rush.lockedD')}</small>
+              </span>
+            </div>
+          </>
+        )}
+        {!myRoll && !myActions && !locked && (
           <span className="actions-idle">
-            <span>{view.phase === 'setup' ? t('game.setup') : t('game.turn', { n: view.turn })}</span>
+            <span>{view.phase === 'setup' ? t('game.setup') : rush ? t('rush.rolls', { n: rush.rolls }) : t('game.turn', { n: view.turn })}</span>
             <Star8 size={10} />
             <span>{t('game.target', { n: view.config.targetPoints })}</span>
           </span>
         )}
-        {status.mine && view.phase === 'main' && (view.freeRoads > 0 || view.bargainActive) && (
+        {(status.mine || rushActs) && view.phase === 'main' && (free > 0 || bargain) && (
           <span className="chips">
-            {view.freeRoads > 0 && <span className="chip">{t('exp.freeRoads', { piece: names.piece('road'), n: view.freeRoads })}</span>}
-            {view.bargainActive && <span className="chip">{t('exp.bargain')}</span>}
+            {free > 0 && <span className="chip">{t('exp.freeRoads', { piece: names.piece('road'), n: free })}</span>}
+            {bargain && <span className="chip">{t('exp.bargain')}</span>}
           </span>
         )}
       </div>

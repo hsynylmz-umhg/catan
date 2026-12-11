@@ -77,8 +77,8 @@ export function upgradeVertices(v: PlayerView, seat: Seat): number[] {
 
 export function banditHexes(v: PlayerView): number[] {
   return guard(
-    () => eBanditHexes(v),
-    () => v.board.hexes.filter((h) => h.id !== v.bandit).map((h) => h.id),
+    () => eBanditHexes(v, v.you ?? undefined),
+    () => (v.rush && v.rush.banditMover !== v.you ? [] : v.board.hexes.filter((h) => h.id !== v.bandit).map((h) => h.id)),
   );
 }
 
@@ -86,7 +86,7 @@ export function bankRate(v: PlayerView, seat: Seat, give: Resource): number {
   return guard(
     () => eBankRate(v, seat, give),
     () => {
-      if (v.bargainActive && v.current === seat) return 2;
+      if (v.rush ? v.rush.bargain.includes(seat) : v.bargainActive && v.current === seat) return 2;
       let rate = 4;
       for (const h of v.board.harbors ?? []) {
         const e = v.board.edges[h.edge];

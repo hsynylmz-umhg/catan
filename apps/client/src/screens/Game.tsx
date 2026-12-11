@@ -10,6 +10,7 @@ import { SidePanel } from '../hud/SidePanel';
 import { BankDialog, BuildDialog, CardsDialog, DiscardDialog, StealDialog, TradeDialog } from '../hud/Dialogs';
 import { FinishedOverlay, MenuDialog, PausedOverlay } from '../hud/Menu';
 import { Ico } from '../ui/Icons';
+import { discardDebt, freeRoadsOf, isLocked, isRush } from '../rush';
 
 const Board3D = lazy(() => import('../board/Board3D'));
 
@@ -42,45 +43,55 @@ export function Game() {
   const me = view && view.you !== null ? view.players.find((p) => p.seat === view.you) ?? null : null;
   const paused = room?.status === 'paused';
   const finished = view?.phase === 'finished';
-  const myTurn = !!view && !!me && view.current === me.seat && !finished && !paused;
+  const rush = !!view && isRush(view);
+  // RUSH has no turns: a seat may act whenever the game is not paused and no discard lock excludes it.
+  const myTurn = !!view && !!me && !finished && !paused && (rush ? !isLocked(view, me.seat) : view.current === me.seat);
+  const moverNow = !!view && !!me && rush && view.rush!.banditMover === me.seat && !paused;
   const isHost = !!room && !!me && room.hostSeat === me.seat;
   const tabletop = room?.config.dice === 'tabletop';
-  const myDiscard = view && me && view.phase === 'main' && view.step === 'discard' ? view.discards?.[me.seat] ?? 0 : 0;
+  const myDiscard = view && me ? discardDebt(view, me.seat) : 0;
 
   // Close action dialogs when the situation changes under them.
-  const sig = view ? `${view.phase}|${view.current}|${view.step}` : '';
+  const sig = view ? `${view.phase}|${view.current}|${view.step}|${view.rush?.banditStep ?? ''}` : '';
   useEffect(() => {
     setDialog((d) => (d === 'menu' || d === 'cards' ? d : null));
   }, [sig]);
 
   const highlights: Highlights = useMemo(() => {
-    if (!view || !me || !myTurn) return NO_HIGHLIGHTS;
+    if (!view || !me) return NO_HIGHLIGHTS;
+    if (rush) {
+      if (moverNow && view.step === 'running' && view.rush!.banditStep === 'moveBandit') return { ...NO_HIGHLIGHTS, hexes: eng.banditHexes(view) };
+      if (!myTurn || view.step !== 'running' || !mode) return NO_HIGHLIGHTS;
+    } else if (!myTurn) return NO_HIGHLIGHTS;
     if (view.phase === 'setup') {
       return view.setup?.expecting === 'road'
         ? { ...NO_HIGHLIGHTS, edges: eng.roadEdges(view, me.seat) }
         : { ...NO_HIGHLIGHTS, vertices: eng.outpostVertices(view, me.seat) };
     }
-    if (view.step === 'moveBandit') return { ...NO_HIGHLIGHTS, hexes: eng.banditHexes(view) };
-    if (view.step !== 'actions' || !mode) return NO_HIGHLIGHTS;
+    if (!rush) {
+      if (view.step === 'moveBandit') return { ...NO_HIGHLIGHTS, hexes: eng.banditHexes(view) };
+      if (view.step !== 'actions' || !mode) return NO_HIGHLIGHTS;
+    }
     if (mode === 'road') return { ...NO_HIGHLIGHTS, edges: eng.roadEdges(view, me.seat) };
     if (mode === 'outpost') return { ...NO_HIGHLIGHTS, vertices: eng.outpostVertices(view, me.seat) };
     return { ...NO_HIGHLIGHTS, vertices: eng.upgradeVertices(view, me.seat) };
-  }, [view, me, myTurn, mode]);
+  }, [view, me, myTurn, mode, rush, moverNow]);
 
   const onPick = useCallback(
     (kind: PickKind, id: number) => {
-      if (!view || !myTurn) return;
-      if (kind === 'hex') return act({ type: 'moveBandit', hex: id });
+      if (!view || !me) return;
+      if (kind === 'hex') return moverNow || (!rush && myTurn) ? act({ type: 'moveBandit', hex: id }) : undefined;
+      if (!myTurn) return;
       if (kind === 'edge') {
         act({ type: 'buildRoad', edge: id });
-        if (view.phase === 'main' && view.freeRoads <= 1) setMode(null);
+        if (view.phase === 'main' && freeRoadsOf(view, me.seat) <= 1) setMode(null);
         return;
       }
       if (view.phase === 'setup' || mode === 'outpost') act({ type: 'buildOutpost', vertex: id });
       else if (mode === 'keep') act({ type: 'upgrade', vertex: id, to: 'keep' });
       if (view.phase === 'main') setMode(null);
     },
-    [view, myTurn, mode, act, setMode],
+    [view, me, myTurn, moverNow, rush, mode, act, setMode],
   );
 
   if (!view) {
@@ -107,6 +118,12 @@ export function Game() {
           </Suspense>
         ) : (
           <Board2D {...boardProps} />
+        )}
+        {rush && (
+          <span className="mode-badge rush-badge">
+            <Ico name="dice" size={14} />
+            {t('rush.badge')}
+          </span>
         )}
         {tabletop && (
           <span className="mode-badge" title={t('dice.tabletopHint')}>
@@ -146,12 +163,13 @@ export function Game() {
       <Dock view={view} me={me} room={room} paused={!!paused} open={setDialog} />
       <SidePanel />
 
-      {me && myTurn && view.phase === 'main' && view.step === 'steal' && <StealDialog view={view} />}
+      {me && myTurn && !rush && view.phase === 'main' && view.step === 'steal' && <StealDialog view={view} />}
+      {me && moverNow && view.step === 'running' && view.rush!.banditStep === 'steal' && <StealDialog view={view} />}
       {me && dialog === 'build' && myTurn && <BuildDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'cards' && <CardsDialog view={view} me={me} canAct={myTurn} onClose={() => setDialog(null)} />}
       {me && dialog === 'bank' && myTurn && <BankDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'trade' && myTurn && <TradeDialog view={view} me={me} onClose={() => setDialog(null)} />}
-      {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}`} me={me} need={myDiscard} />}
+      {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}-${view.rush?.rolls ?? 0}`} me={me} need={myDiscard} />}
       {dialog === 'menu' && <MenuDialog view={view} room={room} isHost={isHost} onClose={() => setDialog(null)} />}
 
       {paused && room && !finished && <PausedOverlay room={room} isHost={isHost} />}

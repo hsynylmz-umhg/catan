@@ -1,6 +1,8 @@
 // ?demo=1 — hand-built fake PlayerView so the game screen can be checked without a server.
 // Optional: &step=roll|discard|moveBandit|steal|actions|setup|trade|finished|paused|lobby  &size=large
+//   &variant=rush (with step=running|discard; &owe=me makes you owe cards, &mover=N makes seat N the bandit mover)
 //   &dice=tabletop (face-to-face dice: the host enters each roll)  &host=N (host seat, default 0 = you)  &cur=N (whose turn)
+import type { RushClock } from './store';
 import {
   DEFAULT_RUSH,
   PLAYER_COLORS,
@@ -13,6 +15,7 @@ import {
   type PlayerView,
   type PublicPlayer,
   type RoomInfo,
+  type RushState,
   type Terrain,
   type Vertex,
 } from '@kervan/shared';
@@ -82,10 +85,13 @@ export interface DemoData {
   view: PlayerView;
   chat: ChatMessage[];
   log: LogEntry[];
+  /** RUSH: fake server clock so the countdown has something to show. */
+  clock: RushClock | null;
 }
 
 export function makeDemo(params: URLSearchParams): DemoData {
-  const stepParam = params.get('step') ?? 'actions';
+  const rushMode = params.get('variant') === 'rush';
+  const stepParam = params.get('step') ?? (rushMode ? 'running' : 'actions');
   const seatParam = (key: string, max: number) => {
     const n = Number(params.get(key));
     return Number.isInteger(n) && n >= 0 && n < max ? n : null;
@@ -117,7 +123,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     name,
     color: PLAYER_COLORS[seat],
     resources: seat === 0 ? { timber: 3, stone: 2, grain: 4, fiber: 1, ore: 3 } : null,
-    resourceCount: seat === 0 ? 13 : seat === 2 && stepParam === 'discard' ? 9 : 3 + seat,
+    resourceCount: seat === 0 ? 13 : seat === 2 && stepParam === 'discard' ? 10 : 3 + seat,
     cards: seat === 0 ? ['raider', 'bounty', 'glory', 'levy'] : null,
     newCards: seat === 0 ? ['caravan'] : null,
     cardCount: seat === 0 ? 5 : seat,
@@ -131,6 +137,22 @@ export function makeDemo(params: URLSearchParams): DemoData {
   const finished = stepParam === 'finished';
   const discard = stepParam === 'discard';
   const setup = stepParam === 'setup';
+  const moverSeat = rushMode && params.has('mover') ? seatParam('mover', names.length) : null;
+  const rush: RushState | undefined =
+    rushMode && !finished && !setup
+      ? {
+          rolls: 12,
+          banditNext: 1,
+          banditMover: moverSeat,
+          banditStep: moverSeat !== null ? 'moveBandit' : null,
+          offers: {
+            1: { from: 1, give: { timber: 0, stone: 2, grain: 0, fiber: 0, ore: 0 }, want: { timber: 0, stone: 0, grain: 1, fiber: 0, ore: 0 }, responses: {} },
+            0: { from: 0, give: { timber: 0, stone: 0, grain: 0, fiber: 0, ore: 2 }, want: { timber: 1, stone: 0, grain: 0, fiber: 0, ore: 0 }, responses: { 2: 'accept' } },
+          },
+          freeRoads: {},
+          bargain: [],
+        }
+      : undefined;
   const view: PlayerView = {
     config: { mapSize: board.size, targetPoints: 10, seed: 1, quickStart: params.get('quick') === '1' },
     board,
@@ -139,17 +161,19 @@ export function makeDemo(params: URLSearchParams): DemoData {
     current: seatParam('cur', names.length) ?? (stepParam === 'trade' ? 1 : 0),
     turn: 7,
     setup: setup ? (params.get('quick') === '1' ? { round: 2, expecting: 'keep', lastVertex: null, roadsLeft: 2, lastRoad: null } : { round: 1, expecting: 'outpost', lastVertex: null, roadsLeft: 1, lastRoad: null }) : null,
-    step: (['roll', 'discard', 'moveBandit', 'steal', 'actions'] as const).find((s) => s === stepParam) ?? 'actions',
+    step: rush
+      ? stepParam === 'discard' ? 'discard' : 'running'
+      : (['roll', 'discard', 'moveBandit', 'steal', 'actions'] as const).find((s) => s === stepParam) ?? 'actions',
     dice: stepParam === 'roll' ? null : discard ? [3, 4] : [3, 5],
     buildings,
     roads,
     bandit: mid.id,
     stealCandidates: stepParam === 'steal' ? [1, 2] : [],
-    discards: discard ? { 0: 6, 2: 4 } : {},
+    discards: discard ? (rush && params.get('owe') !== 'me' ? { 2: 5 } : { 0: 6, 2: 4 }) : {},
     freeRoads: 0,
     bargainActive: false,
     trade:
-      stepParam === 'trade'
+      stepParam === 'trade' && !rush
         ? {
             from: 1,
             give: { timber: 0, stone: 2, grain: 0, fiber: 0, ore: 0 },
@@ -160,6 +184,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     longestRoute: { owner: 0, length: 5 },
     strongestGuard: { owner: 1, count: 3 },
     winner: finished ? 0 : null,
+    ...(rush ? { rush } : {}),
     you: 0,
     deckCount: 14,
   };
@@ -169,7 +194,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     code: 'DEMO1',
     status: stepParam === 'lobby' ? 'lobby' : stepParam === 'paused' ? 'paused' : finished ? 'finished' : 'playing',
     hostSeat: seatParam('host', names.length) ?? 0,
-    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1', variant: 'classic', rush: DEFAULT_RUSH },
+    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' && !rush ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1', variant: rush ? 'rush' : 'classic', rush: DEFAULT_RUSH },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: seat !== 2 })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,
@@ -184,10 +209,23 @@ export function makeDemo(params: URLSearchParams): DemoData {
     { ts: now - 20_000, event: { type: 'turnStarted', seat: 0, turn: 7 } },
     { ts: now - 10_000, event: { type: 'rolled', seat: 0, dice: discard ? [3, 4] : [3, 5] } },
   ];
-  if (discard) log.push({ ts: now - 9_000, event: { type: 'mustDiscard', counts: { 0: 6, 2: 4 } } });
+  if (discard) log.push({ ts: now - 9_000, event: { type: 'mustDiscard', counts: view.discards } });
+  if (rush) {
+    log.length = 0;
+    log.push(
+      { ts: now - 40_000, event: { type: 'rolled', seat: -1, dice: [4, 4] } },
+      { ts: now - 39_000, event: { type: 'produced', gains: { 0: { grain: 2 }, 1: { ore: 1 } } } },
+      { ts: now - 30_000, event: { type: 'built', seat: 2, kind: 'road', edge: 3 } },
+      { ts: now - 20_000, event: { type: 'rolled', seat: -1, dice: [discard ? 3 : 3, discard ? 4 : 5] } },
+    );
+    if (moverSeat !== null) log.push({ ts: now - 5_000, event: { type: 'banditTurn', seat: moverSeat } });
+  }
   const chat: ChatMessage[] = [
     { seat: 1, name: 'Kaan', text: 'Taş verecek olan var mı?', ts: now - 45_000 },
     { seat: 2, name: 'Zeynep', text: 'Buğday karşılığı olur.', ts: now - 30_000 },
   ];
-  return { room, view, chat, log };
+  const clock: RushClock | null = rush
+    ? { nextRollAt: discard || moverSeat !== null ? null : now + 8_000, banditDeadline: moverSeat !== null ? now + 22_000 : null, offset: 0 }
+    : null;
+  return { room, view, chat, log, clock };
 }

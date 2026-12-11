@@ -1,17 +1,24 @@
 import type { PlayerView, RoomInfo } from '@kervan/shared';
 import { useNames, useT } from '../hooks';
 import { Ico } from '../ui/Icons';
+import { isRush, useCountdown } from '../rush';
+import { useStore } from '../store';
 
 /** One heraldic banner per player: colour pennant, name, points medallion, counts. */
 export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo | null }) {
   const t = useT();
   const names = useNames();
+  const rush = isRush(view) ? view.rush! : null;
+  const left = useCountdown(useStore((s) => s.rushClock?.banditDeadline));
   return (
     <div className="players" role="list">
       {view.players.map((p) => {
         const me = p.seat === view.you;
         const connected = room?.members.find((m) => m.seat === p.seat)?.connected ?? true;
-        const turn = view.phase !== 'finished' && view.current === p.seat;
+        const turn = !rush && view.phase !== 'finished' && view.current === p.seat;
+        const next = rush?.banditNext === p.seat;
+        const mover = rush?.banditMover === p.seat;
+        const owes = rush && view.step === 'discard' ? view.discards?.[p.seat] ?? 0 : 0;
         const points = p.totalPoints ?? p.publicPoints;
         const hidden = me && p.totalPoints !== null && p.totalPoints !== p.publicPoints;
         return (
@@ -19,7 +26,7 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
             key={p.seat}
             role="listitem"
             aria-current={turn ? 'true' : undefined}
-            className={`pl${turn ? ' turn' : ''}${me ? ' me' : ''}${connected ? '' : ' offline'}`}
+            className={`pl${turn ? ' turn' : ''}${mover ? ' mover' : ''}${owes > 0 ? ' owes' : ''}${me ? ' me' : ''}${connected ? '' : ' offline'}`}
             style={{ ['--pc' as string]: p.color }}
           >
             <span className="pl-flag" aria-hidden />
@@ -27,6 +34,16 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
               <div className="pl-top">
                 <span className="pl-name">{p.name}</span>
                 {me && <span className="tag">{t('common.you')}</span>}
+                {(next || mover) && (
+                  <span
+                    className={`bandit-mark${mover ? ' now' : ''}`}
+                    title={mover ? t('rush.banditNow', { bandit: names.bandit, n: Math.ceil(left ?? 0) }) : t('rush.banditNext', { bandit: names.bandit })}
+                  >
+                    <Ico name="bandit" size={15} />
+                    {mover && left !== null && <b>{Math.ceil(left)}</b>}
+                    <span className="sr-only">{mover ? t('rush.banditNow', { bandit: names.bandit, n: Math.ceil(left ?? 0) }) : t('rush.banditNext', { bandit: names.bandit })}</span>
+                  </span>
+                )}
                 {!connected && <span className="sr-only">{t('pl.offline')}</span>}
               </div>
               <div className="pl-stats">
@@ -42,6 +59,11 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
                   <span title={t('pl.raiders', { card: names.card('raider') })}>
                     <Ico name="swords" size={13} />
                     {p.raidersPlayed}
+                  </span>
+                )}
+                {owes > 0 && (
+                  <span className="pl-owes" title={t('rush.discarding', { n: owes })}>
+                    −{owes}
                   </span>
                 )}
                 {view.longestRoute.owner === p.seat && (

@@ -1,4 +1,4 @@
-import { PLAYER_COLORS, type MapSize, type RoomInfo } from '@kervan/shared';
+import { DEFAULT_RUSH, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, type MapSize, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT, useThemeDef } from '../hooks';
 import { ThemePicker } from '../hud/Menu';
@@ -35,6 +35,8 @@ export function Lobby({ room }: { room: RoomInfo }) {
       /* cancelled */
     }
   };
+  const rushOn = room.config.variant === 'rush';
+  const rushCfg = room.config.rush ?? DEFAULT_RUSH;
   const cfg = (c: Partial<RoomInfo['config']>) => send({ t: 'config', config: c });
 
   return (
@@ -191,6 +193,69 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </div>
                 </div>
                 <div className="field">
+                  <span id="mode-label">{t('lobby.mode')}</span>
+                  <div className="dice-opts" role="radiogroup" aria-labelledby="mode-label">
+                    {(['classic', 'rush'] as const).map((m) => {
+                      const on = (m === 'rush') === rushOn;
+                      return (
+                        <button
+                          key={m}
+                          role="radio"
+                          aria-checked={on}
+                          className={`dice-opt${on ? ' on' : ''}`}
+                          disabled={!isHost}
+                          onClick={() => !on && cfg(m === 'rush' ? { variant: 'rush', dice: 'digital', rush: rushCfg } : { variant: 'classic' })}
+                        >
+                          <span className="dice-opt-ico" aria-hidden>
+                            <Ico name={m === 'rush' ? 'end' : 'star'} size={20} />
+                          </span>
+                          <span className="dice-opt-text">
+                            <b>{t(m === 'rush' ? 'lobby.modeRush' : 'lobby.modeClassic')}</b>
+                            <small>{t(m === 'rush' ? 'lobby.modeRushD' : 'lobby.modeClassicD')}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                {rushOn && (
+                  <>
+                    <div className="field">
+                      <span id="rush-int-label">{t('lobby.rushInterval')}</span>
+                      <div className="seg seg-wrap" role="group" aria-labelledby="rush-int-label">
+                        {RUSH_INTERVALS.map((n) => (
+                          <button
+                            key={n}
+                            className={rushCfg.intervalSec === n ? 'on' : ''}
+                            aria-pressed={rushCfg.intervalSec === n}
+                            disabled={!isHost}
+                            onClick={() => cfg({ rush: { ...rushCfg, intervalSec: n } })}
+                          >
+                            {t('lobby.rushSec', { n })}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="field">
+                      <span id="rush-lim-label">{t('lobby.rushDiscard')}</span>
+                      <div className="seg" role="group" aria-labelledby="rush-lim-label">
+                        {RUSH_DISCARD_OVER.map((n) => (
+                          <button
+                            key={n}
+                            className={rushCfg.discardOver === n ? 'on' : ''}
+                            aria-pressed={rushCfg.discardOver === n}
+                            disabled={!isHost}
+                            onClick={() => cfg({ rush: { ...rushCfg, discardOver: n } })}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <small className="muted">{t('lobby.rushDiscardD')}</small>
+                    </div>
+                  </>
+                )}
+                <div className="field">
                   <span id="dice-label">{t('lobby.dice')}</span>
                   <div className="dice-opts" role="radiogroup" aria-labelledby="dice-label">
                     {(['digital', 'tabletop'] as const).map((d) => {
@@ -201,7 +266,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           role="radio"
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
-                          disabled={!isHost}
+                          disabled={!isHost || (rushOn && d === 'tabletop')}
                           onClick={() => !on && cfg({ dice: d })}
                         >
                           <span className="dice-opt-ico" aria-hidden>
@@ -216,6 +281,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     })}
                   </div>
                 </div>
+                {rushOn && <p className="muted small">{t('lobby.rushNoTabletop')}</p>}
                 <div className="field">
                   <button
                     role="switch"

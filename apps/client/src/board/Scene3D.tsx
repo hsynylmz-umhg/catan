@@ -8,6 +8,7 @@ import type { Board, BuildingKind, Hex, PlayerView, Resource } from '@kervan/sha
 import type { ThemeDef } from '../themes';
 import { LOOKS, type Look3D } from './look3d';
 import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, rng, type PropKind } from './decor3d';
+import { edgeFooting, vertexFooting } from './footing';
 import { pips, type Highlights, type PickKind } from './types';
 import { useStore, type LastBuilt } from '../store';
 
@@ -637,7 +638,11 @@ const PG = {
   finial: new THREE.ConeGeometry(0.012, 0.06, 6),
   road: new THREE.BoxGeometry(0.6, 0.055, 0.11),
   roadEdge: new THREE.BoxGeometry(0.64, 0.035, 0.15),
+  plinth: new THREE.CylinderGeometry(1, 1, 1, 6),
 };
+const PLINTH_COLOR: Record<string, string> = { anatolia: '#8d7a63', archipelago: '#7a5536', space: '#59607e' };
+const PLINTH_R = 0.17;
+const PLINTH_MIN = 0.005;
 
 /** Gable roof prism of width w (x), depth d (z), height h, sitting on y = 0. */
 function gable(w: number, d: number, h: number) {
@@ -948,18 +953,14 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
   const apo = 1.5 * (R + 1) + 0.75;
 
   const tops = useMemo(() => board.hexes.map((h) => tileTop(L, h)), [board, L]);
-  const vTop = (v: number) => Math.max(...board.vertices[v].hexes.map((h) => tops[h]));
-  const eTop = (id: number) => {
-    const e = board.edges[id];
-    const a = board.vertices[e.a].hexes;
-    const common = a.filter((h) => board.vertices[e.b].hexes.includes(h));
-    return Math.max(...(common.length ? common : a).map((h) => tops[h]));
-  };
+  const vTop = (v: number) => vertexFooting(board, tops, v).top;
+  const eTop = (id: number) => edgeFooting(board, tops, id).top;
 
   const decor = useMemo(() => groupProps(layoutProps(board, L, (h) => tileTop(L, h))), [board, L]);
 
   const colors = view.players.map((p) => p.color);
   const pm = usePlayerMats(L, colors);
+  const plinthMat = useMemo(() => new THREE.MeshStandardMaterial({ color: PLINTH_COLOR[theme.id] ?? '#8d7a63', roughness: 0.9, flatShading: true }), [theme.id]);
   const colorOf = (seat: number) => view.players.find((p) => p.seat === seat)?.color ?? '#888888';
   const bodyOf = (seat: number) => pm.body.get(colorOf(seat)) ?? pm.dark;
 
@@ -1006,11 +1007,28 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
         const b = board.vertices[e.b];
         const rot = -Math.atan2(b.y - a.y, b.x - a.x);
         const anim = lastBuilt?.kind === 'edge' && lastBuilt.id === n;
+        const f = edgeFooting(board, tops, n);
+        const mx = (a.x + b.x) / 2;
+        const mz = (a.y + b.y) / 2;
         return (
-          <Drop key={`r${id}`} animate={anim} position={[(a.x + b.x) / 2, eTop(n), (a.y + b.y) / 2]} rotation={[0, rot, 0]}>
-            <mesh geometry={PG.roadEdge} material={pm.roadEdge} position={[0, 0.018, 0]} receiveShadow />
-            <mesh geometry={PG.road} material={bodyOf(seat)} position={[0, 0.05, 0]} castShadow receiveShadow />
-          </Drop>
+          <group key={`r${id}`}>
+            {f.plinth > PLINTH_MIN && (
+              // static fill under the road so it never hangs over the lower tile
+              <mesh
+                geometry={PG.box}
+                material={pm.roadEdge}
+                position={[mx, (f.top + f.bottom - 0.01) / 2, mz]}
+                rotation={[0, rot, 0]}
+                scale={[0.62, f.plinth + 0.01, 0.13]}
+                castShadow
+                receiveShadow
+              />
+            )}
+            <Drop animate={anim} position={[mx, f.top, mz]} rotation={[0, rot, 0]}>
+              <mesh geometry={PG.roadEdge} material={pm.roadEdge} position={[0, 0.018, 0]} receiveShadow />
+              <mesh geometry={PG.road} material={bodyOf(seat)} position={[0, 0.05, 0]} castShadow receiveShadow />
+            </Drop>
+          </group>
         );
       })}
 
@@ -1022,10 +1040,24 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
         const face = Math.atan2(v.x, v.y); // door faces outward from the board centre
         const P: Record<BuildingKind, typeof Village> = { outpost: Village, keep: City };
         const C = P[b.kind];
+        const f = vertexFooting(board, tops, n);
         return (
-          <Drop key={`${id}-${b.kind}`} animate={anim} position={[v.x, vTop(n), v.y]} rotation={[0, face, 0]}>
-            <C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />
-          </Drop>
+          <group key={`${id}-${b.kind}`}>
+            {f.plinth > PLINTH_MIN && (
+              // static plinth from the lowest tile up to the building; the building drops onto it
+              <mesh
+                geometry={PG.plinth}
+                material={plinthMat}
+                position={[v.x, (f.top + f.bottom - 0.01) / 2, v.y]}
+                scale={[PLINTH_R, f.plinth + 0.01, PLINTH_R]}
+                castShadow
+                receiveShadow
+              />
+            )}
+            <Drop animate={anim} position={[v.x, f.top, v.y]} rotation={[0, face, 0]}>
+              <C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />
+            </Drop>
+          </group>
         );
       })}
 

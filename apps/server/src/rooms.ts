@@ -1,10 +1,11 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RUSH, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, getView } from '@kervan/shared';
+import { DEFAULT_RUSH, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
 import type {
   Action,
   ChatMessage,
   FinishedGame,
+  GameEvent,
   GameState,
   LobbyConfig,
   MapSize,
@@ -18,13 +19,17 @@ import type {
   ThemeId,
 } from '@kervan/shared';
 import type { Store, StoredMember } from './db';
+import { type ClockDeadlines, RushClock, type Timers, defaultTimers } from './rushClock';
 
 export interface Engine {
   createGame: typeof createGame;
   applyAction: typeof applyAction;
   getView: typeof getView;
+  rushRoll: typeof rushRoll;
+  rushAutoBandit: typeof rushAutoBandit;
+  rushPaused: typeof rushPaused;
 }
-const realEngine: Engine = { createGame, applyAction, getView };
+const realEngine: Engine = { createGame, applyAction, getView, rushRoll, rushAutoBandit, rushPaused };
 
 /** One connection. `code`/`seat` are set by the manager while the client sits in a room. */
 export interface Client {
@@ -66,14 +71,20 @@ interface Room {
   lastActive: number;
   /** Join requests waiting for the host (runtime only). */
   requests: Map<string, PendingJoin>;
+  /** Last RUSH clock deadlines sent to the room (runtime only). */
+  clock?: ClockDeadlines;
 }
 
 export interface ManagerOptions {
   engine?: Engine;
   now?: () => number;
   log?: (line: string) => void;
+  /** Timer functions for the RUSH clock (default: setTimeout / clearTimeout). */
+  timers?: Timers;
 }
 
+/** How long the seat moving the bandit has before the server does it (RUSH). */
+export const BANDIT_MS = 30_000;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const MAX_SEATS = 6;
 const MAX_NAME = 20;
@@ -95,11 +106,18 @@ export class RoomManager {
   private engine: Engine;
   private now: () => number;
   private log: (line: string) => void;
+  private clock: RushClock;
 
   constructor(private store: Store, opts: ManagerOptions = {}) {
     this.engine = opts.engine ?? realEngine;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => {});
+    this.clock = new RushClock(opts.timers ?? defaultTimers, this.now);
+  }
+
+  /** Stop every RUSH timer (shutdown / tests). */
+  dispose(): void {
+    this.clock.clearAll();
   }
 
   // ---------------------------------------------------------------- public API
@@ -147,11 +165,15 @@ export class RoomManager {
   sweep(): void {
     const now = this.now();
     for (const room of this.rooms.values()) {
-      if (room.clients.size === 0 && now - room.lastActive > EVICT_MS) this.rooms.delete(room.code);
+      if (room.clients.size === 0 && now - room.lastActive > EVICT_MS) {
+        this.clock.clear(room.code);
+        this.rooms.delete(room.code);
+      }
     }
     for (const code of this.store.staleLobbies(now - LOBBY_TTL_MS)) {
       const live = this.rooms.get(code);
       if (live && live.clients.size > 0) continue;
+      this.clock.clear(code);
       this.rooms.delete(code);
       this.store.deleteRoom(code);
       this.log(`room ${code} deleted (stale lobby)`);
@@ -452,8 +474,11 @@ export class RoomManager {
       return this.err(client, 'badAction');
     }
     if (!res.ok) return this.err(client, res.error);
+    this.commit(room, actor, act, res.state, res.events);
+  }
 
-    const { state, events } = res;
+  /** Persist an accepted action, broadcast per-seat views, then re-sync the RUSH clock. */
+  private commit(room: Room, actor: Seat, act: Action, state: GameState, events: GameEvent[]): void {
     const ts = this.now();
     const finished = state.phase === 'finished';
     room.state = state;
@@ -469,6 +494,7 @@ export class RoomManager {
       this.log(`room ${room.code} finished (winner seat ${state.winner}, turn ${state.turn})`);
       this.broadcastRoom(room);
     }
+    this.syncClock(room);
   }
 
   private onChat(client: Client, rawText: unknown): void {
@@ -501,6 +527,7 @@ export class RoomManager {
     this.touch(room);
     this.log(`room ${room.code} ${pause ? 'paused' : 'resumed'}`);
     this.broadcastRoom(room);
+    this.syncClock(room);
   }
 
   private onLeave(client: Client): void {
@@ -515,6 +542,7 @@ export class RoomManager {
       room.members = room.members.filter((m) => m !== member);
       room.chatTimes.delete(member.seat);
       if (room.members.length === 0) {
+        this.clock.clear(room.code);
         this.rooms.delete(room.code);
         this.store.deleteRoom(room.code);
         this.log(`room ${room.code} deleted (empty lobby)`);
@@ -564,6 +592,7 @@ export class RoomManager {
       requests: new Map(),
     };
     this.rooms.set(code, room);
+    this.syncClock(room);
     return room;
   }
 
@@ -618,6 +647,65 @@ export class RoomManager {
       log: this.store.log(room.code, 200),
       view: room.state ? this.engine.getView(room.state, seat) : null,
     });
+    if (room.clock) room.clients.get(seat)?.send(this.clockMsg(room.clock));
+  }
+
+  // ---------------------------------------------------------------- RUSH clock
+
+  private clockMsg(c: ClockDeadlines): ServerMsg {
+    return { t: 'clock', nextRollAt: c.nextRollAt, banditDeadline: c.banditDeadline, now: this.now() };
+  }
+
+  /**
+   * Make the room's timers match its state: dice every interval while running and not paused, the 30 s
+   * bandit deadline once the mover may move. Tells everyone when a deadline changed. Call after any
+   * change of state or status.
+   */
+  private syncClock(room: Room): void {
+    const st = room.state;
+    const live = room.status === 'playing' && st !== null && st.phase === 'main' && st.config.variant === 'rush';
+    let want: ClockDeadlines = { nextRollAt: null, banditDeadline: null };
+    if (live) {
+      const paused = this.engine.rushPaused(st);
+      const interval = (st.config.rush?.intervalSec ?? DEFAULT_RUSH.intervalSec) * 1000;
+      want = this.clock.sync(
+        room.code,
+        {
+          rollInMs: paused ? null : interval,
+          banditInMs: st.rush?.banditMover != null && st.step === 'running' ? BANDIT_MS : null,
+        },
+        () => this.onClockRoll(room),
+        () => this.onClockBandit(room),
+      );
+    } else {
+      this.clock.clear(room.code);
+    }
+    const prev = room.clock;
+    if (!prev && !live) return; // never a rush clock: stay silent
+    room.clock = want;
+    if (!prev || prev.nextRollAt !== want.nextRollAt || prev.banditDeadline !== want.banditDeadline) this.broadcast(room, this.clockMsg(want));
+  }
+
+  private onClockRoll(room: Room): void {
+    this.serverTick(room, (state) => this.engine.rushRoll(state, [randomInt(1, 7), randomInt(1, 7)]), (state) => ({ type: 'roll', dice: state.dice ?? undefined }));
+  }
+
+  private onClockBandit(room: Room): void {
+    this.serverTick(room, (state) => this.engine.rushAutoBandit(state), () => ({ type: 'rushAutoBandit' }) as unknown as Action);
+  }
+
+  /** A server-driven step (actor -1) through the same persist + broadcast path as player actions. */
+  private serverTick(room: Room, run: (state: GameState) => ReturnType<Engine['applyAction']>, record: (next: GameState) => Action): void {
+    try {
+      if (this.rooms.get(room.code) === room && room.status === 'playing' && room.state) {
+        const res = run(room.state);
+        if (res.ok) return this.commit(room, -1, record(res.state), res.state, res.events);
+        this.log(`room ${room.code} server tick refused: ${res.error}`);
+      }
+    } catch (e) {
+      this.log(`room ${room.code} server tick threw: ${(e as Error)?.stack ?? e}`);
+    }
+    if (this.rooms.get(room.code) === room) this.syncClock(room);
   }
 
   private finishedRecord(room: Room, state: GameState, ts: number): FinishedGame {

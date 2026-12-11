@@ -101,6 +101,8 @@ export type ServerMsg =
   | { t: 'state'; view: PlayerView; events: GameEvent[] }
   | { t: 'chat'; msg: ChatMessage }
   | { t: 'error'; code: ServerErrorCode; message?: string }
+  /** RUSH dice clock: absolute server times (ms) of the next roll / the bandit mover's deadline; `now` is the server clock for offset. */
+  | { t: 'clock'; nextRollAt: number | null; banditDeadline: number | null; now: number }
   | { t: 'pong' };
 
 export type ServerErrorCode =

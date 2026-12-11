@@ -21,6 +21,9 @@ const fakeEngine: Engine = {
     }
     return { ok: false, error: 'badAction' };
   },
+  rushRoll: () => ({ ok: false, error: 'wrongPhase' }),
+  rushAutoBandit: () => ({ ok: false, error: 'wrongPhase' }),
+  rushPaused: () => false,
   getView: (state, seat) =>
     ({ ...state, you: seat, players: state.players.map((p) => ({ ...p, publicPoints: 3, totalPoints: seat === null ? 4 : null })) }) as unknown as PlayerView,
 };

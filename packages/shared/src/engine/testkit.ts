@@ -6,6 +6,7 @@ import {
   type GameState,
   type MapSize,
   PIECE_LIMITS,
+  type TradeOffer,
   PLAYER_COLORS,
   RESOURCES,
   type Resource,
@@ -266,7 +267,7 @@ function rushBotMove(s: GameState, rng: Rng): { seat: Seat; action: Action } | n
       }
       if (nextFloat(rng) < 0.5) return { seat, action: { type: 'cancelTrade' } };
     } else {
-      const open = Object.values(r.offers).filter((o) => o.from !== seat && !o.responses[seat]);
+      const open = (Object.values(r.offers) as TradeOffer[]).filter((o) => o.from !== seat && !o.responses[seat]);
       if (open.length && nextFloat(rng) < 0.5) {
         const o = pick(rng, open);
         const can = RESOURCES.every((x) => me.resources[x] >= o.want[x]);

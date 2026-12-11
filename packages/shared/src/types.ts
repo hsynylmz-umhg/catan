@@ -149,7 +149,7 @@ export interface RushState {
   banditMover: Seat | null;
   banditStep: 'moveBandit' | 'steal' | null;
   /** At most one open offer per seat. */
-  offers: Record<Seat, TradeOffer>;
+  offers: Partial<Record<Seat, TradeOffer>>;
   /** Free roads per seat from a caravan card (until the next roll). */
   freeRoads: Record<Seat, number>;
   /** Seats whose bargain (2:1 bank) is active until the next roll. */

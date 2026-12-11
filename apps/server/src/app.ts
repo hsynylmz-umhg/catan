@@ -104,6 +104,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
         close: () =>
           new Promise<void>((done) => {
             clearInterval(sweeper);
+            manager.dispose();
             ws.close();
             server.close(() => {
               store.close();

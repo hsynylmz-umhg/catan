@@ -142,6 +142,7 @@ export class RoomManager {
     if (!room || seat === undefined || room.clients.get(seat) !== client) return;
     room.clients.delete(seat);
     room.lastActive = this.now();
+    this.syncClock(room);
     this.broadcastRoom(room);
   }
 
@@ -327,6 +328,7 @@ export class RoomManager {
       old.close();
     }
     this.attach(room, member.seat, client);
+    this.syncClock(room);
     this.sendJoined(room, member.seat);
     this.broadcastRoom(room);
   }
@@ -551,6 +553,7 @@ export class RoomManager {
       if (room.hostSeat === member.seat) room.hostSeat = Math.min(...room.members.map((m) => m.seat));
       this.touch(room);
     }
+    this.syncClock(room);
     this.broadcastRoom(room);
   }
 
@@ -663,7 +666,7 @@ export class RoomManager {
    */
   private syncClock(room: Room): void {
     const st = room.state;
-    const live = room.status === 'playing' && st !== null && st.phase === 'main' && st.config.variant === 'rush';
+    const live = room.status === 'playing' && st !== null && st.phase === 'main' && st.config.variant === 'rush' && room.clients.size > 0;
     let want: ClockDeadlines = { nextRollAt: null, banditDeadline: null };
     if (live) {
       const paused = this.engine.rushPaused(st);

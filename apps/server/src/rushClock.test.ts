@@ -45,7 +45,7 @@ const rushGame = (): GameState =>
 
 let n = 0;
 function seed(state: GameState, status: RoomStatus = 'playing'): string {
-  const code = `RUSH${++n}`;
+  const code = `RUSH${String.fromCharCode(64 + ++n)}`;
   store.saveRoom({
     code,
     status,
@@ -126,7 +126,7 @@ describe('server rush clock', () => {
     expect(c.lastClock()).toMatchObject({ nextRollAt: null, banditDeadline: null });
     vi.advanceTimersByTime(5 * INTERVAL);
     expect(stateOf(code).rush!.rolls).toBe(1);
-    // seat 0 discards after 12 s of waiting
+    // seat 0 discards after waiting five intervals
     mgr.handle(c, { t: 'action', action: { type: 'discard', resources: bag({ timber: 7 }) } });
     expect(stateOf(code).step).toBe('running');
     expect(stateOf(code).rush!.banditMover).toBe(0);
@@ -167,10 +167,16 @@ describe('server rush clock', () => {
     expect(stateOf(code).rush!.rolls).toBe(1);
   });
 
-  it('a reloaded rush room schedules its next roll', () => {
+  it('a reloaded rush room waits for a player before it schedules a roll', () => {
     const code = seed(rushGame());
-    // never touched in memory: the first lookup loads it from the DB and starts the clock
+    // an evicted room read from the DB (e.g. the Home screen) must not start rolling unattended
     expect(mgr.summary(code)).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(3 * INTERVAL);
+    expect(stateOf(code).rush!.rolls).toBe(0);
+    // the first player coming back starts a full interval
+    const c = connect(code);
+    expect(c.lastClock().nextRollAt).toBe(Date.now() + INTERVAL);
     vi.advanceTimersByTime(INTERVAL);
     expect(stateOf(code).rush!.rolls).toBe(1);
     // a paused room loaded from the DB stays quiet
@@ -178,6 +184,35 @@ describe('server rush clock', () => {
     expect(mgr.summary(code2)).not.toBeNull();
     vi.advanceTimersByTime(3 * INTERVAL);
     expect(stateOf(code2).rush!.rolls).toBe(0);
+  });
+
+  it('a room with no connected client has no timers; the last disconnect clears them', () => {
+    const code = seed(rushGame());
+    expect(mgr.summary(code)).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    const a = connect(code, 0);
+    const b = connect(code, 1);
+    expect(vi.getTimerCount()).toBe(1);
+    mgr.disconnect(a);
+    expect(vi.getTimerCount()).toBe(1); // seat 1 is still here
+    mgr.disconnect(b);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(3 * INTERVAL);
+    expect(stateOf(code).rush!.rolls).toBe(0);
+  });
+
+  it('pausing with a bandit pending freezes the deadline; unpausing restarts the 30 s', () => {
+    const code = seed(rushGame());
+    const c = connect(code);
+    dice.push(3, 4);
+    vi.advanceTimersByTime(INTERVAL);
+    expect(stateOf(code).rush!.banditMover).toBe(0);
+    mgr.handle(c, { t: 'pause' });
+    expect(c.lastClock()).toMatchObject({ nextRollAt: null, banditDeadline: null });
+    vi.advanceTimersByTime(60_000);
+    expect(stateOf(code).rush!.banditMover).toBe(0); // no auto-move while paused
+    mgr.handle(c, { t: 'unpause' });
+    expect(c.lastClock().banditDeadline).toBe(Date.now() + 30_000);
   });
 
   it('a finished rush game stops the clock', () => {

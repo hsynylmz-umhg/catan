@@ -146,7 +146,7 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
 /** Classic: the one open offer. RUSH: every seat's open offer, mine with confirm/cancel, the others with accept/decline. */
 function TradePanel({ view, me }: { view: PlayerView; me: PublicPlayer }) {
   const t = useT();
-  const offers = view.rush ? Object.values(view.rush.offers).sort((x, y) => (x.from === me.seat ? -1 : y.from === me.seat ? 1 : x.from - y.from)) : view.trade ? [view.trade] : [];
+  const offers = view.rush ? (Object.values(view.rush.offers) as TradeOffer[]).sort((x, y) => (x.from === me.seat ? -1 : y.from === me.seat ? 1 : x.from - y.from)) : view.trade ? [view.trade] : [];
   if (offers.length === 0) return null;
   if (!view.rush) return <OfferBlock view={view} me={me} offer={offers[0]} />;
   return (

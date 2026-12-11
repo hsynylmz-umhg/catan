@@ -179,6 +179,7 @@ export class Store {
     return rows.reverse().map((r) => ({ ts: r.ts, event: JSON.parse(r.event) }));
   }
 
+  /** actor -1 rows are server-driven rush steps: a dice roll, or the server-only record `{ type: 'rushAutoBandit' }` (not an `Action`). */
   addAction(room: string, seq: number, ts: number, seat: Seat, action: Action): void {
     this.q('INSERT INTO actions (room, seq, ts, seat, action) VALUES (?, ?, ?, ?, ?)').run(room, seq, ts, seat, JSON.stringify(action));
   }

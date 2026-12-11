@@ -80,7 +80,7 @@ export function Game() {
   const onPick = useCallback(
     (kind: PickKind, id: number) => {
       if (!view || !me) return;
-      if (kind === 'hex') return moverNow || (!rush && myTurn) ? act({ type: 'moveBandit', hex: id }) : undefined;
+      if (kind === 'hex') return (moverNow && view.step === 'running' && view.rush!.banditStep === 'moveBandit') || (!rush && myTurn) ? act({ type: 'moveBandit', hex: id }) : undefined;
       if (!myTurn) return;
       if (kind === 'edge') {
         act({ type: 'buildRoad', edge: id });

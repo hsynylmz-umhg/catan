@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_COLORS, type GameState, RESOURCES, type ResourceBag, TERRAIN_RESOURCE, bagTotal, emptyBag } from '../types';
+import { DEFAULT_RUSH, PLAYER_COLORS, type GameState, RESOURCES, type ResourceBag, TERRAIN_RESOURCE, bagTotal, emptyBag } from '../types';
 import {
   applyAction,
   bankRate,
@@ -1133,6 +1133,7 @@ describe('variant config', () => {
     expect(() => createGame({ ...base, variant: 'knights' }, players)).toThrow('unsupported variant');
     expect(() => createGame({ ...base, variant: 'bogus' as never }, players)).toThrow();
     expect(createGame(base, players).config.rush).toBeUndefined();
+    expect(createGame({ ...base, rush: DEFAULT_RUSH }, players).config.rush).toBeUndefined(); // classic ignores a stray rush field
     expect(variantOf(createGame(base, players).config)).toBe('classic');
   });
 });

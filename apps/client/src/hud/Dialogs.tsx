@@ -96,7 +96,7 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
   const rush = !!view.rush;
   const myTurn = canAct && (rush || view.current === me.seat) && view.phase === 'main';
   const playStep = rush ? view.step === 'running' : view.step === 'roll' || view.step === 'actions';
-  const canPlayNow = myTurn && playStep && !me.playedCardThisTurn;
+  const canPlayNow = myTurn && playStep && !me.playedCardThisTurn && !(rush && view.rush!.banditMover !== null);
   const canBuy = myTurn && (rush ? view.step === 'running' : view.step === 'actions') && view.deckCount > 0 && eng.canAfford(view, me.seat, 'card');
   const counts = new Map<DecreeCard, number>();
   for (const c of me.cards ?? []) counts.set(c, (counts.get(c) ?? 0) + 1);

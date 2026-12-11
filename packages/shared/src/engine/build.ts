@@ -1,21 +1,38 @@
-// Build / buy / bank-trade logic shared by the classic turn flow (game.ts) and RUSH (rush.ts).
+// Rules logic shared by the classic turn flow (game.ts) and RUSH (rush.ts): building, buying, bank and
+// player trades, production, the bandit, decree cards and the win check.
 // Each helper validates for `seat`, mutates the (already cloned) state and returns an error or null.
 // Step / turn checks are the caller's job.
 import {
+  type Action,
   type ActionError,
   type BuildingKind,
   COSTS,
   type GameEvent,
   type GameState,
+  MIN_RAIDERS_FOR_BONUS,
   MIN_ROUTE_FOR_BONUS,
   RESOURCES,
   type Resource,
   type ResourceBag,
   type Seat,
+  TERRAIN_RESOURCE,
+  type TradeOffer,
   bagTotal,
   emptyBag,
 } from '../types';
+import { type Rng, nextInt } from './rng';
 import { bankRate, hasBag, outpostSpotOk, piecesLeft, roadSpotOk, routeLength } from './rules';
+import { totalPoints } from './view';
+
+export function cloneState(s: GameState): GameState {
+  // The board never changes after generation, so it is shared instead of deep-copied.
+  const { board, ...rest } = s;
+  return { ...structuredClone(rest), board };
+}
+
+export function isSeat(st: GameState, x: unknown): x is Seat {
+  return typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < st.players.length;
+}
 
 export function isResource(x: unknown): x is Resource {
   return typeof x === 'string' && (RESOURCES as readonly string[]).includes(x);
@@ -142,4 +159,221 @@ export function bankTradeFor(st: GameState, seat: Seat, give: unknown, want: unk
   me.resources[want] += 1;
   ev.push({ type: 'bankTraded', seat, give, giveCount: rate, want });
   return null;
+}
+
+// ---------- production ----------
+
+/** Every building next to a hex numbered `sum` (bandit hex excepted) produces: outpost 1, keep 2. */
+export function produce(st: GameState, sum: number, ev: GameEvent[]): void {
+  const gains: Record<Seat, Partial<ResourceBag>> = {};
+  for (const h of st.board.hexes) {
+    if (h.number !== sum || h.id === st.bandit) continue;
+    const res = TERRAIN_RESOURCE[h.terrain];
+    if (!res) continue;
+    for (const v of h.vertices) {
+      const b = st.buildings[v];
+      if (!b) continue;
+      const amount = b.kind === 'keep' ? 2 : 1;
+      const g = (gains[b.owner] ??= {});
+      g[res] = (g[res] ?? 0) + amount;
+    }
+  }
+  for (const k in gains) gain(st.players[Number(k)]!.resources, gains[k]!);
+  ev.push({ type: 'produced', gains });
+}
+
+// ---------- bandit / steal ----------
+
+function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): void {
+  const from = st.players[victim]!.resources;
+  const total = bagTotal(from);
+  if (total > 0) {
+    const rng: Rng = { s: st.rng };
+    let pick = nextInt(rng, total);
+    st.rng = rng.s;
+    for (const r of RESOURCES) {
+      if (pick < from[r]) {
+        from[r] -= 1;
+        st.players[thief]!.resources[r] += 1;
+        break;
+      }
+      pick -= from[r];
+    }
+  }
+  ev.push({ type: 'stole', seat: thief, victim });
+}
+
+/**
+ * `seat` moves the bandit to `hex`. With one possible victim the steal happens at once; with two or more
+ * `stealCandidates` is left filled and the caller waits for `steal`. Step bookkeeping is the caller's job.
+ */
+export function moveBanditFor(st: GameState, seat: Seat, hex: number, ev: GameEvent[]): ActionError | null {
+  if (!Number.isInteger(hex) || hex < 0 || hex >= st.board.hexes.length || hex === st.bandit) return 'invalidLocation';
+  st.bandit = hex;
+  ev.push({ type: 'banditMoved', seat, hex });
+  const candidates: Seat[] = [];
+  for (const v of st.board.hexes[hex]!.vertices) {
+    const b = st.buildings[v];
+    if (!b || b.owner === seat || candidates.includes(b.owner)) continue;
+    if (bagTotal(st.players[b.owner]!.resources) > 0) candidates.push(b.owner);
+  }
+  candidates.sort((a, b) => a - b);
+  if (candidates.length === 1) stealFrom(st, seat, candidates[0]!, ev);
+  st.stealCandidates = candidates.length >= 2 ? candidates : [];
+  return null;
+}
+
+/** `seat` picks one of `stealCandidates` after a bandit move. */
+export function stealFor(st: GameState, seat: Seat, victim: unknown, ev: GameEvent[]): ActionError | null {
+  if (!isSeat(st, victim) || !st.stealCandidates.includes(victim)) return 'invalidTarget';
+  stealFrom(st, seat, victim, ev);
+  st.stealCandidates = [];
+  return null;
+}
+
+// ---------- decree cards ----------
+
+function parseResourcePair(x: unknown): [Resource, Resource] | null {
+  if (!Array.isArray(x) || x.length !== 2 || !isResource(x[0]) || !isResource(x[1])) return null;
+  return [x[0], x[1]];
+}
+
+function updateStrongestGuard(st: GameState, seat: Seat, ev: GameEvent[]): void {
+  const count = st.players[seat]!.raidersPlayed;
+  const sg = st.strongestGuard;
+  if (sg.owner === seat) {
+    sg.count = count;
+  } else if (count >= MIN_RAIDERS_FOR_BONUS && (sg.owner === null || count > sg.count)) {
+    st.strongestGuard = { owner: seat, count };
+    ev.push({ type: 'bonusChanged', bonus: 'strongestGuard', owner: seat });
+  }
+}
+
+/**
+ * Play a decree card (one per turn in classic, one between two rolls in RUSH). Raider: classic sets
+ * `step = 'moveBandit'`; RUSH makes `seat` the bandit mover (refused while another move is pending).
+ * Caravan roads and bargain go to the turn (classic) or to `seat` until the next roll (RUSH).
+ */
+export function playCardFor(st: GameState, seat: Seat, action: Extract<Action, { type: 'playCard' }>, ev: GameEvent[]): ActionError | null {
+  const me = st.players[seat]!;
+  const card: string = action.card;
+  if (card !== 'raider' && card !== 'caravan' && card !== 'bounty' && card !== 'bargain' && card !== 'levy') return 'badAction';
+  let pair: [Resource, Resource] | null = null;
+  if (action.card === 'bounty') {
+    pair = parseResourcePair(action.resources);
+    if (!pair) return 'badAction';
+  }
+  let levyRes: Resource | null = null;
+  if (action.card === 'levy') {
+    if (!isResource(action.resource)) return 'badAction';
+    levyRes = action.resource;
+  }
+  const idx = me.cards.indexOf(card);
+  if (idx < 0) return 'noSuchCard';
+  if (me.playedCardThisTurn) return 'cardAlreadyPlayed';
+  const rush = st.rush;
+  if (card === 'raider' && rush && rush.banditMover !== null) return 'wrongStep';
+  me.cards.splice(idx, 1);
+  me.playedCardThisTurn = true;
+  ev.push({ type: 'playedCard', seat, card });
+  if (card === 'raider') {
+    me.raidersPlayed += 1;
+    updateStrongestGuard(st, seat, ev);
+    if (rush) {
+      rush.banditMover = seat;
+      rush.banditStep = 'moveBandit';
+    } else st.step = 'moveBandit';
+  } else if (card === 'caravan') {
+    const roads = Math.min(2, Math.max(0, piecesLeft(st, seat).road));
+    if (!rush) st.freeRoads = roads;
+    else if (roads > 0) rush.freeRoads[seat] = roads;
+  } else if (card === 'bounty') {
+    for (const r of pair!) me.resources[r] += 1;
+  } else if (card === 'levy') {
+    // earlier accepts were made against hands that just changed
+    if (st.trade) st.trade.responses = {};
+    if (rush) for (const k in rush.offers) rush.offers[k]!.responses = {};
+    const from: Record<Seat, number> = {};
+    let total = 0;
+    for (const p of st.players) {
+      if (p.seat === seat || p.resources[levyRes!] <= 0) continue;
+      from[p.seat] = p.resources[levyRes!];
+      total += p.resources[levyRes!];
+      p.resources[levyRes!] = 0;
+    }
+    me.resources[levyRes!] += total;
+    ev.push({ type: 'levied', seat, resource: levyRes!, total, from });
+  } else if (rush) {
+    if (!rush.bargain.includes(seat)) rush.bargain.push(seat);
+  } else {
+    st.bargainActive = true;
+  }
+  return null;
+}
+
+// ---------- player trades ----------
+
+/** Validate a new offer by `seat`; the caller stores it. */
+export function makeOffer(st: GameState, seat: Seat, give: unknown, want: unknown): TradeOffer | ActionError {
+  const g = parseBag(give);
+  const w = parseBag(want);
+  if (!g || !w || bagTotal(g) === 0 || bagTotal(w) === 0) return 'invalidTrade';
+  if (RESOURCES.some((r) => g[r] > 0 && w[r] > 0)) return 'invalidTrade';
+  if (!hasBag(st.players[seat]!.resources, g)) return 'cannotAfford';
+  return { from: seat, give: g, want: w, responses: {} };
+}
+
+/** `seat` answers `trade` (not its own: the caller checks). Accepting needs the goods asked for. */
+export function respondFor(st: GameState, seat: Seat, trade: TradeOffer, accept: unknown): ActionError | null {
+  if (typeof accept !== 'boolean') return 'badAction';
+  if (accept && !hasBag(st.players[seat]!.resources, trade.want)) return 'cannotAfford';
+  trade.responses[seat] = accept ? 'accept' : 'decline';
+  return null;
+}
+
+/** The offerer completes `trade` with an accepter; both must still hold the goods. The caller removes the offer. */
+export function confirmFor(st: GameState, trade: TradeOffer, other: unknown, ev: GameEvent[]): ActionError | null {
+  const seat = trade.from;
+  if (!isSeat(st, other) || other === seat || trade.responses[other] !== 'accept') return 'invalidTarget';
+  const me = st.players[seat]!;
+  const them = st.players[other]!;
+  if (!hasBag(me.resources, trade.give) || !hasBag(them.resources, trade.want)) return 'cannotAfford';
+  pay(me.resources, trade.give);
+  gain(them.resources, trade.give);
+  pay(them.resources, trade.want);
+  gain(me.resources, trade.want);
+  ev.push({ type: 'tradeCompleted', seat, with: other, give: trade.give, want: trade.want });
+  return null;
+}
+
+// ---------- win ----------
+
+/**
+ * Ends the game for the first of `seats` that reached the target. Classic passes the current seat (only it
+ * can score on its turn); RUSH passes every seat, the acting one first (a points change can come from
+ * someone else's action, e.g. a broken route).
+ */
+export function checkWin(st: GameState, seats: readonly Seat[], ev: GameEvent[]): void {
+  if (st.phase !== 'main') return;
+  for (const seat of seats) {
+    const points = totalPoints(st, seat);
+    if (points < st.config.targetPoints) continue;
+    st.phase = 'finished';
+    st.winner = seat;
+    st.trade = null;
+    st.stealCandidates = [];
+    if (st.rush) {
+      st.rush.offers = {};
+      st.rush.banditMover = null;
+      st.rush.banditStep = null;
+    }
+    ev.push({ type: 'gameWon', seat, points });
+    return;
+  }
+}
+
+/** All seats, `first` (if any) leading. */
+export function seatsFrom(st: GameState, first: Seat | null): Seat[] {
+  const all = st.players.map((p) => p.seat);
+  return first === null ? all : [first, ...all.filter((x) => x !== first)];
 }

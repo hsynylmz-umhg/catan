@@ -226,7 +226,8 @@ export type Action =
   | { type: 'playCard'; card: 'levy'; resource: Resource } // takes ALL of `resource` from every other player
   | { type: 'bankTrade'; give: Resource; want: Resource } // gives bankRate(give) of `give` for 1 `want`
   | { type: 'offerTrade'; give: ResourceBag; want: ResourceBag } // current player only; replaces any open offer
-  | { type: 'respondTrade'; accept: boolean } // any NON-current player
+  /** Classic: any NON-current player answers the open trade. RUSH: `from` names whose offer is answered (required). */
+  | { type: 'respondTrade'; accept: boolean; from?: Seat }
   | { type: 'confirmTrade'; with: Seat } // current player picks an accepter
   | { type: 'cancelTrade' } // current player
   | { type: 'endTurn' };
@@ -252,10 +253,13 @@ export type ActionError =
 
 // ---------- Events (for the game log and animations) ----------
 export type GameEvent =
+  /** `seat: -1` = rolled by the server clock (RUSH). */
   | { type: 'rolled'; seat: Seat; dice: [number, number] }
   | { type: 'produced'; gains: Record<Seat, Partial<ResourceBag>> }
   /** A 7 was rolled: these seats must discard this many cards. */
   | { type: 'mustDiscard'; counts: Record<Seat, number> }
+  /** RUSH: a 7 made `seat` the bandit mover. */
+  | { type: 'banditTurn'; seat: Seat }
   | { type: 'banditMoved'; seat: Seat; hex: number }
   | { type: 'stole'; seat: Seat; victim: Seat } // stolen resource is NOT revealed
   | { type: 'built'; seat: Seat; kind: 'road'; edge: number }
@@ -306,8 +310,8 @@ export const PLAYER_COLORS = ['#c0392b', '#2471a3', '#d4a017', '#1e8449', '#7d3c
 export const PIECE_LIMITS = { road: 15, outpost: 5, keep: 4 } as const;
 /** On a 7, a player holding MORE than this many resource cards discards half of them, rounded down. */
 export const DISCARD_OVER = 7;
-export function discardCount(handSize: number): number {
-  return handSize > DISCARD_OVER ? Math.floor(handSize / 2) : 0;
+export function discardCount(handSize: number, over: number = DISCARD_OVER): number {
+  return handSize > over ? Math.floor(handSize / 2) : 0;
 }
 export const MIN_ROUTE_FOR_BONUS = 5;
 export const MIN_RAIDERS_FOR_BONUS = 3;

@@ -175,9 +175,14 @@ export function validUpgradeVertices(s: Situation, seat: Seat): number[] {
   return out.sort((a, b) => a - b);
 }
 
-/** Hexes the bandit may move to (every hex except its current one); [] unless a bandit move is pending. */
+/**
+ * Hexes the bandit may move to (every hex except its current one); [] unless a bandit move is pending
+ * (RUSH: `rush.banditStep === 'moveBandit'` and nobody is discarding; only `rush.banditMover` may move it).
+ */
 export function validBanditHexes(s: Situation): number[] {
-  if (s.phase !== 'main' || s.step !== 'moveBandit') return [];
+  if (s.phase !== 'main') return [];
+  const pending = s.rush ? s.step === 'running' && s.rush.banditStep === 'moveBandit' : s.step === 'moveBandit';
+  if (!pending) return [];
   return s.board.hexes.filter((h) => h.id !== s.bandit).map((h) => h.id);
 }
 

@@ -3,6 +3,7 @@
 //
 //   board.ts  — generateBoard (geometry, terrain, number tokens)
 //   game.ts   — createGame, applyAction (the rules state machine)
+//   rush.ts   — rushRoll, rushAutoBandit, rushPaused (RUSH dice clock, called by the server)
 //   rules.ts  — read-only helpers that work on GameState and PlayerView
 //   view.ts   — getView (redaction), totalPoints
 //   rng.ts    — mulberry32 PRNG (state lives in GameState.rng)
@@ -12,6 +13,7 @@ export type { ApplyResult } from './game';
 
 export { generateBoard, coastalEdges, placeHarbors } from './board';
 export { createGame, applyAction } from './game';
+export { rushRoll, rushAutoBandit, rushPaused } from './rush';
 export { getView, totalPoints } from './view';
 export {
   validOutpostVertices,

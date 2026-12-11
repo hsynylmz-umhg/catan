@@ -242,6 +242,8 @@ const tr = {
   'rules.8': 'En Uzun Güzergâh: 5+ kesintisiz yol. En Güçlü Muhafız: 3+ oynanmış {raider}.',
 
   'ev.rolled': '{name} zar attı: {a} + {b} = {sum}',
+  'ev.rolledAuto': 'Zar atıldı: {a} + {b} = {sum}',
+  'ev.banditTurn': '{name} {bandit} taşıyacak',
   'ev.produced': 'Üretim: {list}',
   'ev.producedNone': 'Kimse üretim almadı.',
   'ev.mustDiscard': '7 geldi! Kart atacaklar: {list}',
@@ -565,6 +567,8 @@ const en: Record<Key, string> = {
   'rules.8': 'Longest Route: 5+ continuous roads. Strongest Guard: 3+ played {raider}.',
 
   'ev.rolled': '{name} rolled {a} + {b} = {sum}',
+  'ev.rolledAuto': 'Dice: {a} + {b} = {sum}',
+  'ev.banditTurn': '{name} moves the {bandit}',
   'ev.produced': 'Production: {list}',
   'ev.producedNone': 'Nobody produced anything.',
   'ev.mustDiscard': 'A 7! Discarding: {list}',

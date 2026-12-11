@@ -6,11 +6,8 @@ import {
   type GameEvent,
   type GameState,
   type MapSize,
-  MIN_RAIDERS_FOR_BONUS,
-  RESOURCES,
   RUSH_DISCARD_OVER,
   RUSH_INTERVALS,
-  type Resource,
   type ResourceBag,
   type RushConfig,
   type Seat,
@@ -26,17 +23,24 @@ import {
   buildOutpostFor,
   buildRoadFor,
   buyCardFor,
+  checkWin,
+  cloneState,
+  confirmFor,
   discardFor,
   gain,
-  isResource,
-  parseBag,
-  pay,
+  isSeat,
+  makeOffer,
+  moveBanditFor,
+  playCardFor,
+  produce,
+  respondFor,
+  seatsFrom,
+  stealFor,
   upgradeFor,
 } from './build';
-import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
+import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
-import { setupVertexOk, hasBag, piecesLeft, setupRoadSpotOk } from './rules';
-import { totalPoints } from './view';
+import { setupVertexOk, setupRoadSpotOk } from './rules';
 
 export type ApplyResult =
   | { ok: true; state: GameState; events: GameEvent[] }
@@ -149,70 +153,11 @@ export function createGame(config: GameConfig, players: { name: string; color: s
 
 const fail = (error: ActionError): ApplyResult => ({ ok: false, error });
 
-function cloneState(s: GameState): GameState {
-  // The board never changes after generation, so it is shared instead of deep-copied.
-  const { board, ...rest } = s;
-  return { ...structuredClone(rest), board };
-}
-
-function parseResourcePair(x: unknown): [Resource, Resource] | null {
-  if (!Array.isArray(x) || x.length !== 2 || !isResource(x[0]) || !isResource(x[1])) return null;
-  return [x[0], x[1]];
-}
-
-function isSeat(st: GameState, x: unknown): x is Seat {
-  return typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < st.players.length;
-}
-
-// ---------- bonuses / win ----------
-
-function updateStrongestGuard(st: GameState, seat: Seat, ev: GameEvent[]): void {
-  const count = st.players[seat]!.raidersPlayed;
-  const sg = st.strongestGuard;
-  if (sg.owner === seat) {
-    sg.count = count;
-  } else if (count >= MIN_RAIDERS_FOR_BONUS && (sg.owner === null || count > sg.count)) {
-    st.strongestGuard = { owner: seat, count };
-    ev.push({ type: 'bonusChanged', bonus: 'strongestGuard', owner: seat });
-  }
-}
-
-/** `seat` wins if it reached the target. Classic: the current seat (only it can score); rush: the acting seat. */
-function checkWin(st: GameState, seat: Seat, ev: GameEvent[]): void {
-  if (st.phase !== 'main') return;
-  const points = totalPoints(st, seat);
-  if (points < st.config.targetPoints) return;
-  st.phase = 'finished';
-  st.winner = seat;
-  st.trade = null;
-  st.stealCandidates = [];
-  ev.push({ type: 'gameWon', seat, points });
-}
-
-// ---------- bandit / steal ----------
+// ---------- bandit ----------
 
 /** Step to return to once a bandit move is fully resolved: `roll` if the dice were not rolled yet this turn. */
 function afterBanditStep(st: GameState): 'roll' | 'actions' {
   return st.dice === null ? 'roll' : 'actions';
-}
-
-function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): void {
-  const from = st.players[victim]!.resources;
-  const total = bagTotal(from);
-  if (total > 0) {
-    const rng: Rng = { s: st.rng };
-    let pick = nextInt(rng, total);
-    st.rng = rng.s;
-    for (const r of RESOURCES) {
-      if (pick < from[r]) {
-        from[r] -= 1;
-        st.players[thief]!.resources[r] += 1;
-        break;
-      }
-      pick -= from[r];
-    }
-  }
-  ev.push({ type: 'stole', seat: thief, victim });
 }
 
 // ---------- setup phase ----------
@@ -300,10 +245,7 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
   if (action.type === 'respondTrade') {
     if (seat === st.current) return 'invalidTrade';
     if (!st.trade) return 'noOpenTrade';
-    if (typeof action.accept !== 'boolean') return 'badAction';
-    if (action.accept && !hasBag(me.resources, st.trade.want)) return 'cannotAfford';
-    st.trade.responses[seat] = action.accept ? 'accept' : 'decline';
-    return null;
+    return respondFor(st, seat, st.trade, action.accept);
   }
 
   // After a 7 every seat that owes cards discards, in any order; nothing else happens until they all did.
@@ -348,56 +290,23 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
         } else st.step = 'moveBandit';
         return null;
       }
-      const gains: Record<Seat, Partial<ResourceBag>> = {};
-      for (const h of st.board.hexes) {
-        if (h.number !== sum || h.id === st.bandit) continue;
-        const res = TERRAIN_RESOURCE[h.terrain];
-        if (!res) continue;
-        for (const v of h.vertices) {
-          const b = st.buildings[v];
-          if (!b) continue;
-          const amount = b.kind === 'keep' ? 2 : 1;
-          const g = (gains[b.owner] ??= {});
-          g[res] = (g[res] ?? 0) + amount;
-        }
-      }
-      for (const k in gains) gain(st.players[Number(k)]!.resources, gains[k]!);
-      ev.push({ type: 'produced', gains });
+      produce(st, sum, ev);
       st.step = 'actions';
       return null;
     }
 
     case 'moveBandit': {
       if (st.step !== 'moveBandit') return 'wrongStep';
-      const hex = action.hex;
-      if (!Number.isInteger(hex) || hex < 0 || hex >= st.board.hexes.length || hex === st.bandit) {
-        return 'invalidLocation';
-      }
-      st.bandit = hex;
-      ev.push({ type: 'banditMoved', seat, hex });
-      const candidates: Seat[] = [];
-      for (const v of st.board.hexes[hex]!.vertices) {
-        const b = st.buildings[v];
-        if (!b || b.owner === seat || candidates.includes(b.owner)) continue;
-        if (bagTotal(st.players[b.owner]!.resources) > 0) candidates.push(b.owner);
-      }
-      candidates.sort((a, b) => a - b);
-      if (candidates.length >= 2) {
-        st.stealCandidates = candidates;
-        st.step = 'steal';
-        return null;
-      }
-      if (candidates.length === 1) stealFrom(st, seat, candidates[0]!, ev);
-      st.stealCandidates = [];
-      st.step = afterBanditStep(st);
+      const e = moveBanditFor(st, seat, action.hex, ev);
+      if (e) return e;
+      st.step = st.stealCandidates.length > 0 ? 'steal' : afterBanditStep(st);
       return null;
     }
 
     case 'steal': {
       if (st.step !== 'steal') return 'wrongStep';
-      if (!isSeat(st, action.victim) || !st.stealCandidates.includes(action.victim)) return 'invalidTarget';
-      stealFrom(st, seat, action.victim, ev);
-      st.stealCandidates = [];
+      const e = stealFor(st, seat, action.victim, ev);
+      if (e) return e;
       st.step = afterBanditStep(st);
       return null;
     }
@@ -418,51 +327,9 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       if (st.step !== 'actions') return 'wrongStep';
       return buyCardFor(st, seat, ev);
 
-    case 'playCard': {
+    case 'playCard':
       if (st.step !== 'roll' && st.step !== 'actions') return 'wrongStep';
-      const card: string = action.card;
-      if (card !== 'raider' && card !== 'caravan' && card !== 'bounty' && card !== 'bargain' && card !== 'levy') return 'badAction';
-      let pair: [Resource, Resource] | null = null;
-      if (action.card === 'bounty') {
-        pair = parseResourcePair(action.resources);
-        if (!pair) return 'badAction';
-      }
-      let levyRes: Resource | null = null;
-      if (action.card === 'levy') {
-        if (!isResource(action.resource)) return 'badAction';
-        levyRes = action.resource;
-      }
-      const idx = me.cards.indexOf(card);
-      if (idx < 0) return 'noSuchCard';
-      if (me.playedCardThisTurn) return 'cardAlreadyPlayed';
-      me.cards.splice(idx, 1);
-      me.playedCardThisTurn = true;
-      ev.push({ type: 'playedCard', seat, card });
-      if (card === 'raider') {
-        me.raidersPlayed += 1;
-        updateStrongestGuard(st, seat, ev);
-        st.step = 'moveBandit';
-      } else if (card === 'caravan') {
-        st.freeRoads = Math.min(2, Math.max(0, piecesLeft(st, seat).road));
-      } else if (card === 'bounty') {
-        for (const r of pair!) me.resources[r] += 1;
-      } else if (card === 'levy') {
-        if (st.trade) st.trade.responses = {}; // earlier accepts were made against hands that just changed
-        const from: Record<Seat, number> = {};
-        let total = 0;
-        for (const p of st.players) {
-          if (p.seat === seat || p.resources[levyRes!] <= 0) continue;
-          from[p.seat] = p.resources[levyRes!];
-          total += p.resources[levyRes!];
-          p.resources[levyRes!] = 0;
-        }
-        me.resources[levyRes!] += total;
-        ev.push({ type: 'levied', seat, resource: levyRes!, total, from });
-      } else {
-        st.bargainActive = true;
-      }
-      return null;
-    }
+      return playCardFor(st, seat, action, ev);
 
     case 'bankTrade':
       if (st.step !== 'actions') return 'wrongStep';
@@ -470,29 +337,18 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
 
     case 'offerTrade': {
       if (st.step !== 'actions') return 'wrongStep';
-      const give = parseBag(action.give);
-      const want = parseBag(action.want);
-      if (!give || !want || bagTotal(give) === 0 || bagTotal(want) === 0) return 'invalidTrade';
-      if (RESOURCES.some((r) => give[r] > 0 && want[r] > 0)) return 'invalidTrade';
-      if (!hasBag(me.resources, give)) return 'cannotAfford';
-      st.trade = { from: seat, give, want, responses: {} };
+      const offer = makeOffer(st, seat, action.give, action.want);
+      if (typeof offer === 'string') return offer;
+      st.trade = offer;
       ev.push({ type: 'tradeOffered', seat });
       return null;
     }
 
     case 'confirmTrade': {
       if (st.step !== 'actions') return 'wrongStep';
-      const trade = st.trade;
-      if (!trade) return 'noOpenTrade';
-      const other = action.with;
-      if (!isSeat(st, other) || other === seat || trade.responses[other] !== 'accept') return 'invalidTarget';
-      const them = st.players[other]!;
-      if (!hasBag(me.resources, trade.give) || !hasBag(them.resources, trade.want)) return 'cannotAfford';
-      pay(me.resources, trade.give);
-      gain(them.resources, trade.give);
-      pay(them.resources, trade.want);
-      gain(me.resources, trade.want);
-      ev.push({ type: 'tradeCompleted', seat, with: other, give: trade.give, want: trade.want });
+      if (!st.trade) return 'noOpenTrade';
+      const e = confirmFor(st, st.trade, action.with, ev);
+      if (e) return e;
       st.trade = null;
       return null;
     }
@@ -541,7 +397,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   const err =
     st.phase === 'setup' ? applySetup(st, seat, action, ev) : rush ? applyRush(st, seat, action, ev) : applyMain(st, seat, action, ev);
   if (err) return fail(err);
-  checkWin(st, rush ? seat : st.current, ev);
+  checkWin(st, rush ? seatsFrom(st, seat) : [st.current], ev);
   return { ok: true, state: st, events: ev };
 }
 

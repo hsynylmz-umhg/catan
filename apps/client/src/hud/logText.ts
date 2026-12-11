@@ -18,6 +18,10 @@ export function eventLine(
   const nameOf = (seat: number) => view?.players.find((p) => p.seat === seat)?.name ?? `#${seat + 1}`;
   switch (ev.type) {
     case 'rolled':
+      if (ev.seat < 0) {
+        // RUSH: rolled by the server clock
+        return { seat: null, text: t('ev.rolledAuto', { a: ev.dice[0], b: ev.dice[1], sum: ev.dice[0] + ev.dice[1] }) };
+      }
       return { seat: ev.seat, text: t('ev.rolled', { name: nameOf(ev.seat), a: ev.dice[0], b: ev.dice[1], sum: ev.dice[0] + ev.dice[1] }) };
     case 'produced': {
       const parts = Object.entries(ev.gains)
@@ -44,6 +48,8 @@ export function eventLine(
         }),
       };
     }
+    case 'banditTurn':
+      return { seat: ev.seat, text: t('ev.banditTurn', { name: nameOf(ev.seat), bandit: names.bandit }), strong: true };
     case 'stole':
       return { seat: ev.seat, text: t('ev.stole', { name: nameOf(ev.seat), victim: nameOf(ev.victim) }) };
     case 'built':

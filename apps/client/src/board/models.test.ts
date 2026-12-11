@@ -11,7 +11,16 @@ const MODEL_FILES = [
   'space-outpost.glb',
   'space-keep.glb',
   'space-dock.glb',
+  'anatolia-ship.glb',
+  'archipelago-ship.glb',
+  'space-ship.glb',
+  'pirate-ship.glb',
+  'gold-deco.glb',
 ];
+// Ships sit on sea edges; the pirate and the gold deco have fixed colours (no `player`).
+const SHIPS = ['anatolia-ship.glb', 'archipelago-ship.glb', 'space-ship.glb', 'pirate-ship.glb'];
+const NO_PLAYER = ['space-dock.glb', 'pirate-ship.glb', 'gold-deco.glb'];
+const budget = (f: string) => (f === 'space-dock.glb' ? 1200 : SHIPS.includes(f) ? 500 : 600);
 
 interface Accessor { count: number; min?: number[]; max?: number[] }
 interface Primitive { attributes: Record<string, number>; indices?: number; mode?: number }
@@ -51,11 +60,11 @@ function triangleCount(json: Gltf): number {
 }
 
 describe('themed piece models', () => {
-  it.each(MODEL_FILES)('%s is a small glTF with a player material', (f) => {
+  it.each(MODEL_FILES)('%s is a small glTF within its triangle budget', (f) => {
     const { json, bytes } = readGlb(`apps/client/public/models/${f}`);
     expect(bytes).toBeLessThan(60_000);
-    expect(json.materials.map((m) => m.name)).toContain(f === 'space-dock.glb' ? 'accent' : 'player');
-    expect(triangleCount(json)).toBeLessThanOrEqual(f === 'space-dock.glb' ? 1200 : 600);
+    expect(json.materials.length).toBeGreaterThan(0);
+    expect(triangleCount(json)).toBeLessThanOrEqual(budget(f));
   });
 
   it.each(MODEL_FILES)('%s is one untransformed root mesh standing on y = 0 at the origin', (f) => {
@@ -77,12 +86,30 @@ describe('themed piece models', () => {
   });
 
   it('pieces use the material names the client recolours', () => {
-    for (const f of MODEL_FILES.filter((m) => m !== 'space-dock.glb')) {
+    for (const f of MODEL_FILES.filter((m) => !NO_PLAYER.includes(m))) {
       const names = readGlb(`apps/client/public/models/${f}`).json.materials.map((m) => m.name);
       expect(names).toEqual(expect.arrayContaining(['player', 'accent', 'dark']));
       if (f.startsWith('space-')) expect(names).toContain('glass');
     }
     const dock = readGlb('apps/client/public/models/space-dock.glb').json.materials.map((m) => m.name);
     expect(dock).not.toContain('player');
+    expect(dock).toContain('accent');
+  });
+
+  it('the pirate ship and the gold deco keep their own colours', () => {
+    const pirate = readGlb('apps/client/public/models/pirate-ship.glb').json.materials.map((m) => m.name);
+    expect(pirate).not.toContain('player');
+    expect(pirate).toEqual(expect.arrayContaining(['hull', 'dark']));
+    const gold = readGlb('apps/client/public/models/gold-deco.glb').json.materials.map((m) => m.name);
+    expect(gold).not.toContain('player');
+    expect(gold).toContain('gold');
+  });
+
+  it.each(SHIPS)('%s lies along Z, bow at +Z (longer than it is wide)', (f) => {
+    const { json } = readGlb(`apps/client/public/models/${f}`);
+    const pos = json.meshes[0].primitives.map((p) => json.accessors[p.attributes.POSITION]);
+    const size = [0, 2].map((i) => Math.max(...pos.map((a) => a.max![i])) - Math.min(...pos.map((a) => a.min![i])));
+    expect(size[1]).toBeGreaterThan(size[0] * 1.3);
+    expect(Math.max(...pos.map((a) => a.max![2]))).toBeGreaterThan(0.15);
   });
 });

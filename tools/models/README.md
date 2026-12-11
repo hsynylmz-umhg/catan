@@ -12,20 +12,32 @@ with plain `bpy` + `bmesh`: one function per model, flat colours, no textures.
 | `space-outpost.glb` | Habitat: glass dome on a metal-ringed base | 0.26 x 0.27 | 264 |
 | `space-keep.glb` | Metropolis: three towers with glass tops | 0.37 x 0.42 | 380 |
 | `space-dock.glb` | Space-station trade point: ring + docking arm | 0.48 x 0.91 long | 532 |
+| `anatolia-ship.glb` | Galley: one square sail, four oars a side, curled stern post | 0.28 x 0.33, 0.47 long | 328 |
+| `archipelago-ship.glb` | Outrigger canoe: float on two booms, triangular sail | 0.25 x 0.36, 0.44 long | 248 |
+| `space-ship.glb` | Shuttle: delta wings, tail fin, glass canopy, three nozzles | 0.29 x 0.21, 0.43 long | 230 |
+| `pirate-ship.glb` | Pirate (every theme): tarred hull, black sails, bone emblem | 0.28 x 0.40, 0.53 long | 276 |
+| `gold-deco.glb` | Gold nuggets on two dark stones, for gold fields | 0.21 x 0.11 x 0.18 | 144 |
 
 Budgets (checked by `apps/client/src/board/models.test.ts`): at most 600 triangles
-per piece (dock 1200) and under 60 KB per file.
+per piece (dock 1200, ships 500) and under 60 KB per file.
 
 ## Conventions the client relies on
 
 - One root mesh node per file, no transform. glTF +Y is up, the base stands on
   y = 0 and is centred on the origin; the door / front faces **+Z**.
+- Ships (and the pirate) are centred on the origin, hull bottom on y = 0 (the
+  waterline is the client's choice); the bow points **+Z**, the hull runs along Z.
+  The canoe's bounds are centred, so its hull sits a little to -X of its float.
 - The dock is centred on the origin too. Its docking arm ends at **-Z** (the
   shore end, a dark collar); the ring lies at **+Z** (out at sea / in space).
 - Material names: `player` (the body; the client swaps it for the owner's
   colour), `accent` (the theme's light trim: pale gold, straw white, white
   metal), `dark` (doors, stilts, metal feet) and, on space pieces, `glass`
   (white, alpha 0.6, `alphaMode: BLEND`). The dock has no `player`.
+- The pirate ship is one file for every theme with fixed colours: `hull`
+  (tarred brown), `dark` (black sails, pennant) and `accent` (bone-white rail
+  and sail emblem); no `player`. The gold deco has `gold` (nuggets) and `dark`
+  (stones); the client may recolour `gold` (e.g. crystals in space).
 - Materials are single-sided; undersides that sit on the ground are left open.
 
 ## Regenerating
@@ -46,12 +58,13 @@ The MCP `exec` tool (guarded policy) cannot write files, so build there and
 export with the `file` tool:
 
 1. `session` action=launch (headless is fine).
-2. `exec` with the full contents of `build_models.py`: it builds all seven
+2. `exec` with the full contents of `build_models.py`: it builds all twelve
    objects at the origin and returns their triangle counts. Use `look`,
    `measure` action=check to inspect them. (`layout(True)` in the script
    spreads them in a row for viewing; put them back with `layout(False)`
    before exporting.)
-3. For each theme (`anatolia`, `archipelago`, `space`): `exec` the script's
+3. For each theme (`anatolia`, `archipelago`, `space`, plus `pirate` and
+   `gold` for those two files): `exec` the script's
    `activate_theme` definition followed by `activate_theme('<theme>')` (each
    `exec` starts with an empty namespace; this gives that theme's
    `accent.<theme>` / `dark.<theme>` materials the plain export names), then
@@ -64,7 +77,9 @@ export with the `file` tool:
 
 Each piece is one function (`anatolia_outpost()`, `space_dock()`, ...) built
 from a few helpers on `Builder`: `lathe` (round parts from a radius/height
-profile), `box`, `hip_roof` and `torus`. Coordinates are Blender's: Z up,
+profile), `box`, `hip_roof` and `torus`; ships add `_hull` (a hull lofted
+through cross-sections), `lathe_y` (round parts lying along Y), `prism`,
+`beam`, `sheet` (double-sided sails) and `settle` (centre and ground a part). Coordinates are Blender's: Z up,
 front -Y, metres. Keep the `player` parts dominant from above so the owner
 stays recognisable at board size, and keep the light `accent` stripe near the
 top.

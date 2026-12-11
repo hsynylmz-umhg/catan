@@ -72,7 +72,7 @@ function play(v: PlayerView) {
 
   setTimeout(() => {
     if (v.phase === 'setup') {
-      if (v.setup!.expecting === 'outpost') act({ type: 'buildOutpost', vertex: pick(validOutpostVertices(v, me)) });
+      if (v.setup!.expecting === 'outpost' || v.setup!.expecting === 'keep') act({ type: 'buildOutpost', vertex: pick(validOutpostVertices(v, me)) });
       else act({ type: 'buildRoad', edge: pick(validRoadEdges(v, me)) });
       return;
     }

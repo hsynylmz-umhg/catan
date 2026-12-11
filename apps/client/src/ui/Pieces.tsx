@@ -97,15 +97,17 @@ function HarbourCity({ color, gold }: ShapeProps) {
 
 /** Space: frosted glass dome on a metal ring. */
 function Habitat({ color, gold }: ShapeProps) {
+  const lo = tint(color, -0.28);
   return (
     <g>
       {shadow(14, 11)}
-      <path d="M-10.5 8V-1h21V8z" fill={color} {...line} />
-      <path d="M-10.5 2.4h21" stroke={gold} strokeWidth="1.6" />
-      <path d="M-10.5 -1a10.5 10.5 0 0121 0z" fill={GLASS} fillOpacity=".85" {...line} />
-      <path d="M-7 -3.5A7.5 7.5 0 01-2.5 -9" {...glint(GLASS)} stroke="#fff" />
-      <ellipse cx="0" cy="8.4" rx="13" ry="3.2" fill={METAL} {...line} />
-      <circle cx="0" cy="-11.8" r="1.2" fill={gold} stroke={OUTLINE} strokeWidth="1" />
+      <path d="M-10.5 8V-4.5h21V8z" fill={color} {...line} />
+      <path d="M10.5 -4.5V8" stroke={lo} strokeWidth="2.6" />
+      <path d="M-10.5 -4.5a10.5 8 0 0121 0z" fill={GLASS} fillOpacity=".85" {...line} />
+      <path d="M-7 -6.5A7.5 6 0 01-2.5 -10.5" {...glint(GLASS)} stroke="#fff" />
+      <ellipse cx="0" cy="8.4" rx="13" ry="3" fill={lo} {...line} />
+      <path d="M-11 8.2Q0 11.2 11 8.2" stroke={METAL} strokeWidth="1.2" fill="none" />
+      <circle cx="0" cy="-12.6" r="1.2" fill={gold} stroke={OUTLINE} strokeWidth="1" />
     </g>
   );
 }

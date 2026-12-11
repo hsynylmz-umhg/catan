@@ -27,9 +27,9 @@ import {
   validUpgradeVertices,
 } from './rules';
 
-export function newGame(n = 3, mapSize: MapSize = 'standard', seed = 1, targetPoints?: number): GameState {
+export function newGame(n = 3, mapSize: MapSize = 'standard', seed = 1, targetPoints?: number, quickStart = false): GameState {
   const players = Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
-  return createGame({ mapSize, seed, targetPoints: targetPoints ?? (mapSize === 'standard' ? 10 : 11) }, players);
+  return createGame({ mapSize, seed, targetPoints: targetPoints ?? (mapSize === 'standard' ? 10 : 11), ...(quickStart ? { quickStart: true } : {}) }, players);
 }
 
 /** Apply an action that is expected to succeed. */
@@ -71,7 +71,7 @@ export function runSetup(state: GameState): GameState {
 }
 
 /** An empty board already in the main phase (seat 0, step `actions`, dice already rolled). */
-export function blankMain(n = 3, mapSize: MapSize = 'standard', seed = 1, targetPoints?: number): GameState {
+export function blankMain(n = 3, mapSize: MapSize = 'standard', seed = 1, targetPoints?: number, quickStart = false): GameState {
   return edit(newGame(n, mapSize, seed, targetPoints), (s) => {
     s.phase = 'main';
     s.setup = null;
@@ -171,7 +171,7 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
   const seat = s.current;
   const me = s.players[seat]!;
   if (s.phase === 'setup') {
-    return s.setup!.expecting === 'outpost'
+    return s.setup!.expecting !== 'road'
       ? { seat, action: { type: 'buildOutpost', vertex: pick(rng, validOutpostVertices(s, seat)) } }
       : { seat, action: { type: 'buildRoad', edge: pick(rng, validRoadEdges(s, seat)) } };
   }

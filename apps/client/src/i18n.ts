@@ -166,7 +166,7 @@ const tr = {
   'need.missing': 'eksik: {list}',
 
   'lobby.quickStart': 'Hızlı başlangıç',
-  'lobby.quickStartD': "1. tur köy + yol, 2. tur şehir + 2 yol; şehrin petekleri 2'şer kaynak verir",
+  'lobby.quickStartD': "1. tur {outpost} + yol, 2. tur {keep} + 2 yol; {keep} çevresindeki karolar 2'şer kaynak verir",
   'setup.placeKeep': '{piece} yerleştir.',
   'setup.placeRoad2': '2. {piece} yerleştir.',
   'lobby.dice': 'Zar',
@@ -488,7 +488,7 @@ const en: Record<Key, string> = {
   'need.missing': 'missing: {list}',
 
   'lobby.quickStart': 'Quick start',
-  'lobby.quickStartD': 'Round 1: village + road. Round 2: city + 2 roads, and the city pays 2 of each adjacent resource',
+  'lobby.quickStartD': 'Round 1: {outpost} + road. Round 2: {keep} + 2 roads, and the {keep} pays 2 of each adjacent resource',
   'setup.placeKeep': 'Place your {piece}.',
   'setup.placeRoad2': 'Place your 2nd {piece}.',
   'lobby.dice': 'Dice',

@@ -106,9 +106,27 @@ export function setupRoadSpotOk(s: Situation, e: number): boolean {
   for (const v of [prev.a, prev.b]) {
     if (v !== edge.a && v !== edge.b) continue;
     const b = s.buildings[v];
+    // guard only: the distance rule means an opponent building can never sit next to the new keep's road end
     if (!b || b.owner === me) return true; // an opponent building blocks the way through
   }
   return false;
+}
+
+/** Setup vertex: distance rule, and the road(s) that must follow can actually be placed (no soft-lock). */
+export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
+  if (!s.setup || !distanceOk(s, v)) return false;
+  const keep = s.setup.expecting === 'keep';
+  const sim: Situation = {
+    ...s,
+    buildings: { ...s.buildings, [v]: { owner: seat, kind: keep ? 'keep' : 'outpost' } },
+    setup: { ...s.setup, lastVertex: v, lastRoad: null },
+  };
+  const first = sim.board.edges.filter((e) => setupRoadSpotOk(sim, e.id));
+  if (!keep) return first.length > 0;
+  return first.some((e) => {
+    const next: Situation = { ...sim, roads: { ...sim.roads, [e.id]: seat }, setup: { ...sim.setup!, lastRoad: e.id } };
+    return next.board.edges.some((x) => setupRoadSpotOk(next, x.id));
+  });
 }
 
 function inActions(s: Situation, seat: Seat): boolean {
@@ -120,7 +138,7 @@ export function validOutpostVertices(s: Situation, seat: Seat): number[] {
   const out: number[] = [];
   if (s.phase === 'setup') {
     if (s.current !== seat || !s.setup || (s.setup.expecting !== 'outpost' && s.setup.expecting !== 'keep')) return out;
-    for (const v of s.board.vertices) if (distanceOk(s, v.id)) out.push(v.id);
+    for (const v of s.board.vertices) if (setupVertexOk(s, seat, v.id)) out.push(v.id);
     return out;
   }
   if (!inActions(s, seat) || piecesLeft(s, seat).outpost <= 0) return out;

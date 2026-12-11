@@ -42,9 +42,12 @@ Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameCo
 - **Tur 2** (tersten): `setup.expecting = 'keep'`. Aynı `buildOutpost` eylemiyle konan bina doğrudan **şehir** (keep) olur (`built` olayı `kind: 'keep'`). Komşu üretken karolardan (barren hariç) **ikişer** kaynak verilir; ardından **2 yol** konur. İkinci yol şehre ya da birinci yolun ucuna değmeli (rakip binalı köşeden geçmez).
 - `SetupState = { round: 1|2; expecting: 'outpost'|'keep'|'road'; lastVertex: number|null; roadsLeft: number; lastRoad: number|null }`. Eski kayıtlarda `quickStart` yoksa `false`, `roadsLeft` yoksa 1, `lastRoad` yoksa `null` sayılır.
 - Son yol konunca ana evre klasik kuruluşla aynı biçimde başlar.
+- Kilitlenme koruması: kurulumda yalnızca ardından gerekli yol(lar)ın konabileceği köşeler sunulur/kabul edilir (şehir için ikinci yol yeri de kalmalı); yine de yol yeri kalmazsa o oyuncunun kurulum sırası erken biter.
+- Hızlı başlangıç Muhafızlar (knights) kipinde kullanılmaz; o kipin kendi kurulumu vardır.
 
 ## Temalı parça adları
 Kimlikler sabittir; ekranda görünen ad ve 2B/3B biçim temaya göre değişir (`apps/client/src/themes.ts`).
+
 | Kimlik | Anadolu | Takımada | Uzay |
 |---|---|---|---|
 | road | Yol | Yol | Hat |

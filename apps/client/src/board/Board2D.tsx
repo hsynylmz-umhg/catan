@@ -438,8 +438,20 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
             <g key={`hb${i}`} strokeLinecap="round">
               <line x1={h.A.x * S} y1={h.A.y * S} x2={base.x} y2={base.y} stroke={dark} strokeWidth="4" />
               <line x1={h.B.x * S} y1={h.B.y * S} x2={base.x} y2={base.y} stroke={dark} strokeWidth="4" />
-              <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke={dark} strokeWidth="17" />
-              <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke={wood} strokeWidth="13" strokeLinecap="butt" strokeDasharray="5 1.4" />
+              {space ? (
+                <g>
+                  {/* station: docking arm out to the medallion, with a ring around its hub */}
+                  <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke="#0d1220" strokeWidth="11" />
+                  <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke="#59607e" strokeWidth="7" />
+                  <circle cx={base.x} cy={base.y} r="9" fill="#2c3049" stroke="#0d1220" strokeWidth="2" />
+                  <circle cx={base.x} cy={base.y} r="5.5" fill="none" stroke="#59607e" strokeWidth="3" />
+                </g>
+              ) : (
+                <>
+                  <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke={dark} strokeWidth="17" />
+                  <line x1={base.x} y1={base.y} x2={end.x} y2={end.y} stroke={wood} strokeWidth="13" strokeLinecap="butt" strokeDasharray="5 1.4" />
+                </>
+              )}
               <g transform={`translate(${end.x} ${end.y})`} filter={ref('shadow')}>
                 <circle r="19" fill={tint(gold, -0.45)} />
                 <circle r="17.5" fill={fill} stroke={gold} strokeWidth="2.6" />

@@ -520,6 +520,24 @@ describe('decree cards', () => {
   });
 });
 
+describe('levy and open trade', () => {
+  it('clears earlier accept responses but keeps the offer', () => {
+    const s0 = edit(newGame(3), (st) => {
+      st.phase = 'main';
+      st.setup = null;
+      st.current = 0;
+      st.step = 'actions';
+      st.players[0]!.cards = ['levy'];
+      st.players[0]!.resources = bag({ timber: 1 });
+      st.players[1]!.resources = bag({ grain: 1 });
+      st.trade = { from: 0, give: bag({ timber: 1 }), want: bag({ grain: 1 }), responses: { 1: 'accept' } };
+    });
+    const s = must(s0, 0, { type: 'playCard', card: 'levy', resource: 'grain' }).state;
+    expect(s.trade).not.toBeNull();
+    expect(s.trade!.responses).toEqual({});
+  });
+});
+
 describe('levy', () => {
   const setup = (fn?: (d: GameState) => void) =>
     edit(blankMain(3), (st) => {
@@ -1046,6 +1064,41 @@ describe('quick start setup', () => {
     expect(s).toMatchObject({ phase: 'main', setup: null, current: 0, turn: 1, step: 'roll' });
     expect(Object.values(s.roads).filter((o) => o === 0)).toHaveLength(3);
     expect(Object.values(s.buildings).filter((b) => b.kind === 'keep')).toHaveLength(3);
+  });
+
+  it('never offers a vertex whose roads cannot follow (rim soft-lock)', () => {
+    let s = qs(3, 1);
+    // find a vertex with exactly one edge on the rim, wall every other edge around it and its neighbour
+    const rim = s.board.vertices.find((v) => v.edges.length === 2)!;
+    s = edit(s, (d) => {
+      d.setup!.round = 2;
+      d.setup!.expecting = 'keep';
+      d.current = 2;
+      // fill every edge touching the rim vertex or its neighbours with seat 0 roads
+      for (const e of rim.edges) d.roads[e] = 0;
+      for (const n of rim.adjacent) for (const e of d.board.vertices[n]!.edges) d.roads[e] = 0;
+    });
+    expect(validOutpostVertices(s, 2)).not.toContain(rim.id);
+    expect(err(s, 2, { type: 'buildOutpost', vertex: rim.id })).toBe('invalidLocation');
+    for (const v of validOutpostVertices(s, 2)) {
+      const t = must(s, 2, { type: 'buildOutpost', vertex: v }).state;
+      expect(validRoadEdges(t, 2).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('ends the seat setup turn early if no second road spot exists', () => {
+    let s = toRound2(qs());
+    s = outpost(s, 2).state;
+    s = edit(s, (d) => {
+      // wall everything except the first road's edge so no second road can follow
+      const lv = d.setup!.lastVertex!;
+      const free = validRoadEdges(d, 2)[0]!;
+      for (const e of d.board.edges) if (e.id !== free && d.roads[e.id] === undefined) d.roads[e.id] = 0;
+      expect(lv).toBeDefined();
+    });
+    s = must(s, 2, { type: 'buildRoad', edge: validRoadEdges(s, 2)[0]! }).state;
+    expect(s.current).toBe(1);
+    expect(s.setup).toMatchObject({ expecting: 'keep', lastVertex: null, lastRoad: null });
   });
 
   it('without quickStart setup is unchanged', () => {

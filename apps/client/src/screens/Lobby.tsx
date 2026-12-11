@@ -1,6 +1,6 @@
 import { PLAYER_COLORS, type MapSize, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
-import { useT, useThemeDef } from '../hooks';
+import { useNames, useT, useThemeDef } from '../hooks';
 import { ThemePicker } from '../hud/Menu';
 import { Ico, Star8 } from '../ui/Icons';
 import { CodePlate } from '../ui/common';
@@ -8,6 +8,7 @@ import { SceneBackdrop } from '../ui/Scene';
 
 export function Lobby({ room }: { room: RoomInfo }) {
   const t = useT();
+  const names = useNames();
   const theme = useThemeDef();
   const { seat, send, leaveHome, pushToast } = useStore();
   const isHost = seat === room.hostSeat;
@@ -228,7 +229,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     </span>
                     <span className="dice-opt-text">
                       <b>{t('lobby.quickStart')}</b>
-                      <small>{t('lobby.quickStartD')}</small>
+                      <small>{t('lobby.quickStartD', { outpost: names.piece('outpost'), keep: names.piece('keep') })}</small>
                     </span>
                   </button>
                 </div>

@@ -138,3 +138,24 @@ describe('randomized playthroughs', () => {
     expect(run.events.filter((e) => e.type === 'stole').every((e) => Object.keys(e).sort().join() === 'seat,type,victim')).toBe(true);
   });
 });
+
+describe('quick start playthroughs', () => {
+  for (const players of [3, 4, 5, 6]) {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      it(`reaches the main phase: ${players} seats, seed ${seed}`, () => {
+        const rng: Rng = { s: seed * 104729 + players };
+        let state = newGame(players, players > 4 ? 'large' : 'standard', seed, undefined, true);
+        let steps = 0;
+        while (state.phase === 'setup') {
+          const move = botMove(state, rng);
+          const r = applyAction(state, move.seat, move.action);
+          if (!r.ok) throw new Error(`bot move rejected (${r.error}) at step ${steps}`);
+          state = r.state;
+          checkInvariants(state);
+          if (++steps > 500) throw new Error('setup did not finish');
+        }
+        expect(state.phase).toBe('main');
+      });
+    }
+  }
+});

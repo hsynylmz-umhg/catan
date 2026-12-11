@@ -23,7 +23,7 @@ import { generateBoard } from './board';
 import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
 import {
   bankRate,
-  distanceOk,
+  setupVertexOk,
   hasBag,
   outpostSpotOk,
   piecesLeft,
@@ -243,7 +243,7 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
   if (action.type === 'buildOutpost') {
     if (setup.expecting !== 'outpost' && setup.expecting !== 'keep') return 'wrongStep';
     const v = action.vertex;
-    if (!distanceOk(st, v)) return 'invalidLocation';
+    if (!setupVertexOk(st, seat, v)) return 'invalidLocation';
     const kind = setup.expecting === 'keep' ? 'keep' : 'outpost';
     const per = kind === 'keep' ? 2 : 1;
     st.buildings[v] = { owner: seat, kind };
@@ -274,7 +274,8 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
   setup.roadsLeft = (setup.roadsLeft ?? 1) - 1;
   if (setup.roadsLeft > 0) {
     setup.lastRoad = e; // quick start: the second road may continue from this one
-    return null;
+    // safety net: if no spot is left, end this seat's setup turn instead of locking the room
+    if (st.board.edges.some((x) => setupRoadSpotOk(st, x.id))) return null;
   }
   setup.lastVertex = null;
   setup.lastRoad = null;
@@ -495,6 +496,7 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       } else if (card === 'bounty') {
         for (const r of pair!) me.resources[r] += 1;
       } else if (card === 'levy') {
+        if (st.trade) st.trade.responses = {}; // earlier accepts were made against hands that just changed
         const from: Record<Seat, number> = {};
         let total = 0;
         for (const p of st.players) {

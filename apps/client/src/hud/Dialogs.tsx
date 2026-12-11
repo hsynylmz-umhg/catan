@@ -18,7 +18,7 @@ import { ResourcePicker, Sheet } from '../ui/common';
 import { PieceIcon } from '../ui/Pieces';
 import { HandPreview, NeedsStrip, addBag } from './HandBar';
 
-const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown', levy: 'hand' };
+const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown', levy: 'scroll' };
 
 interface Props {
   view: PlayerView;

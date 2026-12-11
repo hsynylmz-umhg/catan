@@ -63,6 +63,29 @@ describe('sea maps', () => {
     }
   });
 
+  it('each small island has its size (standard 2, large 3) and every island is connected', () => {
+    for (const size of SIZES) {
+      for (const seed of SEEDS) {
+        const b = generateSeaBoard(size, seed);
+        for (const isl of b.islands!.slice(1)) expect(isl.length).toBe(size === 'standard' ? 2 : 3);
+        for (const isl of b.islands!) {
+          const inIsland = new Set(isl);
+          const seen = new Set([isl[0]!]);
+          const stack = [isl[0]!];
+          while (stack.length) {
+            for (const n of hexNeighbours(b, stack.pop()!)) {
+              if (inIsland.has(n) && !seen.has(n)) {
+                seen.add(n);
+                stack.push(n);
+              }
+            }
+          }
+          expect(seen.size).toBe(isl.length);
+        }
+      }
+    }
+  });
+
   it('islands list covers every land hex exactly once', () => {
     for (const size of SIZES) {
       const b = generateSeaBoard(size, 11);

@@ -43,7 +43,7 @@ export function HandPreview({ bag, after }: { bag: ResourceBag; after?: Resource
   );
 }
 
-const NEEDS: Buyable[] = ['road', 'outpost', 'keep', 'card'];
+const NEEDS: Exclude<Buyable, 'ship'>[] = ['road', 'outpost', 'keep', 'card'];
 
 /** What each purchase costs and whether the (previewed) hand covers it — or which resources are still missing. */
 export function NeedsStrip({ bag, before }: { bag: ResourceBag; before?: ResourceBag }) {

@@ -79,7 +79,7 @@ export interface Board {
 // ---------- Game state ----------
 export interface GameConfig {
   mapSize: MapSize;
-  /** Points needed to win. Allowed 8..14. Default 10 (standard) / 11 (large). */
+  /** Points needed to win. Allowed 8..14 (sea: 10..16). Default 10 (standard) / 11 (large); sea 14. */
   targetPoints: number;
   /** Seed for board generation, deck shuffle and dice. */
   seed: number;
@@ -162,6 +162,22 @@ export interface RushState {
   bargain: Seat[];
 }
 
+/** Sea variant state (present from createGame on in a sea game). */
+export interface SeaState {
+  /** edge id -> owner seat. An edge holds a road or a ship, never both. */
+  ships: Record<number, Seat>;
+  /** Hex id of the sea hex the pirate stands on. Ships cannot be built on, moved to or moved away from its edges. */
+  pirate: number;
+  /** A ship was already moved this turn (one move per turn). */
+  shipMoved: boolean;
+  /** Edges of ships built this turn (they cannot move until the next turn). */
+  builtShips: number[];
+  /** Island indices (into board.islands) for which each seat already got the island bonus. */
+  islandBonus: Record<Seat, number[]>;
+  /** Gold field picks each seat still owes. */
+  goldPicks: Record<Seat, number>;
+}
+
 export interface SetupState {
   /** 1 = seats ascending, 2 = seats descending (snake). */
   round: 1 | 2;
@@ -211,6 +227,8 @@ export interface GameState {
   rng: number;
   /** RUSH variant only, from the end of setup on. */
   rush?: RushState;
+  /** Sea variant only. */
+  sea?: SeaState;
 }
 
 // ---------- Actions ----------
@@ -223,6 +241,10 @@ export type Action =
   | { type: 'steal'; victim: Seat }
   | { type: 'buildRoad'; edge: number } // setup (free), main (cost or freeRoads)
   | { type: 'buildOutpost'; vertex: number } // setup (free), main (cost)
+  /** Sea: setup (instead of the road, free, at a coastal building), main (cost). */
+  | { type: 'buildShip'; edge: number }
+  /** Sea: move one open-ended own ship (not built this turn) to another legal ship edge, once per turn. */
+  | { type: 'moveShip'; from: number; to: number }
   | { type: 'upgrade'; vertex: number; to?: 'keep' } // village -> city
   | { type: 'buyCard' }
   | { type: 'playCard'; card: 'raider' }
@@ -268,7 +290,8 @@ export type GameEvent =
   | { type: 'banditTurn'; seat: Seat }
   | { type: 'banditMoved'; seat: Seat; hex: number }
   | { type: 'stole'; seat: Seat; victim: Seat } // stolen resource is NOT revealed
-  | { type: 'built'; seat: Seat; kind: 'road'; edge: number }
+  | { type: 'built'; seat: Seat; kind: 'road' | 'ship'; edge: number }
+  | { type: 'shipMoved'; seat: Seat; from: number; to: number }
   | { type: 'built'; seat: Seat; kind: BuildingKind; vertex: number }
   | { type: 'boughtCard'; seat: Seat }
   | { type: 'playedCard'; seat: Seat; card: DecreeCard }
@@ -313,7 +336,7 @@ export interface PlayerView extends Omit<GameState, 'players' | 'deck' | 'rng'> 
 
 // ---------- Constants ----------
 export const PLAYER_COLORS = ['#c0392b', '#2471a3', '#d4a017', '#1e8449', '#7d3c98', '#d35400'] as const;
-export const PIECE_LIMITS = { road: 15, outpost: 5, keep: 4 } as const;
+export const PIECE_LIMITS = { road: 15, outpost: 5, keep: 4, ship: 15 } as const;
 /** On a 7, a player holding MORE than this many resource cards discards half of them, rounded down. */
 export const DISCARD_OVER = 7;
 export function discardCount(handSize: number, over: number = DISCARD_OVER): number {
@@ -324,12 +347,13 @@ export const MIN_RAIDERS_FOR_BONUS = 3;
 /** Harbours per map: one 2:1 per resource (+1 extra on large) and the rest 3:1. */
 export const HARBOR_COUNTS = { standard: { any: 4, specific: 5 }, large: { any: 5, specific: 6 } } as const;
 
-export type Buyable = 'road' | 'outpost' | 'keep' | 'card';
+export type Buyable = 'road' | 'outpost' | 'keep' | 'card' | 'ship';
 export const COSTS: Record<Buyable, Partial<ResourceBag>> = {
   road: { timber: 1, stone: 1 },
   outpost: { timber: 1, stone: 1, grain: 1, fiber: 1 },
   keep: { grain: 2, ore: 3 },
   card: { grain: 1, fiber: 1, ore: 1 },
+  ship: { timber: 1, fiber: 1 },
 };
 
 export function emptyBag(): ResourceBag {

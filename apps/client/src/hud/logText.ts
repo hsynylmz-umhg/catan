@@ -53,7 +53,10 @@ export function eventLine(
     case 'stole':
       return { seat: ev.seat, text: t('ev.stole', { name: nameOf(ev.seat), victim: nameOf(ev.victim) }) };
     case 'built':
+      if (ev.kind === 'ship') return { seat: ev.seat, text: t('ev.builtShip', { name: nameOf(ev.seat) }) };
       return { seat: ev.seat, text: t('ev.built', { name: nameOf(ev.seat), piece: names.piece(ev.kind) }) };
+    case 'shipMoved':
+      return { seat: ev.seat, text: t('ev.shipMoved', { name: nameOf(ev.seat) }) };
     case 'boughtCard':
       return { seat: ev.seat, text: t('ev.boughtCard', { name: nameOf(ev.seat), decree: names.decree }) };
     case 'playedCard':

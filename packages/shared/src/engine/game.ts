@@ -40,7 +40,9 @@ import {
 } from './build';
 import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
-import { setupVertexOk, setupRoadSpotOk } from './rules';
+import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
+import { generateSeaBoard } from './sea/maps';
+import { buildShipFor, endSeaTurn, initialSea, moveShipFor, setupShipFor } from './sea/sea';
 
 export type ApplyResult =
   | { ok: true; state: GameState; events: GameEvent[] }
@@ -60,6 +62,8 @@ const ACTION_TYPES: readonly string[] = [
   'steal',
   'buildRoad',
   'buildOutpost',
+  'buildShip',
+  'moveShip',
   'upgrade',
   'buyCard',
   'playCard',
@@ -78,8 +82,11 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   if (!config || typeof config !== 'object') throw new Error('invalid config');
   const { mapSize, targetPoints, seed } = config;
   if (mapSize !== 'standard' && mapSize !== 'large') throw new Error(`invalid map size: ${String(mapSize)}`);
-  if (!Number.isInteger(targetPoints) || targetPoints < 8 || targetPoints > 14) {
-    throw new Error('targetPoints must be an integer in 8..14');
+  const variant = variantOf(config);
+  if (variant !== 'classic' && variant !== 'rush' && variant !== 'sea') throw new Error('unsupported variant');
+  const [minTarget, maxTarget] = variant === 'sea' ? [10, 16] : [8, 14];
+  if (!Number.isInteger(targetPoints) || targetPoints < minTarget || targetPoints > maxTarget) {
+    throw new Error(`targetPoints must be an integer in ${minTarget}..${maxTarget}`);
   }
   if (typeof seed !== 'number' || !Number.isFinite(seed)) throw new Error('seed must be a finite number');
   if (!Array.isArray(players) || players.length < 2 || players.length > MAX_PLAYERS[mapSize]) {
@@ -89,8 +96,6 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     if (!p || typeof p.name !== 'string' || typeof p.color !== 'string') throw new Error('invalid player');
   }
 
-  const variant = variantOf(config);
-  if (variant !== 'classic' && variant !== 'rush') throw new Error('unsupported variant');
   let rush: RushConfig | undefined;
   if (variant === 'rush') {
     const r = config.rush;
@@ -104,7 +109,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     rush = { intervalSec: r.intervalSec, discardOver: r.discardOver };
   }
 
-  const board = generateBoard(mapSize, seed);
+  const board = variant === 'sea' ? generateSeaBoard(mapSize, seed) : generateBoard(mapSize, seed);
   // Separate stream from the board's so generateBoard(size, seed) alone reproduces state.board.
   const rng: Rng = { s: (seedToState(seed) ^ 0x9e3779b9) >>> 0 };
   const pool: DecreeCard[] = [];
@@ -115,7 +120,13 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   const barren = board.hexes.find((h) => h.terrain === 'barren');
 
   return {
-    config: { mapSize, targetPoints, seed, quickStart: config.quickStart === true, ...(variant === 'rush' ? { variant, rush } : {}) },
+    config: {
+      mapSize,
+      targetPoints,
+      seed,
+      quickStart: config.quickStart === true,
+      ...(variant === 'rush' ? { variant, rush } : variant === 'sea' ? { variant } : {}),
+    },
     board,
     players: players.map((p, seat) => ({
       seat,
@@ -146,6 +157,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     strongestGuard: { owner: null, count: 0 },
     winner: null,
     rng: rng.s,
+    ...(variant === 'sea' ? { sea: initialSea(board, players.length) } : {}),
   };
 }
 
@@ -163,7 +175,7 @@ function afterBanditStep(st: GameState): 'roll' | 'actions' {
 // ---------- setup phase ----------
 
 function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): ActionError | null {
-  if (action.type !== 'buildOutpost' && action.type !== 'buildRoad') return 'wrongPhase';
+  if (action.type !== 'buildOutpost' && action.type !== 'buildRoad' && action.type !== 'buildShip') return 'wrongPhase';
   if (seat !== st.current) return 'notYourTurn';
   const setup = st.setup!;
   const n = st.players.length;
@@ -196,14 +208,20 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
 
   if (setup.expecting !== 'road') return 'wrongStep';
   const e = action.edge;
-  if (!setupRoadSpotOk(st, e)) return 'invalidLocation';
-  st.roads[e] = seat;
-  ev.push({ type: 'built', seat, kind: 'road', edge: e });
+  if (action.type === 'buildShip') {
+    // sea: a ship instead of the road, at a coastal building
+    const err = setupShipFor(st, seat, e, ev);
+    if (err) return err;
+  } else {
+    if (!setupRoadSpotOk(st, e)) return 'invalidLocation';
+    st.roads[e] = seat;
+    ev.push({ type: 'built', seat, kind: 'road', edge: e });
+  }
   setup.roadsLeft = (setup.roadsLeft ?? 1) - 1;
   if (setup.roadsLeft > 0) {
     setup.lastRoad = e; // quick start: the second road may continue from this one
     // safety net: if no spot is left, end this seat's setup turn instead of locking the room
-    if (st.board.edges.some((x) => setupRoadSpotOk(st, x.id))) return null;
+    if (st.board.edges.some((x) => setupPieceSpotOk(st, x.id))) return null;
   }
   setup.lastVertex = null;
   setup.lastRoad = null;
@@ -310,6 +328,14 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       if (st.step !== 'actions') return 'wrongStep';
       return buildOutpostFor(st, seat, action.vertex, ev);
 
+    case 'buildShip':
+      if (st.step !== 'actions') return 'wrongStep';
+      return buildShipFor(st, seat, action.edge, ev);
+
+    case 'moveShip':
+      if (st.step !== 'actions') return 'wrongStep';
+      return moveShipFor(st, seat, action.from, action.to, ev);
+
     case 'upgrade':
       if (st.step !== 'actions') return 'wrongStep';
       return upgradeFor(st, seat, action.vertex, action.to ?? 'keep', ev);
@@ -362,6 +388,7 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       me.playedCardThisTurn = false;
       st.bargainActive = false;
       st.freeRoads = 0;
+      endSeaTurn(st);
       st.stealCandidates = [];
       st.dice = null; // "not rolled yet this turn" — a raider played before rolling returns to `roll`
       st.current = (st.current + 1) % st.players.length;
@@ -382,6 +409,8 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   }
   if (!isSeat(state, seat)) return fail('notYourTurn');
   if (state.phase === 'finished') return fail('wrongPhase');
+  const t = (action as { type: string }).type;
+  if ((t === 'buildShip' || t === 'moveShip') && !state.sea) return fail('badAction');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

@@ -12,6 +12,7 @@ import {
   type Seat,
   TERRAIN_RESOURCE,
 } from '../types';
+import { edgeKind, setupShipSpotOk, touchesOwnShip, vertexOnHome, vertexOnLand } from './sea/rules';
 
 /** Any object carrying the public board situation: works with both GameState and PlayerView. */
 export type Situation = GameState | PlayerView;
@@ -74,14 +75,27 @@ export function touchesOwnRoad(s: Situation, seat: Seat, v: number): boolean {
   return false;
 }
 
-/** Main-phase outpost spot: distance rule + touches an own road. Ignores turn, cost and piece limits. */
-export function outpostSpotOk(s: Situation, seat: Seat, v: number): boolean {
-  return distanceOk(s, v) && touchesOwnRoad(s, seat, v);
+/** Sea: the edge holds a ship or has water on both sides, so no road can go there. */
+function noRoadAtSea(s: Situation, e: number): boolean {
+  return !!s.sea && (s.sea.ships[e] !== undefined || edgeKind(s.board, e) === 'sea');
 }
 
-/** Main-phase road spot: empty edge connected to own building / own road (not through an opponent building). */
+/**
+ * Main-phase outpost spot: distance rule + touches an own road (sea: or an own ship, and the vertex
+ * touches land). Ignores turn, cost and piece limits.
+ */
+export function outpostSpotOk(s: Situation, seat: Seat, v: number): boolean {
+  if (!distanceOk(s, v)) return false;
+  if (!s.sea) return touchesOwnRoad(s, seat, v);
+  return vertexOnLand(s.board, v) && (touchesOwnRoad(s, seat, v) || touchesOwnShip(s, seat, v));
+}
+
+/**
+ * Main-phase road spot: empty edge connected to own building / own road (not through an opponent building).
+ * Sea: not on a ship or an all-water edge; a ship never connects a road (only a building joins the two).
+ */
 export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
-  if (!validEdge(s, e) || s.roads[e] !== undefined) return false;
+  if (!validEdge(s, e) || s.roads[e] !== undefined || noRoadAtSea(s, e)) return false;
   const edge = s.board.edges[e]!;
   for (const v of [edge.a, edge.b]) {
     const b = s.buildings[v];
@@ -96,11 +110,11 @@ export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
 
 /** Setup-phase road spot: empty edge touching the just-placed building (or, for a quick start second road, the first road's far end). */
 export function setupRoadSpotOk(s: Situation, e: number): boolean {
-  if (!validEdge(s, e) || s.roads[e] !== undefined || !s.setup || s.setup.lastVertex === null) return false;
+  if (!validEdge(s, e) || s.roads[e] !== undefined || noRoadAtSea(s, e) || !s.setup || s.setup.lastVertex === null) return false;
   const edge = s.board.edges[e]!;
   if (edge.a === s.setup.lastVertex || edge.b === s.setup.lastVertex) return true;
   const lr = s.setup.lastRoad;
-  if (lr === null || lr === undefined) return false;
+  if (lr === null || lr === undefined || s.roads[lr] === undefined) return false; // a road never continues a ship
   const prev = s.board.edges[lr]!;
   const me = s.buildings[s.setup.lastVertex]?.owner;
   for (const v of [prev.a, prev.b]) {
@@ -112,25 +126,37 @@ export function setupRoadSpotOk(s: Situation, e: number): boolean {
   return false;
 }
 
-/** Setup vertex: distance rule, and the road(s) that must follow can actually be placed (no soft-lock). */
+/** Setup piece after the building: a road, or (sea) a ship instead. */
+export function setupPieceSpotOk(s: Situation, e: number): boolean {
+  return setupRoadSpotOk(s, e) || (!!s.sea && setupShipSpotOk(s, e));
+}
+
+/**
+ * Setup vertex: distance rule (sea: on the home island), and the road(s) or ship(s) that must follow can
+ * actually be placed (no soft-lock).
+ */
 export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
   if (!s.setup || !distanceOk(s, v)) return false;
+  if (s.sea && !vertexOnHome(s.board, v)) return false;
   const keep = s.setup.expecting === 'keep';
   const sim: Situation = {
     ...s,
     buildings: { ...s.buildings, [v]: { owner: seat, kind: keep ? 'keep' : 'outpost' } },
     setup: { ...s.setup, lastVertex: v, lastRoad: null },
   };
-  const first = sim.board.edges.filter((e) => setupRoadSpotOk(sim, e.id));
+  const first = sim.board.edges.filter((e) => setupPieceSpotOk(sim, e.id));
   if (!keep) return first.length > 0;
   return first.some((e) => {
-    const next: Situation = { ...sim, roads: { ...sim.roads, [e.id]: seat }, setup: { ...sim.setup!, lastRoad: e.id } };
-    return next.board.edges.some((x) => setupRoadSpotOk(next, x.id));
+    const setup = { ...sim.setup!, lastRoad: e.id };
+    const asRoad: Situation = { ...sim, roads: { ...sim.roads, [e.id]: seat }, setup };
+    const asShip: Situation | null = sim.sea ? { ...sim, sea: { ...sim.sea, ships: { ...sim.sea.ships, [e.id]: seat } }, setup } : null;
+    const options = [setupRoadSpotOk(sim, e.id) ? asRoad : null, asShip && setupShipSpotOk(sim, e.id) ? asShip : null];
+    return options.some((next) => next !== null && next.board.edges.some((x) => setupPieceSpotOk(next, x.id)));
   });
 }
 
 /** Whether `seat` may build / buy / trade right now (classic: own turn after rolling; rush: any seat while running). */
-function inActions(s: Situation, seat: Seat): boolean {
+export function inActions(s: Situation, seat: Seat): boolean {
   if (s.phase !== 'main') return false;
   if (s.rush) return s.step === 'running';
   return s.current === seat && s.step === 'actions';
@@ -218,37 +244,43 @@ export function canAfford(s: Situation, seat: Seat, item: Buyable): boolean {
   return hasBag(res, cost);
 }
 
-/** Length of seat's longest continuous route (no edge reused; opponent buildings cut the route at their vertex). */
+/**
+ * Length of seat's longest continuous route (no edge reused; opponent buildings cut the route at their vertex).
+ * Sea: roads and ships form one route, but it changes between road and ship only at an own building.
+ */
 export function routeLength(s: Situation, seat: Seat): number {
-  const at = new Map<number, number[]>();
-  for (const k in s.roads) {
-    if (s.roads[k] !== seat) continue;
+  const at = new Map<number, { id: number; ship: boolean }[]>();
+  const add = (k: string, ship: boolean) => {
     const e = s.board.edges[Number(k)]!;
     for (const v of [e.a, e.b]) {
       const list = at.get(v);
-      if (list) list.push(e.id);
-      else at.set(v, [e.id]);
+      if (list) list.push({ id: e.id, ship });
+      else at.set(v, [{ id: e.id, ship }]);
     }
-  }
+  };
+  for (const k in s.roads) if (s.roads[k] === seat) add(k, false);
+  if (s.sea) for (const k in s.sea.ships) if (s.sea.ships[k] === seat) add(k, true);
   const blocked = (v: number) => {
     const b = s.buildings[v];
     return !!b && b.owner !== seat;
   };
   const used = new Set<number>();
-  const walk = (v: number): number => {
+  const walk = (v: number, cameByShip: boolean | null): number => {
     let best = 0;
-    for (const e of at.get(v) ?? []) {
+    const own = s.buildings[v]?.owner === seat;
+    for (const { id: e, ship } of at.get(v) ?? []) {
       if (used.has(e)) continue;
+      if (cameByShip !== null && cameByShip !== ship && !own) continue;
       used.add(e);
       const edge = s.board.edges[e]!;
       const other = edge.a === v ? edge.b : edge.a;
-      const len = 1 + (blocked(other) ? 0 : walk(other));
+      const len = 1 + (blocked(other) ? 0 : walk(other, ship));
       used.delete(e);
       if (len > best) best = len;
     }
     return best;
   };
   let best = 0;
-  for (const v of at.keys()) best = Math.max(best, walk(v));
+  for (const v of at.keys()) best = Math.max(best, walk(v, null));
   return best;
 }

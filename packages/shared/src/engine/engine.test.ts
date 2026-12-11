@@ -1129,7 +1129,6 @@ describe('variant config', () => {
     expect(s.config).toMatchObject({ variant: 'rush', rush: { intervalSec: 20, discardOver: 11 } });
   });
   it('unsupported variants throw; classic has no rush', () => {
-    expect(() => createGame({ ...base, variant: 'sea' }, players)).toThrow('unsupported variant');
     expect(() => createGame({ ...base, variant: 'knights' }, players)).toThrow('unsupported variant');
     expect(() => createGame({ ...base, variant: 'bogus' as never }, players)).toThrow();
     expect(createGame(base, players).config.rush).toBeUndefined();

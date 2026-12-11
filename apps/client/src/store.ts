@@ -156,7 +156,7 @@ export const useStore = create<Store>((set, get) => {
         patch.diceTick = st.diceTick + 1;
         blip('dice');
       } else if (ev.type === 'built') {
-        patch.lastBuilt = ev.kind === 'road' ? { kind: 'edge', id: ev.edge, at: now } : { kind: 'vertex', id: ev.vertex, at: now };
+        patch.lastBuilt = 'edge' in ev ? { kind: 'edge', id: ev.edge, at: now } : { kind: 'vertex', id: ev.vertex, at: now };
         blip('build');
         clearTimeout(builtTimer);
         builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);

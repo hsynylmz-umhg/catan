@@ -89,3 +89,14 @@
   - Temalar.
 - `docs/media`: video (8 MB), GIF (zar girişi + kart atma) ve kapak karesi yenilendi; README açıklaması güncellendi.
 - Çekim araçları ve ara dosyalar `brag-output-*/` altında, git dışında.
+
+## 2026-12-11 — Yapılar, Tekel kartı ve hızlı başlangıç (`polish` dalı)
+- **Tekel (`levy`) ferman kartı:** bir kaynak türü seçilir, diğer oyuncuların o kaynağının tamamı alınır (`levied` olayı). Temalara göre Tekel / Ambargo / Talep Emri; deste: standard 2, large 3.
+- **Hızlı başlangıç** (`LobbyConfig.quickStart`): 2. turda köy yerine doğrudan şehir, ikişer kaynak ve 2 yol. Lobide anahtar, istemcide kısa başlangıç kartı.
+- **Temalı parça adları ve 2B şekiller:** Oba/Kale, Bungalov/Liman Şehri, Yerleşke/Metropol.
+- **3B:**
+  - Parçalar eğimli karoda alt karoya uzanan kaide ile yere oturuyor.
+  - Blender'da yapılan alçak poligon glTF modeller, kontrast çerçeveyle (kalınlık 0.012'den 0.02'ye çıkarıldı; varsayılan uzaklıkta görünmüyordu).
+  - Uzay temasında istasyon iskeleli limanlar.
+  - Model yüklenemezse eski şekle düşülüyor ve konsola hangi modelin yüklenemediği yazılıyor.
+- Doğrulama: typecheck, test ve build temiz; gerçek sunucu + 2 botla hızlı başlangıçlı oyun denendi (ayrıntı: `.superpowers/sdd/2026-12-11-polish/task-7-report.md`).

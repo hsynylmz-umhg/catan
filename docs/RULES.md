@@ -34,9 +34,25 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 ## Kurulum evresi (setup)
 - Tur 1: koltuk sırasıyla (0 → n-1), Tur 2: tersten (n-1 → 0). Her sırada: 1 outpost (bedava, yol bağlantısı aranmaz) sonra o outpost'a değen 1 yol (bedava).
 - Tur 2'de konan outpost'un komşu karolarından (barren hariç) birer kaynak alınır.
-- **Hızlı başlangıç** (`GameConfig.quickStart?: boolean`, `LobbyConfig.quickStart`, varsayılan `false`): Tur 2'de `setup.expecting = 'keep'` olur; aynı `buildOutpost` eylemiyle konan bina **keep** olur (`built` olayı `kind: 'keep'`), komşu üretken karolardan **ikişer** kaynak verir ve ardından **2 yol** konur. İkinci yol keep'e ya da birinci yolun ucuna değmeli (rakip binalı köşeden geçmez). Tur 1 klasik kalır, kaynak yok.
-  - `SetupState = { round: 1|2; expecting: 'outpost'|'keep'|'road'; lastVertex: number|null; roadsLeft: number; lastRoad: number|null }`. Eski kayıtlarda `quickStart` yoksa `false`, `roadsLeft` yoksa 1, `lastRoad` yoksa `null` sayılır.
 - Son yol konunca ana evre başlar: `current = 0`, `turn = 1`, `step = 'roll'`.
+
+## Hızlı başlangıç (isteğe bağlı)
+Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameConfig.quickStart?: boolean`). Kurulum evresini kısaltır, oyuncular ilk turdan güçlü başlar.
+- **Tur 1** klasik: 1 köy + 1 yol, kaynak yok.
+- **Tur 2** (tersten): `setup.expecting = 'keep'`. Aynı `buildOutpost` eylemiyle konan bina doğrudan **şehir** (keep) olur (`built` olayı `kind: 'keep'`). Komşu üretken karolardan (barren hariç) **ikişer** kaynak verilir; ardından **2 yol** konur. İkinci yol şehre ya da birinci yolun ucuna değmeli (rakip binalı köşeden geçmez).
+- `SetupState = { round: 1|2; expecting: 'outpost'|'keep'|'road'; lastVertex: number|null; roadsLeft: number; lastRoad: number|null }`. Eski kayıtlarda `quickStart` yoksa `false`, `roadsLeft` yoksa 1, `lastRoad` yoksa `null` sayılır.
+- Son yol konunca ana evre klasik kuruluşla aynı biçimde başlar.
+
+## Temalı parça adları
+Kimlikler sabittir; ekranda görünen ad ve 2B/3B biçim temaya göre değişir (`apps/client/src/themes.ts`).
+| Kimlik | Anadolu | Takımada | Uzay |
+|---|---|---|---|
+| road | Yol | Yol | Hat |
+| outpost | Oba | Bungalov | Yerleşke |
+| keep | Kale | Liman Şehri | Metropol |
+| levy (ferman) | Tekel | Ambargo | Talep Emri |
+
+3B'de parçalar Blender'da yapılmış alçak poligon glTF modelleridir (kontrast çerçeveli, eğimli karoda alt karoya uzanan kaide ile); uzay temasında limanlar uzay istasyonu iskeleleridir. Model yüklenemezse 2B/prosedürel şekil gösterilir.
 
 ## Ana evre — sıra akışı
 1. **roll**: 2 zar (2d6). Zarı oyuncunun cihazı atmaz:

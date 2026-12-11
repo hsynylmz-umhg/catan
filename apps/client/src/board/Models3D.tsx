@@ -13,12 +13,14 @@ for (const t of THEME_IDS) for (const k of KINDS) useGLTF.preload(pieceUrl(t, k)
 useGLTF.preload(DOCK_URL);
 
 /** Shows `fallback` if anything below throws (e.g. the .glb could not be fetched). */
-class ModelBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class ModelBoundary extends Component<{ name: string; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  componentDidCatch() {}
+  componentDidCatch(error: unknown) {
+    console.warn(`3D model ${this.props.name} failed to load, using fallback shape:`, error);
+  }
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
   }
@@ -73,7 +75,7 @@ function Model({ url, color }: { url: string; color: string | null }) {
     <group>
       {parts.map((p, i) => (
         <mesh key={i} geometry={p.geometry} material={p.material} position={p.position} quaternion={p.quaternion} scale={p.scale} castShadow={!p.glass} receiveShadow>
-          {!p.glass && <Outlines thickness={0.012} color={OUTLINE} />}
+          {!p.glass && <Outlines thickness={0.02} color={OUTLINE} />}
         </mesh>
       ))}
     </group>
@@ -83,7 +85,7 @@ function Model({ url, color }: { url: string; color: string | null }) {
 /** A Blender-made building in the owner's colour; `fallback` (the procedural piece) shows while loading or on failure. */
 export function ThemedPiece({ theme, kind, color, fallback = null }: { theme: ThemeId; kind: BuildingKind; color: string; fallback?: ReactNode }) {
   return (
-    <ModelBoundary fallback={fallback}>
+    <ModelBoundary name={pieceUrl(theme, kind)} fallback={fallback}>
       <Suspense fallback={fallback}>
         <Model url={pieceUrl(theme, kind)} color={color} />
       </Suspense>
@@ -94,7 +96,7 @@ export function ThemedPiece({ theme, kind, color, fallback = null }: { theme: Th
 /** Space-station trade point; +Z of the model points along `rotation` (y), away from the land. */
 export function SpaceDock({ position, rotation, fallback = null }: { position: [number, number, number]; rotation: number; fallback?: ReactNode }) {
   return (
-    <ModelBoundary fallback={fallback}>
+    <ModelBoundary name={DOCK_URL} fallback={fallback}>
       <Suspense fallback={fallback}>
         <group position={position} rotation={[0, rotation, 0]}>
           <Model url={DOCK_URL} color={null} />

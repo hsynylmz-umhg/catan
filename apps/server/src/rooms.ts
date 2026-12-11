@@ -9,6 +9,7 @@ import type {
   GameState,
   LobbyConfig,
   MapSize,
+  Variant,
   RoomInfo,
   RoomStatus,
   RoomSummary,
@@ -98,7 +99,9 @@ const MAP_SIZES: MapSize[] = ['standard', 'large'];
 const THEMES: ThemeId[] = ['anatolia', 'archipelago', 'space'];
 
 const maxPlayers = (size: MapSize) => (size === 'large' ? 6 : 4);
-const defaultTarget = (size: MapSize) => (size === 'large' ? 11 : 10);
+const CLASSIC_TARGETS = [8, 14] as const;
+const SEA_TARGETS = [10, 16] as const;
+const defaultTarget = (size: MapSize, variant: Variant = 'classic') => (variant === 'sea' ? 14 : size === 'large' ? 11 : 10);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export class RoomManager {
@@ -341,7 +344,7 @@ export class RoomManager {
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
     const { mapSize, targetPoints, theme, dice, quickStart, variant, rush } = patch;
-    if (variant !== undefined && variant !== 'classic' && variant !== 'rush') return this.err(client, 'badRequest');
+    if (variant !== undefined && variant !== 'classic' && variant !== 'rush' && variant !== 'sea') return this.err(client, 'badRequest');
     let nextRush: RushConfig | undefined;
     if (rush !== undefined) {
       if (!isObj(rush)) return this.err(client, 'badRequest');
@@ -355,12 +358,15 @@ export class RoomManager {
         nextRush.discardOver = rush.discardOver as number;
       }
     }
-    if (dice === 'tabletop' && (variant ?? room.config.variant) === 'rush') return this.err(client, 'badRequest');
+    const nextVariant = (variant as Variant | undefined) ?? room.config.variant ?? 'classic';
+    if (dice === 'tabletop' && nextVariant === 'rush') return this.err(client, 'badRequest');
+    if (rush !== undefined && nextVariant === 'sea') return this.err(client, 'badRequest'); // sea and rush are separate variants
+    const [minTarget, maxTarget] = nextVariant === 'sea' ? SEA_TARGETS : CLASSIC_TARGETS;
     if (quickStart !== undefined && typeof quickStart !== 'boolean') return this.err(client, 'badRequest');
     if (dice !== undefined && dice !== 'digital' && dice !== 'tabletop') return this.err(client, 'badRequest');
     if (mapSize !== undefined && !MAP_SIZES.includes(mapSize as MapSize)) return this.err(client, 'badRequest');
     if (theme !== undefined && !THEMES.includes(theme as ThemeId)) return this.err(client, 'badRequest');
-    if (targetPoints !== undefined && !(Number.isInteger(targetPoints) && (targetPoints as number) >= 8 && (targetPoints as number) <= 14)) {
+    if (targetPoints !== undefined && !(Number.isInteger(targetPoints) && (targetPoints as number) >= minTarget && (targetPoints as number) <= maxTarget)) {
       return this.err(client, 'badRequest');
     }
     const next = { ...room.config };
@@ -370,7 +376,7 @@ export class RoomManager {
     }
     if (mapSize !== undefined && mapSize !== next.mapSize) {
       next.mapSize = mapSize as MapSize;
-      if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize);
+      if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, nextVariant);
     }
     if (theme !== undefined) next.theme = theme as ThemeId;
     if (dice !== undefined) next.dice = dice;
@@ -378,6 +384,11 @@ export class RoomManager {
     if (variant !== undefined) {
       next.variant = variant;
       if (variant === 'rush') next.dice = 'digital';
+      if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, variant);
+    }
+    if (next.targetPoints < minTarget || next.targetPoints > maxTarget) {
+      next.targetPoints = defaultTarget(next.mapSize, nextVariant); // e.g. 16 carried out of sea
+      room.targetTouched = false;
     }
     if (nextRush) next.rush = nextRush;
     room.config = next;
@@ -411,7 +422,7 @@ export class RoomManager {
     let state: GameState;
     try {
       state = this.engine.createGame(
-        { mapSize: room.config.mapSize, targetPoints: room.config.targetPoints, quickStart: room.config.quickStart === true, ...(room.config.variant === 'rush' ? { variant: 'rush' as const, rush: room.config.rush } : {}), seed: randomBytes(4).readUInt32BE(0) },
+        { mapSize: room.config.mapSize, targetPoints: room.config.targetPoints, quickStart: room.config.quickStart === true, ...(room.config.variant === 'rush' ? { variant: 'rush' as const, rush: room.config.rush } : room.config.variant === 'sea' ? { variant: 'sea' as const } : {}), seed: randomBytes(4).readUInt32BE(0) },
         sorted.map((m) => ({ name: m.name, color: m.color })),
       );
     } catch (e) {

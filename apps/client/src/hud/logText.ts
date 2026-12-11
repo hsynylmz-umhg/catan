@@ -61,7 +61,7 @@ export function eventLine(
       return { seat: ev.seat, text: t('ev.pirateMoved', { name: nameOf(ev.seat) }) };
     case 'goldOwed': {
       const list = Object.entries(ev.counts)
-        .map(([seat, n]) => t('ev.discardEntry', { name: nameOf(Number(seat)), n }))
+        .map(([seat, n]) => t('ev.goldEntry', { name: nameOf(Number(seat)), n }))
         .join(', ');
       return { seat: null, text: t('ev.goldOwed', { list }) };
     }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Board, COSTS, DEFAULT_RUSH, type GameState, PIECE_LIMITS, PLAYER_COLORS, type Seat } from '../../types';
+import { type Board, COSTS, DEFAULT_RUSH, type GameState, PIECE_LIMITS, PLAYER_COLORS, RESOURCES, type Seat } from '../../types';
 import { applyAction, createGame } from '../game';
-import { RICH, bag, edit, err, findPath, must, newGame } from '../testkit';
+import { RICH, bag, botMove, checkInvariants, deepFreeze, edit, err, findPath, must, newGame } from '../testkit';
+import type { Rng } from '../rng';
 import { distanceOk, outpostSpotOk, publicPoints, roadSpotOk, routeLength, validBanditHexes, validOutpostVertices, validRoadEdges } from '../rules';
 import { getView } from '../view';
 import { edgeKind, movableShips, shipSpotOk, shipTargets, validShipEdges } from './rules';
@@ -656,7 +657,13 @@ describe('sea games', () => {
     for (const e of validShipEdges(moved, 0)) expect(pe.has(e)).toBe(false);
     for (const e of pe) if (moved.sea!.ships[e] === undefined && moved.roads[e] === undefined) expect(err(moved, 0, { type: 'buildShip', edge: e })).toBe('invalidLocation');
     expect(movableShips(moved, 0)).not.toContain(P[1]);
-    expect(err(moved, 0, { type: 'moveShip', from: P[1]!, to: P[2] ?? 0 })).toBe('invalidLocation');
+    // a ship already on a pirate edge cannot be lifted, even to an edge that is legal without the pirate
+    const unpirated = edit(moved, (x) => (x.sea!.pirate = base.sea!.pirate));
+    const target = [...pe].find((e) => e !== P[1] && shipSpotOk(unpirated, 0, e));
+    expect(target).toBeDefined();
+    expect(shipSpotOk(moved, 0, target!)).toBe(false);
+    expect(shipTargets(moved, 0, P[1]!)).toEqual([]);
+    expect(err(moved, 0, { type: 'moveShip', from: P[1]!, to: target! })).toBe('invalidLocation');
   });
 
   it('gold fields pay a chosen resource: 1 per outpost, 2 per keep', () => {
@@ -916,5 +923,64 @@ describe('sea games', () => {
     expect(validShipEdges(s, seat)).toEqual([]);
     expect(movableShips(s, seat)).toEqual([]);
     expect(shipSpotOk(s, seat, 0)).toBe(false);
+  });
+});
+
+describe('sea playthrough', () => {
+  it.each([
+    [3, 1],
+    [3, 2],
+    [3, 3],
+    [5, 1],
+    [5, 2],
+  ])('sea games with random bots finish or run 4000 steps without breaking invariants (%i players, seed %i)', (n, seed) => {
+    const rng: Rng = { s: seed * 7919 + 3 };
+    let s = deepFreeze(
+      createGame({ mapSize: n > 4 ? 'large' : 'standard', seed, targetPoints: 14, variant: 'sea' }, players(n)),
+    );
+    const seen = new Set<string>();
+    let steps = 0;
+    for (; steps < 4000 && s.phase !== 'finished'; steps++) {
+      const m = botMove(s, rng);
+      const r = applyAction(s, m.seat, m.action);
+      if (!r.ok) throw new Error(`step ${steps} rejected: ${r.error} ${JSON.stringify(m)}`);
+      s = deepFreeze(r.state);
+      for (const e of r.events) seen.add(e.type);
+      checkInvariants(s);
+      if (steps % 20 === 0 || s.phase === 'finished') {
+        for (let seat = -1; seat < n; seat++) {
+          const v = getView(s, seat < 0 ? null : seat);
+          expect(JSON.parse(JSON.stringify(v))).toEqual(v);
+          expect(v.sea).toEqual(s.sea); // ships, pirate and bonuses are public
+          for (const p of v.players) {
+            if (p.seat === v.you) for (const k of RESOURCES) expect(p.resources![k]).toBeGreaterThanOrEqual(0);
+            else expect(p.resources).toBeNull();
+          }
+        }
+      }
+    }
+    expect(seen).toContain('rolled');
+    expect(seen).toContain('built');
+    if (s.phase === 'finished') expect(s.winner).not.toBeNull();
+    // across the whole suite ships are exercised; per game at least the setup produced a legal state
+    expect(s.sea).toBeDefined();
+  });
+
+  it('bots build and move ships and the gold pick completes across games', () => {
+    const seen = new Set<string>();
+    for (const seed of [1, 2, 3, 4]) {
+      const rng: Rng = { s: seed * 104729 + 1 };
+      let s = createGame({ mapSize: 'standard', seed, targetPoints: 14, variant: 'sea' }, players(3));
+      for (let i = 0; i < 2500 && s.phase !== 'finished'; i++) {
+        const m = botMove(s, rng);
+        const r = applyAction(s, m.seat, m.action);
+        if (!r.ok) throw new Error(r.error);
+        s = r.state;
+        for (const e of r.events) seen.add(e.type === 'built' ? `built:${e.kind}` : e.type);
+      }
+    }
+    expect(seen).toContain('built:ship');
+    expect(seen).toContain('shipMoved');
+    expect(seen).toContain('pirateMoved');
   });
 });

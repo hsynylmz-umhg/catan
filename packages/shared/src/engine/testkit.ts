@@ -18,6 +18,7 @@ import {
 import { type ApplyResult, applyAction, createGame } from './game';
 import { type Rng, nextDie, nextFloat, nextInt } from './rng';
 import { rushAutoBandit, rushRoll } from './rush';
+import { movableShips, shipTargets, validShipEdges } from './sea/rules';
 import {
   bankRate,
   canAfford,
@@ -227,6 +228,18 @@ function mainAction(s: GameState, seat: Seat, rng: Rng): Action | null {
     const wantRoad = free > 0 || validOutpostVertices(s, seat).length === 0 || nextFloat(rng) < 0.2;
     if (edges.length && wantRoad) small.push({ type: 'buildRoad', edge: pick(rng, edges) });
   }
+  if (s.sea) {
+    // sea: ships (build one, or sail an open-ended one somewhere else)
+    if (canAfford(s, seat, 'ship') && nextFloat(rng) < 0.5) {
+      const spots = validShipEdges(s, seat);
+      if (spots.length) small.push({ type: 'buildShip', edge: pick(rng, spots) });
+    }
+    const movable = movableShips(s, seat);
+    if (movable.length && nextFloat(rng) < 0.3) {
+      const from = pick(rng, movable);
+      small.push({ type: 'moveShip', from, to: pick(rng, shipTargets(s, seat, from)) });
+    }
+  }
   if (s.deck.length && canAfford(s, seat, 'card') && nextFloat(rng) < 0.5) small.push({ type: 'buyCard' });
   const surplus = RESOURCES.filter((r) => me.resources[r] >= bankRate(s, seat, r) + 1);
   if (surplus.length) {
@@ -309,8 +322,10 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
   const seat = s.current;
   const me = s.players[seat]!;
   if (s.phase === 'setup') {
-    return s.setup!.expecting !== 'road'
-      ? { seat, action: { type: 'buildOutpost', vertex: pick(rng, validOutpostVertices(s, seat)) } }
+    if (s.setup!.expecting !== 'road') return { seat, action: { type: 'buildOutpost', vertex: pick(rng, validOutpostVertices(s, seat)) } };
+    const ships = validShipEdges(s, seat);
+    return ships.length > 0 && (validRoadEdges(s, seat).length === 0 || nextFloat(rng) < 0.5)
+      ? { seat, action: { type: 'buildShip', edge: pick(rng, ships) } }
       : { seat, action: { type: 'buildRoad', edge: pick(rng, validRoadEdges(s, seat)) } };
   }
 

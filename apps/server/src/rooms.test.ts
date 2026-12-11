@@ -537,6 +537,49 @@ describe('variant and rush options', () => {
     mgr.handle(host, { t: 'start' });
     expect(seen[0]).toMatchObject({ variant: 'rush', rush: { intervalSec: 15, discardOver: 9 } });
   });
+  it('sea defaults target to 14 and accepts 16', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'sea', targetPoints: 14 });
+    mgr.handle(host, { t: 'config', config: { targetPoints: 16 } });
+    expect(host.last('room').room.config.targetPoints).toBe(16);
+    mgr.handle(host, { t: 'config', config: { targetPoints: 17 } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
+    expect(host.lastError()).toBe('badRequest');
+    // leaving sea with a target that classic rejects falls back to the default
+    mgr.handle(host, { t: 'config', config: { variant: 'classic' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'classic', targetPoints: 10 });
+    mgr.handle(host, { t: 'config', config: { targetPoints: 16 } });
+    expect(host.lastError()).toBe('badRequest');
+    // a touched target is kept when it is valid in both
+    mgr.handle(host, { t: 'config', config: { targetPoints: 12 } });
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    expect(host.last('room').room.config.targetPoints).toBe(12);
+  });
+  it('sea and rush cannot be combined', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { variant: 'sea', rush: { intervalSec: 15 } } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { variant: 'rush' } });
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'sea', targetPoints: 14 });
+    mgr.handle(host, { t: 'config', config: { rush: { intervalSec: 15 } } });
+    expect(host.lastError()).toBe('badRequest');
+  });
+  it('onStart passes the sea variant (without rush) to the engine', () => {
+    const seen: unknown[] = [];
+    mgr = new RoomManager(store, {
+      engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
+      now: () => clock,
+    });
+    const { c: host, joined } = create('A');
+    join_(joined.code, 'B');
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    mgr.handle(host, { t: 'start' });
+    expect(seen[0]).toMatchObject({ variant: 'sea', targetPoints: 14 });
+    expect(seen[0]).not.toHaveProperty('rush');
+  });
   it('an old stored room without variant loads as classic with default rush', () => {
     const { joined } = create('A');
     const stored = store.loadRoom(joined.code)!;

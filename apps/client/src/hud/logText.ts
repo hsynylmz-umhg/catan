@@ -57,6 +57,18 @@ export function eventLine(
       return { seat: ev.seat, text: t('ev.built', { name: nameOf(ev.seat), piece: names.piece(ev.kind) }) };
     case 'shipMoved':
       return { seat: ev.seat, text: t('ev.shipMoved', { name: nameOf(ev.seat) }) };
+    case 'pirateMoved':
+      return { seat: ev.seat, text: t('ev.pirateMoved', { name: nameOf(ev.seat) }) };
+    case 'goldOwed': {
+      const list = Object.entries(ev.counts)
+        .map(([seat, n]) => t('ev.discardEntry', { name: nameOf(Number(seat)), n }))
+        .join(', ');
+      return { seat: null, text: t('ev.goldOwed', { list }) };
+    }
+    case 'goldPicked':
+      return { seat: ev.seat, text: t('ev.goldPicked', { name: nameOf(ev.seat), list: bagText(ev.resources, names) }) };
+    case 'islandBonus':
+      return { seat: ev.seat, text: t('ev.islandBonus', { name: nameOf(ev.seat) }), strong: true };
     case 'boughtCard':
       return { seat: ev.seat, text: t('ev.boughtCard', { name: nameOf(ev.seat), decree: names.decree }) };
     case 'playedCard':

@@ -139,11 +139,12 @@ export type Phase = 'setup' | 'main' | 'finished';
  *  discard     -> rolled a 7: every seat listed in `discards` must send `discard` (any order, not only current)
  *  moveBandit  -> must send `moveBandit`
  *  steal       -> must send `steal` (only when 2+ possible victims; engine auto-resolves 0 or 1)
+ *  goldPick    -> sea: a gold field produced; every seat in `sea.goldPicks` sends `pickGold` (any order), then `actions`
  *  actions     -> free build / trade / card actions, then `endTurn`
  *  running     -> RUSH only: no turns; every seat builds / buys / trades whenever it likes
  * In RUSH `discard` locks everyone except the seats listed in `discards`.
  */
-export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'actions' | 'running';
+export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'goldPick' | 'actions' | 'running';
 
 /** RUSH-only state (present only once a rush game left setup). `current`/`turn` are meaningless in rush. */
 export interface RushState {
@@ -174,7 +175,7 @@ export interface SeaState {
   builtShips: number[];
   /** Island indices (into board.islands) for which each seat already got the island bonus. */
   islandBonus: Record<Seat, number[]>;
-  /** Gold field picks each seat still owes. */
+  /** Gold field picks each seat still owes (only while step === 'goldPick'). */
   goldPicks: Record<Seat, number>;
 }
 
@@ -237,6 +238,7 @@ export type Action =
   | { type: 'roll'; dice?: [number, number] }
   /** After a 7: a seat owing cards throws away exactly `discards[seat]` of them. */
   | { type: 'discard'; resources: ResourceBag }
+  /** Sea: a land hex moves the bandit, a sea hex moves the pirate. */
   | { type: 'moveBandit'; hex: number }
   | { type: 'steal'; victim: Seat }
   | { type: 'buildRoad'; edge: number } // setup (free), main (cost or freeRoads)
@@ -245,6 +247,8 @@ export type Action =
   | { type: 'buildShip'; edge: number }
   /** Sea: move one open-ended own ship (not built this turn) to another legal ship edge, once per turn. */
   | { type: 'moveShip'; from: number; to: number }
+  /** Sea: after a gold field produced, a seat owing picks takes exactly `sea.goldPicks[seat]` resources of its choice. */
+  | { type: 'pickGold'; resources: ResourceBag }
   | { type: 'upgrade'; vertex: number; to?: 'keep' } // village -> city
   | { type: 'buyCard' }
   | { type: 'playCard'; card: 'raider' }
@@ -275,6 +279,8 @@ export type ActionError =
   | 'noOpenTrade'
   | 'invalidDiscard'
   | 'invalidTarget'
+  /** Sea: a gold pick from a seat that owes none, or of the wrong size. */
+  | 'invalidPick'
   /** RUSH: someone else must discard first; everyone else waits. */
   | 'locked'
   | 'badAction';
@@ -289,6 +295,12 @@ export type GameEvent =
   /** RUSH: a 7 made `seat` the bandit mover. */
   | { type: 'banditTurn'; seat: Seat }
   | { type: 'banditMoved'; seat: Seat; hex: number }
+  | { type: 'pirateMoved'; seat: Seat; hex: number }
+  /** Sea: a gold field produced; these seats pick this many resources each. */
+  | { type: 'goldOwed'; counts: Record<Seat, number> }
+  | { type: 'goldPicked'; seat: Seat; resources: ResourceBag }
+  /** Sea: `seat` founded its first outpost on small island `island` (index into board.islands): +2 points. */
+  | { type: 'islandBonus'; seat: Seat; island: number }
   | { type: 'stole'; seat: Seat; victim: Seat } // stolen resource is NOT revealed
   | { type: 'built'; seat: Seat; kind: 'road' | 'ship'; edge: number }
   | { type: 'shipMoved'; seat: Seat; from: number; to: number }
@@ -320,7 +332,7 @@ export interface PublicPlayer {
   cardCount: number; // cards + newCards
   raidersPlayed: number;
   playedCardThisTurn: boolean;
-  /** Points everyone can see (buildings + bonuses). */
+  /** Points everyone can see (buildings + bonuses, sea island bonuses included). */
   publicPoints: number;
   /** Own seat (and everyone once the game is finished): publicPoints + glory cards. Others: null. */
   totalPoints: number | null;

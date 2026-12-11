@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { type Rng, nextInt } from './rng';
 import { bankRate, hasBag, outpostSpotOk, piecesLeft, roadSpotOk, routeLength } from './rules';
+import { shipsLeft } from './sea/rules';
 import { totalPoints } from './view';
 
 export function cloneState(s: GameState): GameState {
@@ -73,11 +74,11 @@ export function updateLongestRoute(st: GameState, ev: GameEvent[]): void {
   if (owner !== prev) ev.push({ type: 'bonusChanged', bonus: 'longestRoute', owner });
 }
 
-/** Free roads `seat` may still place (classic: the turn's caravan roads; rush: per seat). */
-function freeRoadsOf(st: GameState, seat: Seat): number {
+/** Free roads `seat` may still place (classic: the turn's caravan roads; rush: per seat). Sea: each may be a ship. */
+export function freeRoadsOf(st: GameState, seat: Seat): number {
   return st.rush ? (st.rush.freeRoads[seat] ?? 0) : st.freeRoads;
 }
-function useFreeRoad(st: GameState, seat: Seat): void {
+export function useFreeRoad(st: GameState, seat: Seat): void {
   if (!st.rush) {
     st.freeRoads -= 1;
     return;
@@ -205,22 +206,35 @@ function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): v
 }
 
 /**
- * `seat` moves the bandit to `hex`. With one possible victim the steal happens at once; with two or more
- * `stealCandidates` is left filled and the caller waits for `steal`. Step bookkeeping is the caller's job.
+ * After a bandit (or pirate) move: `owners` are the seats next to it. Opponents with cards are the victims:
+ * one is robbed at once; with two or more `stealCandidates` is left filled and the caller waits for `steal`.
  */
-export function moveBanditFor(st: GameState, seat: Seat, hex: number, ev: GameEvent[]): ActionError | null {
-  if (!Number.isInteger(hex) || hex < 0 || hex >= st.board.hexes.length || hex === st.bandit) return 'invalidLocation';
-  st.bandit = hex;
-  ev.push({ type: 'banditMoved', seat, hex });
+export function robNeighbours(st: GameState, seat: Seat, owners: Iterable<Seat>, ev: GameEvent[]): void {
   const candidates: Seat[] = [];
-  for (const v of st.board.hexes[hex]!.vertices) {
-    const b = st.buildings[v];
-    if (!b || b.owner === seat || candidates.includes(b.owner)) continue;
-    if (bagTotal(st.players[b.owner]!.resources) > 0) candidates.push(b.owner);
+  for (const o of owners) {
+    if (o === seat || candidates.includes(o)) continue;
+    if (bagTotal(st.players[o]!.resources) > 0) candidates.push(o);
   }
   candidates.sort((a, b) => a - b);
   if (candidates.length === 1) stealFrom(st, seat, candidates[0]!, ev);
   st.stealCandidates = candidates.length >= 2 ? candidates : [];
+}
+
+/**
+ * `seat` moves the bandit to the land hex `hex` (never onto water) and robs a neighbour (see robNeighbours).
+ * Step bookkeeping is the caller's job.
+ */
+export function moveBanditFor(st: GameState, seat: Seat, hex: number, ev: GameEvent[]): ActionError | null {
+  if (!Number.isInteger(hex) || hex < 0 || hex >= st.board.hexes.length || hex === st.bandit) return 'invalidLocation';
+  if (st.board.hexes[hex]!.terrain === 'sea') return 'invalidLocation';
+  st.bandit = hex;
+  ev.push({ type: 'banditMoved', seat, hex });
+  const owners: Seat[] = [];
+  for (const v of st.board.hexes[hex]!.vertices) {
+    const b = st.buildings[v];
+    if (b) owners.push(b.owner);
+  }
+  robNeighbours(st, seat, owners, ev);
   return null;
 }
 
@@ -285,7 +299,9 @@ export function playCardFor(st: GameState, seat: Seat, action: Extract<Action, {
       rush.banditStep = 'moveBandit';
     } else st.step = 'moveBandit';
   } else if (card === 'caravan') {
-    const roads = Math.min(2, Math.max(0, piecesLeft(st, seat).road));
+    // sea: each free piece may be a road or a ship
+    const pieces = piecesLeft(st, seat).road + (st.sea ? shipsLeft(st, seat) : 0);
+    const roads = Math.min(2, Math.max(0, pieces));
     if (!rush) st.freeRoads = roads;
     else if (roads > 0) rush.freeRoads[seat] = roads;
   } else if (card === 'bounty') {

@@ -169,6 +169,7 @@ export function checkInvariants(s: GameState): void {
     for (const k in r.offers) if (r.offers[k]!.from !== Number(k)) bad('offer owner');
     for (const k in r.freeRoads) if (r.freeRoads[k]! < 0 || r.freeRoads[k]! > 2) bad('rush freeRoads');
   } else if (s.step === 'steal' ? s.stealCandidates.length < 2 : s.stealCandidates.length !== 0) bad('stealCandidates');
+  if (s.sea && (s.step === 'goldPick') !== (Object.keys(s.sea.goldPicks).length > 0)) bad('goldPicks/step mismatch');
   if (s.current < 0 || s.current >= s.players.length) bad('current');
   if (!Number.isInteger(s.rng) || s.rng < 0 || s.rng > 0xffffffff) bad('rng');
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);
@@ -325,6 +326,13 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
       return { seat, action: { type: 'moveBandit', hex: pick(rng, validBanditHexes(s)) } };
     case 'steal':
       return { seat, action: { type: 'steal', victim: pick(rng, s.stealCandidates) } };
+    case 'goldPick': {
+      // sea: someone owing gold picks takes random resources
+      const who = Number(Object.keys(s.sea!.goldPicks)[0]);
+      const out = emptyBag();
+      for (let n = s.sea!.goldPicks[who]!; n > 0; n--) out[pick(rng, RESOURCES)] += 1;
+      return { seat: who, action: { type: 'pickGold', resources: out } };
+    }
     case 'actions':
       break;
   }

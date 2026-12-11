@@ -42,7 +42,18 @@ import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
 import { generateSeaBoard } from './sea/maps';
-import { buildShipFor, endSeaTurn, initialSea, moveShipFor, setupShipFor } from './sea/sea';
+import {
+  buildShipFor,
+  endSeaTurn,
+  initialSea,
+  isSeaHex,
+  islandBonusFor,
+  moveShipFor,
+  movePirateFor,
+  owedGold,
+  pickGoldFor,
+  setupShipFor,
+} from './sea/sea';
 
 export type ApplyResult =
   | { ok: true; state: GameState; events: GameEvent[] }
@@ -64,6 +75,7 @@ const ACTION_TYPES: readonly string[] = [
   'buildOutpost',
   'buildShip',
   'moveShip',
+  'pickGold',
   'upgrade',
   'buyCard',
   'playCard',
@@ -276,6 +288,16 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
   }
   if (st.step === 'discard') return 'wrongStep';
 
+  // Sea: after a gold field produced every seat owing picks chooses, in any order; the turn waits for them.
+  if (action.type === 'pickGold') {
+    if (st.step !== 'goldPick') return 'wrongStep';
+    const e = pickGoldFor(st, seat, action.resources, ev);
+    if (e) return e;
+    if (Object.keys(st.sea!.goldPicks).length === 0) st.step = 'actions';
+    return null;
+  }
+  if (st.step === 'goldPick') return 'wrongStep';
+
   if (seat !== st.current) return 'notYourTurn';
 
   switch (action.type) {
@@ -300,13 +322,14 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
         return null;
       }
       produce(st, sum, ev);
-      st.step = 'actions';
+      st.step = owedGold(st, sum, ev) ? 'goldPick' : 'actions';
       return null;
     }
 
     case 'moveBandit': {
       if (st.step !== 'moveBandit') return 'wrongStep';
-      const e = moveBanditFor(st, seat, action.hex, ev);
+      // sea: a sea hex takes the pirate, a land hex the bandit
+      const e = st.sea && isSeaHex(st, action.hex) ? movePirateFor(st, seat, action.hex, ev) : moveBanditFor(st, seat, action.hex, ev);
       if (e) return e;
       st.step = st.stealCandidates.length > 0 ? 'steal' : afterBanditStep(st);
       return null;
@@ -324,9 +347,12 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       if (st.step !== 'actions') return 'wrongStep';
       return buildRoadFor(st, seat, action.edge, ev);
 
-    case 'buildOutpost':
+    case 'buildOutpost': {
       if (st.step !== 'actions') return 'wrongStep';
-      return buildOutpostFor(st, seat, action.vertex, ev);
+      const e = buildOutpostFor(st, seat, action.vertex, ev);
+      if (!e) islandBonusFor(st, seat, action.vertex, ev);
+      return e;
+    }
 
     case 'buildShip':
       if (st.step !== 'actions') return 'wrongStep';
@@ -410,7 +436,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   if (!isSeat(state, seat)) return fail('notYourTurn');
   if (state.phase === 'finished') return fail('wrongPhase');
   const t = (action as { type: string }).type;
-  if ((t === 'buildShip' || t === 'moveShip') && !state.sea) return fail('badAction');
+  if ((t === 'buildShip' || t === 'moveShip' || t === 'pickGold') && !state.sea) return fail('badAction');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

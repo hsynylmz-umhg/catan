@@ -1,7 +1,7 @@
 // Seferler (sea mode) read-only rules: edge kinds, ship placement and moving. Like ../rules.ts these
 // work on both GameState and PlayerView. Every helper is a no-op ([] / false) without `s.sea`.
 import { type Board, PIECE_LIMITS, type Seat } from '../../types';
-import { type Situation, inActions } from '../rules';
+import { type Situation, inActions, setupPieceLinks } from '../rules';
 
 export type EdgeKind = 'land' | 'coast' | 'sea';
 
@@ -86,19 +86,31 @@ export function shipSpotOk(s: Situation, seat: Seat, e: number): boolean {
  * for a quick start keep's second piece also the far end of a first piece that was a ship.
  */
 export function setupShipSpotOk(s: Situation, e: number): boolean {
-  if (!s.setup || s.setup.lastVertex === null || !shipEdgeFree(s, e)) return false;
-  const edge = s.board.edges[e]!;
-  if (edge.a === s.setup.lastVertex || edge.b === s.setup.lastVertex) return true;
-  const lr = s.setup.lastRoad;
-  if (lr === null || lr === undefined || s.sea!.ships[lr] === undefined) return false;
-  const prev = s.board.edges[lr]!;
-  const me = s.buildings[s.setup.lastVertex]?.owner;
-  for (const v of [prev.a, prev.b]) {
-    if (v !== edge.a && v !== edge.b) continue;
-    const b = s.buildings[v];
-    if (!b || b.owner === me) return true;
+  if (!shipEdgeFree(s, e)) return false;
+  return setupPieceLinks(s, e, (lr) => s.sea!.ships[lr] !== undefined);
+}
+
+/** The 6 edges around hex `h`. */
+export function hexEdges(board: Board, h: number): number[] {
+  const corners = board.hexes[h]!.vertices;
+  const out: number[] = [];
+  for (const v of corners) {
+    for (const e of board.vertices[v]!.edges) {
+      const E = board.edges[e]!;
+      if (!out.includes(e) && corners.includes(E.a) && corners.includes(E.b)) out.push(e);
+    }
   }
-  return false;
+  return out;
+}
+
+/** Small islands (indices into board.islands, never 0 = home) that vertex `v` touches. */
+export function smallIslandsAt(board: Board, v: number): number[] {
+  const hexes = board.vertices[v]!.hexes;
+  const out: number[] = [];
+  (board.islands ?? []).forEach((isl, i) => {
+    if (i > 0 && hexes.some((h) => isl.includes(h))) out.push(i);
+  });
+  return out;
 }
 
 /** Edges where `seat` may place a ship right now (setup: instead of the road). Ignores cost. */

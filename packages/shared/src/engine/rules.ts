@@ -42,12 +42,13 @@ export function piecesLeft(s: Situation, seat: Seat): PieceCounts {
   };
 }
 
-/** Points everyone can see: buildings + bonuses. */
+/** Points everyone can see: buildings + bonuses (sea: +2 per island bonus). */
 export function publicPoints(s: Situation, seat: Seat): number {
   const c = pieceCounts(s, seat);
   let p = c.outpost + c.keep * 2;
   if (s.longestRoute.owner === seat) p += 2;
   if (s.strongestGuard.owner === seat) p += 2;
+  if (s.sea) p += 2 * (s.sea.islandBonus[seat]?.length ?? 0);
   return p;
 }
 
@@ -108,22 +109,32 @@ export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
   return false;
 }
 
-/** Setup-phase road spot: empty edge touching the just-placed building (or, for a quick start second road, the first road's far end). */
-export function setupRoadSpotOk(s: Situation, e: number): boolean {
-  if (!validEdge(s, e) || s.roads[e] !== undefined || noRoadAtSea(s, e) || !s.setup || s.setup.lastVertex === null) return false;
+/**
+ * Setup piece spot after the building: edge `e` touches the just-placed building, or (quick start second
+ * piece) continues the first piece `setup.lastRoad` when `sameKind(lastRoad)` (a road never continues a
+ * ship and vice versa). The caller checks the edge itself is free and of the right kind.
+ */
+export function setupPieceLinks(s: Situation, e: number, sameKind: (edge: number) => boolean): boolean {
+  if (!s.setup || s.setup.lastVertex === null) return false;
   const edge = s.board.edges[e]!;
   if (edge.a === s.setup.lastVertex || edge.b === s.setup.lastVertex) return true;
   const lr = s.setup.lastRoad;
-  if (lr === null || lr === undefined || s.roads[lr] === undefined) return false; // a road never continues a ship
+  if (lr === null || lr === undefined || !sameKind(lr)) return false;
   const prev = s.board.edges[lr]!;
   const me = s.buildings[s.setup.lastVertex]?.owner;
   for (const v of [prev.a, prev.b]) {
     if (v !== edge.a && v !== edge.b) continue;
     const b = s.buildings[v];
-    // guard only: the distance rule means an opponent building can never sit next to the new keep's road end
+    // guard only: the distance rule means an opponent building can never sit next to the new keep's piece end
     if (!b || b.owner === me) return true; // an opponent building blocks the way through
   }
   return false;
+}
+
+/** Setup-phase road spot: empty edge touching the just-placed building (or, for a quick start second road, the first road's far end). */
+export function setupRoadSpotOk(s: Situation, e: number): boolean {
+  if (!validEdge(s, e) || s.roads[e] !== undefined || noRoadAtSea(s, e)) return false;
+  return setupPieceLinks(s, e, (lr) => s.roads[lr] !== undefined);
 }
 
 /** Setup piece after the building: a road, or (sea) a ship instead. */
@@ -204,12 +215,15 @@ export function validUpgradeVertices(s: Situation, seat: Seat): number[] {
 /**
  * Hexes the bandit may move to (every hex except its current one); [] unless a bandit move is pending
  * (RUSH: `rush.banditStep === 'moveBandit'` and nobody is discarding; with a `seat`, [] unless it is `rush.banditMover`).
+ * Sea: land hexes but the bandit's (bandit) plus sea hexes but the pirate's (pirate).
  */
 export function validBanditHexes(s: Situation, seat?: Seat): number[] {
   if (s.phase !== 'main') return [];
   if (s.rush && seat !== undefined && s.rush.banditMover !== seat) return [];
   const pending = s.rush ? s.step === 'running' && s.rush.banditStep === 'moveBandit' : s.step === 'moveBandit';
   if (!pending) return [];
+  const sea = s.sea;
+  if (sea) return s.board.hexes.filter((h) => h.id !== (h.terrain === 'sea' ? sea.pirate : s.bandit)).map((h) => h.id);
   return s.board.hexes.filter((h) => h.id !== s.bandit).map((h) => h.id);
 }
 

@@ -125,7 +125,7 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
     };
   }
   if (!mine) {
-    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step];
+    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', goldPick: 'wait.actions', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step];
     return { mine, text: t(key, { name, bandit: names.bandit }) };
   }
   switch (view.step) {

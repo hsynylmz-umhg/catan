@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { type Board, COSTS, DEFAULT_RUSH, type GameState, PIECE_LIMITS, PLAYER_COLORS, type Seat } from '../../types';
 import { applyAction, createGame } from '../game';
-import { RICH, bag, edit, err, must, newGame } from '../testkit';
-import { outpostSpotOk, roadSpotOk, routeLength, validOutpostVertices, validRoadEdges } from '../rules';
+import { RICH, bag, edit, err, findPath, must, newGame } from '../testkit';
+import { distanceOk, outpostSpotOk, publicPoints, roadSpotOk, routeLength, validBanditHexes, validOutpostVertices, validRoadEdges } from '../rules';
+import { getView } from '../view';
 import { edgeKind, movableShips, shipSpotOk, shipTargets, validShipEdges } from './rules';
+import { initialSea } from './sea';
 
 // ---------- helpers ----------
 
@@ -101,6 +103,21 @@ function pathToIslet(s: GameState, min = 3): { vertices: number[]; edges: number
 
 function withPieces(s: GameState, fn: (s: GameState) => void): GameState {
   return edit(s, fn);
+}
+
+/** The 6 edges around a hex. */
+const hexEdgeIds = (b: Board, h: number): number[] => {
+  const vs = b.hexes[h]!.vertices;
+  return b.edges.filter((e) => vs.includes(e.a) && vs.includes(e.b)).map((e) => e.id);
+};
+/** Dice that sum to `n` (2..12, not 7). */
+const diceFor = (n: number): [number, number] => (n <= 6 ? [1, n - 1] : [6, n - 6]);
+
+/** Gives `seat` a piece on an edge of `v` (a ship on water, a road on land) so it may found an outpost there. */
+function link(x: GameState, seat: Seat, v: number): void {
+  const e = x.board.vertices[v]!.edges.find((id) => x.roads[id] === undefined && x.sea!.ships[id] === undefined)!;
+  if (kindOf(x.board, e) === 'land') x.roads[e] = seat;
+  else x.sea!.ships[e] = seat;
 }
 
 // ---------- tests ----------
@@ -512,6 +529,384 @@ describe('sea games', () => {
       x.buildings[V[0]!] = { owner: 1, kind: 'outpost' };
     });
     expect(routeLength(cut, 0)).toBe(3);
+  });
+
+  it('the bandit stays on land and the pirate at sea', () => {
+    const base = edit(seaMain(), (x) => (x.step = 'moveBandit'));
+    const b = base.board;
+    const pirate = base.sea!.pirate;
+    const landHex = b.hexes.find((h) => isLand(b, h.id) && h.id !== base.bandit)!.id;
+    const seaHex = b.hexes.find((h) => !isLand(b, h.id) && h.id !== pirate)!.id;
+    const gold = b.hexes.find((h) => h.terrain === 'gold')!.id;
+    // choices: every land hex but the bandit's, every sea hex but the pirate's
+    const hexes = validBanditHexes(base);
+    expect(hexes).toEqual(b.hexes.filter((h) => (isLand(b, h.id) ? h.id !== base.bandit : h.id !== pirate)).map((h) => h.id));
+    expect(hexes).toContain(gold);
+    expect(hexes).not.toContain(base.bandit);
+    expect(hexes).not.toContain(pirate);
+
+    const toLand = must(base, 0, { type: 'moveBandit', hex: landHex });
+    expect(toLand.state.bandit).toBe(landHex);
+    expect(toLand.state.sea!.pirate).toBe(pirate);
+    expect(toLand.events).toContainEqual({ type: 'banditMoved', seat: 0, hex: landHex });
+    expect(toLand.state.step).toBe('actions');
+
+    const toSea = must(base, 0, { type: 'moveBandit', hex: seaHex });
+    expect(toSea.state.sea!.pirate).toBe(seaHex);
+    expect(toSea.state.bandit).toBe(base.bandit);
+    expect(toSea.events).toContainEqual({ type: 'pirateMoved', seat: 0, hex: seaHex });
+    expect(toSea.events.some((e) => e.type === 'banditMoved')).toBe(false);
+    expect(toSea.state.step).toBe('actions');
+
+    // neither may stay put
+    expect(err(base, 0, { type: 'moveBandit', hex: pirate })).toBe('invalidLocation');
+    expect(err(base, 0, { type: 'moveBandit', hex: base.bandit })).toBe('invalidLocation');
+    expect(err(base, 0, { type: 'moveBandit', hex: -1 })).toBe('invalidLocation');
+    expect(err(base, 0, { type: 'moveBandit', hex: b.hexes.length })).toBe('invalidLocation');
+
+    // a raider card may move the pirate instead of the bandit
+    const card = edit(seaMain(), (x) => {
+      x.step = 'roll';
+      x.dice = null;
+      x.players[0]!.cards = ['raider'];
+    });
+    let r = must(card, 0, { type: 'playCard', card: 'raider' });
+    expect(r.state.step).toBe('moveBandit');
+    r = must(r.state, 0, { type: 'moveBandit', hex: seaHex });
+    expect(r.state.sea!.pirate).toBe(seaHex);
+    expect(r.state.step).toBe('roll');
+
+    // the pirate blocks neither roads nor outposts: with it on a home-coast sea hex, a road on its edge is fine
+    const v = b.vertices.find((x) => x.hexes.length === 3 && x.hexes.some((h) => homeSet(b).has(h)) && x.hexes.some((h) => !isLand(b, h)))!;
+    const coast = v.edges.find((e) => kindOf(b, e) === 'coast')!;
+    const shoreSea = edgeHexes(b, coast).find((h) => !isLand(b, h))!;
+    const s = withPieces(seaMain(), (x) => {
+      x.sea!.pirate = shoreSea;
+      x.buildings[v.id] = { owner: 0, kind: 'outpost' };
+    });
+    expect(roadSpotOk(s, 0, coast)).toBe(true);
+    expect(must(s, 0, { type: 'buildRoad', edge: coast }).state.roads[coast]).toBe(0);
+    expect(shipSpotOk(s, 0, coast)).toBe(false);
+  });
+
+  it('the pirate steals from players with ships on its edges', () => {
+    const base = edit(seaMain(), (x) => (x.step = 'moveBandit'));
+    const b = base.board;
+    // a coastal sea hex (one corner touches land), not the pirate's
+    const H = b.hexes.find(
+      (h) => !isLand(b, h.id) && h.id !== base.sea!.pirate && h.vertices.some((v) => b.vertices[v]!.hexes.some((x) => isLand(b, x))),
+    )!.id;
+    const [e1, e2, e0] = hexEdgeIds(b, H);
+    const shore = b.hexes[H]!.vertices.find((v) => b.vertices[v]!.hexes.some((x) => isLand(b, x)))!;
+    const s = withPieces(base, (x) => {
+      x.sea!.ships[e1!] = 1;
+      x.sea!.ships[e2!] = 2;
+      x.sea!.ships[e0!] = 0;
+      x.players[1]!.resources = bag({ ore: 1 });
+      x.players[2]!.resources = bag({ grain: 1 });
+    });
+    const two = must(s, 0, { type: 'moveBandit', hex: H });
+    expect(two.state.step).toBe('steal');
+    expect(two.state.stealCandidates).toEqual([1, 2]);
+    const stolen = must(two.state, 0, { type: 'steal', victim: 1 });
+    expect(stolen.events).toContainEqual({ type: 'stole', seat: 0, victim: 1 });
+    expect(stolen.state.players[1]!.resources).toEqual(bag({}));
+    expect(stolen.state.players[0]!.resources.ore).toBe(RICH.ore + 1);
+    expect(stolen.state.step).toBe('actions');
+
+    // one victim with cards: taken at once; an empty hand is skipped
+    const one = must(withPieces(s, (x) => (x.players[2]!.resources = bag({}))), 0, { type: 'moveBandit', hex: H });
+    expect(one.state.step).toBe('actions');
+    expect(one.events).toContainEqual({ type: 'stole', seat: 0, victim: 1 });
+
+    // buildings on the pirate's corners are not robbed: only ships count
+    const onlyBuilding = withPieces(base, (x) => {
+      x.buildings[shore] = { owner: 1, kind: 'outpost' };
+      x.players[1]!.resources = bag({ ore: 1 });
+    });
+    const none = must(onlyBuilding, 0, { type: 'moveBandit', hex: H });
+    expect(none.state.step).toBe('actions');
+    expect(none.events.some((e) => e.type === 'stole')).toBe(false);
+    // and the bandit ignores ships: a ship on a land hex's coastal edge is not robbed
+    const landHex = b.vertices[shore]!.hexes.find((x) => isLand(b, x) && x !== base.bandit)!;
+    const coastE = hexEdgeIds(b, landHex).find((e) => kindOf(b, e) === 'coast')!;
+    const shipOnly = withPieces(base, (x) => {
+      x.sea!.ships[coastE] = 1;
+      x.players[1]!.resources = bag({ ore: 1 });
+    });
+    const banditMove = must(shipOnly, 0, { type: 'moveBandit', hex: landHex });
+    expect(banditMove.events.some((e) => e.type === 'stole')).toBe(false);
+  });
+
+  it('no ship building or moving next to the pirate', () => {
+    const base = seaMain();
+    const b = base.board;
+    const { vertices: V, edges: P } = pathToIslet(base);
+    const s = withPieces(base, (x) => {
+      x.buildings[V[0]!] = { owner: 0, kind: 'outpost' };
+      x.sea!.ships[P[0]!] = 0;
+      x.sea!.ships[P[1]!] = 0;
+      x.step = 'moveBandit';
+    });
+    // the pirate moves (by the action) onto a sea hex beside the second ship
+    const pirateHex = edgeHexes(b, P[1]!).find((h) => !isLand(b, h) && h !== base.sea!.pirate)!;
+    const moved = must(s, 0, { type: 'moveBandit', hex: pirateHex }).state;
+    expect(moved.sea!.pirate).toBe(pirateHex);
+    const pe = new Set(hexEdgeIds(b, pirateHex));
+    for (const e of validShipEdges(moved, 0)) expect(pe.has(e)).toBe(false);
+    for (const e of pe) if (moved.sea!.ships[e] === undefined && moved.roads[e] === undefined) expect(err(moved, 0, { type: 'buildShip', edge: e })).toBe('invalidLocation');
+    expect(movableShips(moved, 0)).not.toContain(P[1]);
+    expect(err(moved, 0, { type: 'moveShip', from: P[1]!, to: P[2] ?? 0 })).toBe('invalidLocation');
+  });
+
+  it('gold fields pay a chosen resource: 1 per outpost, 2 per keep', () => {
+    const base = edit(seaMain(2), (x) => {
+      x.step = 'roll';
+      x.dice = null;
+    });
+    const b = base.board;
+    const G = b.hexes.find((h) => h.terrain === 'gold')!;
+    const others = b.hexes.filter((h) => h.terrain === 'gold' && h.id !== G.id && h.number === G.number);
+    expect(others).toEqual([]); // seed 2: the two gold fields have different numbers
+    const s = withPieces(base, (x) => {
+      x.buildings[G.vertices[0]!] = { owner: 1, kind: 'outpost' };
+      x.buildings[G.vertices[2]!] = { owner: 2, kind: 'keep' };
+      for (const p of x.players) p.resources = bag({});
+    });
+    const r = must(s, 0, { type: 'roll', dice: diceFor(G.number!) });
+    expect(r.events).toContainEqual({ type: 'goldOwed', counts: { 1: 1, 2: 2 } });
+    expect(r.state.step).toBe('goldPick');
+    expect(r.state.sea!.goldPicks).toEqual({ 1: 1, 2: 2 });
+    // gold itself hands out nothing until picked
+    const produced = r.events.find((e) => e.type === 'produced');
+    expect(produced).toBeDefined();
+    for (const p of r.state.players) expect(p.resources).toEqual(s.players[p.seat]!.resources);
+
+    // the bandit on the gold field stops it
+    const blocked = must(withPieces(s, (x) => (x.bandit = G.id)), 0, { type: 'roll', dice: diceFor(G.number!) });
+    expect(blocked.state.step).toBe('actions');
+    expect(blocked.state.sea!.goldPicks).toEqual({});
+    expect(blocked.events.some((e) => e.type === 'goldOwed')).toBe(false);
+    // another number: no gold owed
+    const other = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12].find((n) => !b.hexes.some((h) => h.terrain === 'gold' && h.number === n))!;
+    const plain = must(s, 0, { type: 'roll', dice: diceFor(other) });
+    expect(plain.state.step).toBe('actions');
+    expect(plain.state.sea!.goldPicks).toEqual({});
+  });
+
+  it('gold picks must match the owed count and block the turn', () => {
+    const base = edit(seaMain(2), (x) => {
+      x.step = 'roll';
+      x.dice = null;
+    });
+    const b = base.board;
+    const G = b.hexes.find((h) => h.terrain === 'gold')!;
+    const s0 = withPieces(base, (x) => {
+      x.buildings[G.vertices[0]!] = { owner: 1, kind: 'outpost' };
+      x.buildings[G.vertices[2]!] = { owner: 2, kind: 'keep' };
+    });
+    // not before the roll
+    expect(err(s0, 1, { type: 'pickGold', resources: bag({ ore: 1 }) })).toBe('wrongStep');
+    const s = must(s0, 0, { type: 'roll', dice: diceFor(G.number!) }).state;
+    expect(s.step).toBe('goldPick');
+    // the turn waits: the current seat can do nothing else
+    expect(err(s, 0, { type: 'endTurn' })).toBe('wrongStep');
+    expect(err(s, 0, { type: 'buyCard' })).toBe('wrongStep');
+    expect(err(s, 0, { type: 'bankTrade', give: 'ore', want: 'grain' })).toBe('wrongStep');
+    expect(err(s, 1, { type: 'endTurn' })).toBe('wrongStep');
+    // only seats that owe, and exactly what they owe
+    expect(err(s, 0, { type: 'pickGold', resources: bag({ ore: 1 }) })).toBe('invalidPick');
+    expect(err(s, 1, { type: 'pickGold', resources: bag({ ore: 2 }) })).toBe('invalidPick');
+    expect(err(s, 1, { type: 'pickGold', resources: bag({}) })).toBe('invalidPick');
+    expect(err(s, 1, { type: 'pickGold', resources: { ore: -1, grain: 2 } })).toBe('invalidPick');
+    expect(err(s, 1, { type: 'pickGold', resources: 'ore' })).toBe('invalidPick');
+    expect(err(s, 2, { type: 'pickGold', resources: bag({ ore: 1 }) })).toBe('invalidPick');
+
+    const a = must(s, 1, { type: 'pickGold', resources: bag({ ore: 1 }) });
+    expect(a.events).toContainEqual({ type: 'goldPicked', seat: 1, resources: bag({ ore: 1 }) });
+    expect(a.state.players[1]!.resources.ore).toBe(s.players[1]!.resources.ore + 1);
+    expect(a.state.step).toBe('goldPick');
+    expect(a.state.sea!.goldPicks).toEqual({ 2: 2 });
+    expect(err(a.state, 1, { type: 'pickGold', resources: bag({ ore: 1 }) })).toBe('invalidPick');
+    expect(err(a.state, 0, { type: 'endTurn' })).toBe('wrongStep');
+
+    const done = must(a.state, 2, { type: 'pickGold', resources: bag({ grain: 1, stone: 1 }) });
+    expect(done.state.step).toBe('actions');
+    expect(done.state.sea!.goldPicks).toEqual({});
+    expect(done.state.players[2]!.resources.grain).toBe(s.players[2]!.resources.grain + 1);
+    expect(done.state.players[2]!.resources.stone).toBe(s.players[2]!.resources.stone + 1);
+    must(done.state, 0, { type: 'endTurn' });
+    // classic games know no gold picks
+    expect(err(edit(newGame(), (x) => ((x.phase = 'main'), (x.setup = null))), 0, { type: 'pickGold', resources: bag({ ore: 1 }) })).toBe('badAction');
+  });
+
+  it('island bonus once per seat per island, never on the home island', () => {
+    const base = seaMain();
+    const b = base.board;
+    const islets = b.islands!;
+    const verticesOf = (i: number) => b.vertices.filter((v) => v.hexes.some((h) => islets[i]!.includes(h))).map((v) => v.id);
+    const A = 1;
+    const B = 2;
+    const [a1, a2, a3] = (() => {
+      const picked: number[] = [];
+      for (const v of verticesOf(A)) if (picked.every((p) => p !== v && !b.vertices[p]!.adjacent.includes(v))) picked.push(v);
+      return picked;
+    })();
+    expect(a3).toBeDefined();
+    const b1 = verticesOf(B)[0]!;
+    const home = b.vertices.find((v) => v.hexes.length === 3 && v.hexes.every((h) => homeSet(b).has(h)))!.id;
+    let s = withPieces(base, (x) => {
+      for (const v of [a1!, a2!, a3!, b1, home]) link(x, v === a2 ? 1 : 0, v);
+    });
+    const pts0 = publicPoints(s, 0);
+
+    // first outpost on islet A: +2
+    let r = must(s, 0, { type: 'buildOutpost', vertex: a1! });
+    expect(r.events).toContainEqual({ type: 'islandBonus', seat: 0, island: A });
+    expect(r.state.sea!.islandBonus[0]).toEqual([A]);
+    expect(publicPoints(r.state, 0)).toBe(pts0 + 3);
+    expect(getView(r.state, 1).players[0]!.publicPoints).toBe(pts0 + 3);
+    s = r.state;
+
+    // a second outpost on the same islet: no bonus
+    r = must(s, 0, { type: 'buildOutpost', vertex: a3! });
+    expect(r.events.some((e) => e.type === 'islandBonus')).toBe(false);
+    expect(publicPoints(r.state, 0)).toBe(pts0 + 4);
+    s = r.state;
+
+    // upgrading there: no bonus either
+    r = must(s, 0, { type: 'upgrade', vertex: a1!, to: 'keep' });
+    expect(r.events.some((e) => e.type === 'islandBonus')).toBe(false);
+    expect(r.state.sea!.islandBonus[0]).toEqual([A]);
+    s = r.state;
+
+    // the home island never pays
+    r = must(s, 0, { type: 'buildOutpost', vertex: home });
+    expect(r.events.some((e) => e.type === 'islandBonus')).toBe(false);
+    s = r.state;
+
+    // another islet pays again
+    r = must(s, 0, { type: 'buildOutpost', vertex: b1 });
+    expect(r.events).toContainEqual({ type: 'islandBonus', seat: 0, island: B });
+    expect(r.state.sea!.islandBonus[0]).toEqual([A, B]);
+    s = r.state;
+
+    // another seat earns its own bonus on islet A
+    r = must(edit(s, (x) => (x.current = 1)), 1, { type: 'buildOutpost', vertex: a2! });
+    expect(r.events).toContainEqual({ type: 'islandBonus', seat: 1, island: A });
+    expect(r.state.sea!.islandBonus[1]).toEqual([A]);
+    expect(r.state.sea!.islandBonus[0]).toEqual([A, B]);
+    expect(publicPoints(r.state, 1)).toBe(publicPoints(s, 1) + 3);
+    // classic games: no bonus field at all
+    expect(publicPoints(newGame(), 0)).toBe(0);
+  });
+
+  it('longest route counts ships and switches only at own buildings', () => {
+    const base = seaMain();
+    const b = base.board;
+    const { vertices: V, edges: P } = pathToIslet(base);
+    // a building at V[0], ships P[0], P[1] and a one-ship branch at V[1]
+    const branch = b.vertices[V[1]!]!.edges.find(
+      (e) => !P.includes(e) && kindOf(b, e) !== 'land' && !edgeHexes(b, e).includes(base.sea!.pirate),
+    );
+    expect(branch).toBeDefined();
+    const roads: number[] = [];
+    let at = V[0]!;
+    const seen = new Set<number>([at]);
+    while (roads.length < 3) {
+      const e = b.vertices[at]!.edges.find((x) => kindOf(b, x) !== 'sea' && !roads.includes(x) && !P.includes(x) && x !== branch && !seen.has(farEnd(b, x, at)));
+      if (e === undefined) throw new Error('no inland road');
+      roads.push(e);
+      at = farEnd(b, e, at);
+      seen.add(at);
+    }
+    // four pieces are not enough for the bonus, ships included
+    const four = withPieces(base, (x) => {
+      x.buildings[V[0]!] = { owner: 0, kind: 'outpost' };
+      for (const e of roads) x.roads[e] = 0;
+      x.sea!.ships[P[0]!] = 0;
+    });
+    expect(routeLength(four, 0)).toBe(4);
+    const r4 = must(four, 0, { type: 'buildShip', edge: P[1]! });
+    expect(r4.state.longestRoute).toEqual({ owner: 0, length: 5 });
+
+    // seat 1 holds the bonus with 5; seat 0 has 5 (3 roads + 2 ships) plus a side ship
+    const mine = new Set<number>([...roads, ...P.slice(0, 3), branch!].flatMap((e) => [b.edges[e]!.a, b.edges[e]!.b]));
+    const avoid = new Set<number>([...mine].flatMap((v) => [v, ...b.vertices[v]!.adjacent]));
+    const theirs = findPath(b, 5, avoid);
+    const tied = withPieces(four, (x) => {
+      x.sea!.ships[P[1]!] = 0;
+      x.sea!.ships[branch!] = 0;
+      for (const e of theirs.edges) x.roads[e] = 1; // placement legality is irrelevant to the count
+      x.longestRoute = { owner: 1, length: 5 };
+    });
+    expect(routeLength(tied, 0)).toBe(5);
+    expect(routeLength(tied, 1)).toBe(5);
+    // moving the side ship to the end of the chain makes 6 and takes the bonus
+    expect(shipTargets(tied, 0, branch!)).toContain(P[2]);
+    const moved = must(tied, 0, { type: 'moveShip', from: branch!, to: P[2]! });
+    expect(routeLength(moved.state, 0)).toBe(6);
+    expect(moved.state.longestRoute).toEqual({ owner: 0, length: 6 });
+    expect(moved.events).toContainEqual({ type: 'bonusChanged', bonus: 'longestRoute', owner: 0 });
+  });
+
+  it('a ship end at an opponent building counts as open', () => {
+    const base = seaMain();
+    const { vertices: V, edges: P } = pathToIslet(base);
+    const s = withPieces(base, (x) => {
+      x.buildings[V[0]!] = { owner: 0, kind: 'outpost' };
+      x.sea!.ships[P[0]!] = 0;
+      x.buildings[V[1]!] = { owner: 1, kind: 'outpost' };
+    });
+    // V[1] holds no piece of seat 0, so the ship's end there is open and it may move
+    expect(movableShips(s, 0)).toEqual([P[0]]);
+    expect(shipTargets(s, 0, P[0]!).length).toBeGreaterThan(0);
+  });
+
+  it('caravan builds roads or ships', () => {
+    const base = seaMain();
+    const b = base.board;
+    const v = coastVertex(b, 2);
+    const landE = b.vertices[v]!.edges.find((e) => kindOf(b, e) === 'land')!;
+    const coastE = b.vertices[v]!.edges.filter((e) => kindOf(b, e) === 'coast');
+    const s = withPieces(base, (x) => {
+      x.buildings[v] = { owner: 0, kind: 'outpost' };
+      x.players[0]!.resources = bag({});
+      x.players[0]!.cards = ['caravan'];
+    });
+    // one ship and one road
+    let r = must(s, 0, { type: 'playCard', card: 'caravan' });
+    expect(r.state.freeRoads).toBe(2);
+    r = must(r.state, 0, { type: 'buildShip', edge: coastE[0]! });
+    expect(r.state.freeRoads).toBe(1);
+    expect(r.state.sea!.ships[coastE[0]!]).toBe(0);
+    r = must(r.state, 0, { type: 'buildRoad', edge: landE });
+    expect(r.state.freeRoads).toBe(0);
+    expect(r.state.players[0]!.resources).toEqual(bag({}));
+    expect(err(r.state, 0, { type: 'buildShip', edge: coastE[1]! })).toBe('cannotAfford');
+    // two ships
+    r = must(s, 0, { type: 'playCard', card: 'caravan' });
+    r = must(r.state, 0, { type: 'buildShip', edge: coastE[0]! });
+    r = must(r.state, 0, { type: 'buildShip', edge: coastE[1]! });
+    expect(r.state.freeRoads).toBe(0);
+    expect(r.state.players[0]!.resources).toEqual(bag({}));
+    // no road pieces left: the caravan still gives two ships
+    const far = b.edges.filter((e) => kindOf(b, e.id) === 'land' && e.a !== v && e.b !== v).slice(0, PIECE_LIMITS.road).map((e) => e.id);
+    const noRoads = withPieces(s, (x) => {
+      for (const e of far) x.roads[e] = 0;
+    });
+    r = must(noRoads, 0, { type: 'playCard', card: 'caravan' });
+    expect(r.state.freeRoads).toBe(2);
+    r = must(r.state, 0, { type: 'buildShip', edge: coastE[0]! });
+    expect(r.state.freeRoads).toBe(1);
+  });
+
+  it('the sea state needs a pirate start', () => {
+    const b = seaGame().board;
+    expect(() => initialSea({ ...b, pirateStart: undefined }, 3)).toThrow();
+    expect(() => initialSea({ ...b, pirateStart: -1 }, 3)).toThrow();
+    expect(() => initialSea({ ...b, pirateStart: b.islands![0]![0]! }, 3)).toThrow();
+    expect(initialSea(b, 3).pirate).toBe(b.pirateStart);
   });
 
   it('classic games are unchanged by the sea rules', () => {

@@ -77,6 +77,8 @@ export interface GameConfig {
   targetPoints: number;
   /** Seed for board generation, deck shuffle and dice. */
   seed: number;
+  /** Quick start: round 2 of setup places a keep and two roads instead of an outpost and one. Missing = false. */
+  quickStart?: boolean;
 }
 
 export interface PlayerState {
@@ -120,9 +122,14 @@ export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'actions';
 export interface SetupState {
   /** 1 = seats ascending, 2 = seats descending (snake). */
   round: 1 | 2;
-  expecting: 'outpost' | 'road';
-  /** Vertex of the outpost just placed (the road must touch it). */
+  /** 'keep' only in round 2 of a quick start game (the building placed is a keep). */
+  expecting: 'outpost' | 'keep' | 'road';
+  /** Vertex of the building just placed (the road must touch it). */
   lastVertex: number | null;
+  /** Setup roads still to place for the building just placed (1, or 2 after a quick start keep). Missing = 1. */
+  roadsLeft: number;
+  /** Edge of the first road of a two-road turn (the second may also touch its far end). Missing = null. */
+  lastRoad: number | null;
 }
 
 export interface GameState {

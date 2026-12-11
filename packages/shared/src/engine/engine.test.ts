@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GameState, RESOURCES, type ResourceBag, TERRAIN_RESOURCE, bagTotal, emptyBag } from '../types';
+import { PLAYER_COLORS, type GameState, RESOURCES, type ResourceBag, TERRAIN_RESOURCE, bagTotal, emptyBag } from '../types';
 import {
   applyAction,
   bankRate,
@@ -11,6 +11,7 @@ import {
   validRoadEdges,
   validUpgradeVertices,
 } from './index';
+import { createGame } from './game';
 import { RICH, bag, blankMain, edgeBetween, edit, err, findPath, must, newGame, rollUntil, runSetup } from './testkit';
 
 const total = (s: GameState, seat: number) => bagTotal(s.players[seat]!.resources);
@@ -970,6 +971,95 @@ describe('robustness', () => {
         }
       }
       expect(JSON.stringify(s)).toBe(snapshot);
+    }
+  });
+});
+
+describe('quick start setup', () => {
+  const qs = (n = 3, seed = 1) =>
+    createGame({ mapSize: 'standard', targetPoints: 10, seed, quickStart: true }, Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! })));
+  const road1 = (s: GameState, seat: number) => must(s, seat, { type: 'buildRoad', edge: validRoadEdges(s, seat)[0]! }).state;
+  const outpost = (s: GameState, seat: number) => must(s, seat, { type: 'buildOutpost', vertex: validOutpostVertices(s, seat)[0]! });
+  /** Play round 1 for 3 seats (0,1,2); seat 2 is then up for its round 2 keep. */
+  const toRound2 = (s0: GameState) => {
+    let s = s0;
+    for (let seat = 0; seat < 3; seat++) s = road1(outpost(s, seat).state, seat);
+    return s;
+  };
+
+  it('round 2 places a keep, then two roads, and pays 2 per productive adjacent hex', () => {
+    let s = toRound2(qs());
+    expect(s.setup).toMatchObject({ round: 2, expecting: 'keep' });
+    const vertex = validOutpostVertices(s, 2)[0]!;
+    const placed = must(s, 2, { type: 'buildOutpost', vertex });
+    s = placed.state;
+    expect(s.buildings[vertex]).toEqual({ owner: 2, kind: 'keep' });
+    expect(placed.events).toContainEqual({ type: 'built', seat: 2, kind: 'keep', vertex });
+    const expected = emptyBag();
+    for (const h of s.board.vertices[vertex]!.hexes) {
+      const res = TERRAIN_RESOURCE[s.board.hexes[h]!.terrain];
+      if (res) expected[res] += 2;
+    }
+    expect(s.players[2]!.resources).toEqual(expected);
+    expect(s.setup).toMatchObject({ expecting: 'road', roadsLeft: 2, lastRoad: null });
+    s = road1(s, 2);
+    expect(s.current).toBe(2);
+    expect(s.setup).toMatchObject({ expecting: 'road', roadsLeft: 1 });
+    expect(s.setup!.lastRoad).not.toBeNull();
+    expect(validRoadEdges(s, 2).length).toBeGreaterThan(0);
+    s = road1(s, 2);
+    expect(s.current).toBe(1);
+    expect(s.setup).toMatchObject({ round: 2, expecting: 'keep', lastVertex: null, lastRoad: null });
+  });
+
+  it('quick start second road must touch the keep or the first road', () => {
+    let s = toRound2(qs());
+    s = outpost(s, 2).state;
+    s = road1(s, 2);
+    const ok = new Set(validRoadEdges(s, 2));
+    const far = s.board.edges.find((e) => s.roads[e.id] === undefined && !ok.has(e.id))!;
+    expect(err(s, 2, { type: 'buildRoad', edge: far.id })).toBe('invalidLocation');
+    const first = s.board.edges[s.setup!.lastRoad!]!;
+    const lv = s.setup!.lastVertex!;
+    const farEnd = first.a === lv ? first.b : first.a;
+    expect(s.board.vertices[farEnd]!.edges.some((e) => ok.has(e))).toBe(true);
+  });
+
+  it('round 1 gives no resources', () => {
+    let s = qs();
+    for (let seat = 0; seat < 3; seat++) {
+      const r = outpost(s, seat);
+      expect(r.events.some((e) => e.type === 'produced')).toBe(false);
+      expect(r.state.buildings[validOutpostVertices(s, seat)[0]!]!.kind).toBe('outpost');
+      s = road1(r.state, seat);
+    }
+    for (const p of s.players) expect(total(s, p.seat)).toBe(0);
+  });
+
+  it('main phase starts after the last seat places its second road', () => {
+    let s = qs();
+    while (s.phase === 'setup') {
+      const seat = s.current;
+      s = must(s, seat, { type: 'buildOutpost', vertex: validOutpostVertices(s, seat)[0]! }).state;
+      while (s.phase === 'setup' && s.setup!.expecting === 'road' && s.current === seat) s = road1(s, seat);
+    }
+    expect(s).toMatchObject({ phase: 'main', setup: null, current: 0, turn: 1, step: 'roll' });
+    expect(Object.values(s.roads).filter((o) => o === 0)).toHaveLength(3);
+    expect(Object.values(s.buildings).filter((b) => b.kind === 'keep')).toHaveLength(3);
+  });
+
+  it('without quickStart setup is unchanged', () => {
+    let s = toRound2Classic();
+    expect(s.setup).toMatchObject({ round: 2, expecting: 'outpost', roadsLeft: 1 });
+    const placed = outpost(s, 2);
+    expect(placed.events).toContainEqual({ type: 'built', seat: 2, kind: 'outpost', vertex: expect.any(Number) });
+    s = road1(placed.state, 2);
+    expect(s.current).toBe(1);
+    expect(s.setup).toMatchObject({ expecting: 'outpost' });
+    function toRound2Classic() {
+      let g = newGame(3);
+      for (let seat = 0; seat < 3; seat++) g = road1(outpost(g, seat).state, seat);
+      return g;
     }
   });
 });

@@ -14,6 +14,8 @@ export interface LobbyConfig {
    * (`action {type:'roll', dice:[a,b]}`, sent by the host on behalf of whoever's turn it is).
    */
   dice: 'digital' | 'tabletop';
+  /** Quick start setup: round 2 places a keep + two roads (double production). Default false. */
+  quickStart: boolean;
 }
 
 export interface Member {

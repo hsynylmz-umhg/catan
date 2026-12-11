@@ -113,7 +113,7 @@ describe('createGame', () => {
       expect(g.board).toEqual(generateBoard(size, 7));
       expect(g.bandit).toBe(g.board.hexes.find((h) => h.terrain === 'barren')!.id);
       expect(g.phase).toBe('setup');
-      expect(g.setup).toEqual({ round: 1, expecting: 'outpost', lastVertex: null });
+      expect(g.setup).toEqual({ round: 1, expecting: 'outpost', lastVertex: null, roadsLeft: 1, lastRoad: null });
       expect(g.deck).toHaveLength(size === 'standard' ? 24 : 36) // 22/33 + levy cards (2/3);
       expect(g.deck.filter((c) => c === 'raider')).toHaveLength(size === 'standard' ? 12 : 18);
       expect(g.deck.filter((c) => c === 'glory')).toHaveLength(size === 'standard' ? 4 : 6);

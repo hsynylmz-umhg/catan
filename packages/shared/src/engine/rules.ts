@@ -94,11 +94,21 @@ export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
   return false;
 }
 
-/** Setup-phase road spot: empty edge touching the just-placed outpost. */
+/** Setup-phase road spot: empty edge touching the just-placed building (or, for a quick start second road, the first road's far end). */
 export function setupRoadSpotOk(s: Situation, e: number): boolean {
   if (!validEdge(s, e) || s.roads[e] !== undefined || !s.setup || s.setup.lastVertex === null) return false;
   const edge = s.board.edges[e]!;
-  return edge.a === s.setup.lastVertex || edge.b === s.setup.lastVertex;
+  if (edge.a === s.setup.lastVertex || edge.b === s.setup.lastVertex) return true;
+  const lr = s.setup.lastRoad;
+  if (lr === null || lr === undefined) return false;
+  const prev = s.board.edges[lr]!;
+  const me = s.buildings[s.setup.lastVertex]?.owner;
+  for (const v of [prev.a, prev.b]) {
+    if (v !== edge.a && v !== edge.b) continue;
+    const b = s.buildings[v];
+    if (!b || b.owner === me) return true; // an opponent building blocks the way through
+  }
+  return false;
 }
 
 function inActions(s: Situation, seat: Seat): boolean {
@@ -109,7 +119,7 @@ function inActions(s: Situation, seat: Seat): boolean {
 export function validOutpostVertices(s: Situation, seat: Seat): number[] {
   const out: number[] = [];
   if (s.phase === 'setup') {
-    if (s.current !== seat || !s.setup || s.setup.expecting !== 'outpost') return out;
+    if (s.current !== seat || !s.setup || (s.setup.expecting !== 'outpost' && s.setup.expecting !== 'keep')) return out;
     for (const v of s.board.vertices) if (distanceOk(s, v.id)) out.push(v.id);
     return out;
   }

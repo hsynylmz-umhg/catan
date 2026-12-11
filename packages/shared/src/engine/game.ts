@@ -91,7 +91,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   const barren = board.hexes.find((h) => h.terrain === 'barren');
 
   return {
-    config: { mapSize, targetPoints, seed },
+    config: { mapSize, targetPoints, seed, quickStart: config.quickStart === true },
     board,
     players: players.map((p, seat) => ({
       seat,
@@ -106,7 +106,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     phase: 'setup',
     current: 0,
     turn: 0,
-    setup: { round: 1, expecting: 'outpost', lastVertex: null },
+    setup: { round: 1, expecting: 'outpost', lastVertex: null, roadsLeft: 1, lastRoad: null },
     step: 'roll',
     dice: null,
     buildings: {},
@@ -241,16 +241,18 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
   const n = st.players.length;
 
   if (action.type === 'buildOutpost') {
-    if (setup.expecting !== 'outpost') return 'wrongStep';
+    if (setup.expecting !== 'outpost' && setup.expecting !== 'keep') return 'wrongStep';
     const v = action.vertex;
     if (!distanceOk(st, v)) return 'invalidLocation';
-    st.buildings[v] = { owner: seat, kind: 'outpost' };
-    ev.push({ type: 'built', seat, kind: 'outpost', vertex: v });
+    const kind = setup.expecting === 'keep' ? 'keep' : 'outpost';
+    const per = kind === 'keep' ? 2 : 1;
+    st.buildings[v] = { owner: seat, kind };
+    ev.push({ type: 'built', seat, kind, vertex: v });
     if (setup.round === 2) {
       const got: Partial<ResourceBag> = {};
       for (const h of st.board.vertices[v]!.hexes) {
         const res = TERRAIN_RESOURCE[st.board.hexes[h]!.terrain];
-        if (res) got[res] = (got[res] ?? 0) + 1;
+        if (res) got[res] = (got[res] ?? 0) + per;
       }
       if (bagTotal(got) > 0) {
         gain(st.players[seat]!.resources, got);
@@ -259,6 +261,8 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     }
     setup.expecting = 'road';
     setup.lastVertex = v;
+    setup.roadsLeft = kind === 'keep' ? 2 : 1;
+    setup.lastRoad = null;
     return null;
   }
 
@@ -267,8 +271,14 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
   if (!setupRoadSpotOk(st, e)) return 'invalidLocation';
   st.roads[e] = seat;
   ev.push({ type: 'built', seat, kind: 'road', edge: e });
-  setup.expecting = 'outpost';
+  setup.roadsLeft = (setup.roadsLeft ?? 1) - 1;
+  if (setup.roadsLeft > 0) {
+    setup.lastRoad = e; // quick start: the second road may continue from this one
+    return null;
+  }
   setup.lastVertex = null;
+  setup.lastRoad = null;
+  setup.roadsLeft = 1;
   if (setup.round === 1) {
     if (st.current < n - 1) st.current += 1;
     else setup.round = 2; // snake: the last seat places twice in a row
@@ -282,7 +292,9 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     st.step = 'roll';
     st.dice = null;
     ev.push({ type: 'turnStarted', seat: 0, turn: 1 });
+    return null;
   }
+  setup.expecting = setup.round === 2 && st.config.quickStart === true ? 'keep' : 'outpost';
   return null;
 }
 

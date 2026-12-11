@@ -148,7 +148,7 @@ describe('lobby', () => {
     expect(host.last('room').room).toMatchObject({ maxPlayers: 6, config: { mapSize: 'large', targetPoints: 11, theme: 'space' } });
     mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
     mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
-    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital' });
+    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital', quickStart: false });
   });
 
   it('color must be a free palette entry', () => {
@@ -458,5 +458,42 @@ describe('dice', () => {
     const { c: host } = create('A');
     mgr.handle(host, { t: 'config', config: { dice: 'loaded' } });
     expect(host.lastError()).toBe('badRequest');
+  });
+});
+
+describe('quick start', () => {
+  it('defaults to false, accepts booleans, rejects other values', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { quickStart: 'x' } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { quickStart: true } });
+    expect(host.last('room').room.config.quickStart).toBe(true);
+    mgr.handle(host, { t: 'config', config: { quickStart: false } });
+    expect(host.last('room').room.config.quickStart).toBe(false);
+  });
+
+  it('onStart passes quickStart to the engine', () => {
+    const seen: unknown[] = [];
+    mgr = new RoomManager(store, {
+      engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
+      now: () => clock,
+    });
+    const { c: host, joined } = create('A');
+    join_(joined.code, 'B');
+    mgr.handle(host, { t: 'config', config: { quickStart: true } });
+    mgr.handle(host, { t: 'start' });
+    expect(seen[0]).toMatchObject({ quickStart: true });
+  });
+
+  it('an old stored room without quickStart loads as false', () => {
+    const { c: host, joined } = create('A');
+    const stored = store.loadRoom(joined.code)!;
+    const { quickStart: _q, ...old } = stored.config as typeof stored.config & { quickStart?: boolean };
+    store.saveRoom({ ...stored, config: old as typeof stored.config });
+    mgr = newManager();
+    const h2 = new FakeClient();
+    mgr.handle(h2, { t: 'resume', code: joined.code, token: joined.token });
+    expect(h2.last('room').room.config.quickStart).toBe(false);
+    void host;
   });
 });

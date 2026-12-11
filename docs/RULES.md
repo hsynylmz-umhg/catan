@@ -34,6 +34,8 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 ## Kurulum evresi (setup)
 - Tur 1: koltuk sırasıyla (0 → n-1), Tur 2: tersten (n-1 → 0). Her sırada: 1 outpost (bedava, yol bağlantısı aranmaz) sonra o outpost'a değen 1 yol (bedava).
 - Tur 2'de konan outpost'un komşu karolarından (barren hariç) birer kaynak alınır.
+- **Hızlı başlangıç** (`GameConfig.quickStart?: boolean`, `LobbyConfig.quickStart`, varsayılan `false`): Tur 2'de `setup.expecting = 'keep'` olur; aynı `buildOutpost` eylemiyle konan bina **keep** olur (`built` olayı `kind: 'keep'`), komşu üretken karolardan **ikişer** kaynak verir ve ardından **2 yol** konur. İkinci yol keep'e ya da birinci yolun ucuna değmeli (rakip binalı köşeden geçmez). Tur 1 klasik kalır, kaynak yok.
+  - `SetupState = { round: 1|2; expecting: 'outpost'|'keep'|'road'; lastVertex: number|null; roadsLeft: number; lastRoad: number|null }`. Eski kayıtlarda `quickStart` yoksa `false`, `roadsLeft` yoksa 1, `lastRoad` yoksa `null` sayılır.
 - Son yol konunca ana evre başlar: `current = 0`, `turn = 1`, `step = 'roll'`.
 
 ## Ana evre — sıra akışı

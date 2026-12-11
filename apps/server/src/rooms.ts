@@ -212,7 +212,7 @@ export class RoomManager {
       code,
       status: 'lobby',
       hostSeat: 0,
-      config: { mapSize: 'standard', targetPoints: defaultTarget('standard'), theme: 'anatolia', dice: 'digital' },
+      config: { mapSize: 'standard', targetPoints: defaultTarget('standard'), theme: 'anatolia', dice: 'digital', quickStart: false },
       targetTouched: false,
       members: [{ seat: 0, name, color: PLAYER_COLORS[0], token: newToken() }],
       state: null,
@@ -315,7 +315,8 @@ export class RoomManager {
     if (!isObj(patch)) return this.err(client, 'badRequest');
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
-    const { mapSize, targetPoints, theme, dice } = patch;
+    const { mapSize, targetPoints, theme, dice, quickStart } = patch;
+    if (quickStart !== undefined && typeof quickStart !== 'boolean') return this.err(client, 'badRequest');
     if (dice !== undefined && dice !== 'digital' && dice !== 'tabletop') return this.err(client, 'badRequest');
     if (mapSize !== undefined && !MAP_SIZES.includes(mapSize as MapSize)) return this.err(client, 'badRequest');
     if (theme !== undefined && !THEMES.includes(theme as ThemeId)) return this.err(client, 'badRequest');
@@ -333,6 +334,7 @@ export class RoomManager {
     }
     if (theme !== undefined) next.theme = theme as ThemeId;
     if (dice !== undefined) next.dice = dice;
+    if (quickStart !== undefined) next.quickStart = quickStart;
     room.config = next;
     this.touch(room);
     this.broadcastRoom(room);
@@ -364,7 +366,7 @@ export class RoomManager {
     let state: GameState;
     try {
       state = this.engine.createGame(
-        { mapSize: room.config.mapSize, targetPoints: room.config.targetPoints, seed: randomBytes(4).readUInt32BE(0) },
+        { mapSize: room.config.mapSize, targetPoints: room.config.targetPoints, quickStart: room.config.quickStart === true, seed: randomBytes(4).readUInt32BE(0) },
         sorted.map((m) => ({ name: m.name, color: m.color })),
       );
     } catch (e) {
@@ -532,7 +534,7 @@ export class RoomManager {
     const seqs = this.store.seqs(code);
     const room: Room = {
       ...stored,
-      config: { ...stored.config, dice: stored.config.dice ?? 'digital' },
+      config: { ...stored.config, dice: stored.config.dice ?? 'digital', quickStart: stored.config.quickStart === true },
       clients: new Map(),
       logSeq: seqs.log,
       actionSeq: seqs.actions,

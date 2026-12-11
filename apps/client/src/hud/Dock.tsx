@@ -3,7 +3,7 @@ import { RESOURCES, type PlayerView, type TradeOffer, type PublicPlayer, type Re
 import { useStore } from '../store';
 import { useNames, useT } from '../hooks';
 import { BagView, Ico, ResEmblem, Star8 } from '../ui/Icons';
-import { discardDebt, freeRoadsOf, hasBargain, isLocked, isRush, useCountdown } from '../rush';
+import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
 
 export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | null;
 
@@ -377,9 +377,9 @@ export function Dock({
   const tabletop = !rush && room?.config.dice === 'tabletop';
   const isHost = !!me && !!room && room.hostSeat === me.seat;
   const rollStep = !rush && view.phase === 'main' && view.step === 'roll' && !paused;
-  const locked = !!rush && isLocked(view, me?.seat ?? null) && !paused;
-  // RUSH: nobody has a turn; everyone may act unless a discard lock is on (then only the seats that owe cards).
-  const rushActs = !!rush && !!me && !paused && !locked && (view.step === 'running' || discardDebt(view, me.seat) > 0);
+  const locked = !!rush && view.step === 'discard' && !paused; // debtors may only discard, everyone else waits
+  // RUSH: nobody has a turn; everyone may act while the game runs. During a discard lock debtors may only discard.
+  const rushActs = !!rush && !!me && !paused && view.step === 'running';
   const myActions = rush ? rushActs : status.mine && view.phase === 'main' && view.step === 'actions' && !paused;
   const myRoll = status.mine && rollStep && !tabletop;
   // Face-to-face dice: the host types in every roll, whoever's turn it is.

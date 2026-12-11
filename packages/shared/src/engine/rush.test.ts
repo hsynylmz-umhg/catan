@@ -453,7 +453,10 @@ describe('rush playthrough', () => {
       for (let seat = -1; seat < n; seat++) {
         const v = getView(s, seat < 0 ? null : seat);
         expect(JSON.parse(JSON.stringify(v))).toEqual(v);
-        for (const p of v.players) if (p.resources) for (const k of RESOURCES) expect(p.resources[k]).toBeGreaterThanOrEqual(0);
+        for (const p of v.players) {
+          if (p.seat === v.you) for (const k of RESOURCES) expect(p.resources![k]).toBeGreaterThanOrEqual(0);
+          else expect(p.resources).toBeNull();
+        }
       }
     }
     expect(seen).toContain('rolled');

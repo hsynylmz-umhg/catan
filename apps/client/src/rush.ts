@@ -9,9 +9,6 @@ export const isRush = (v: PlayerView | null | undefined): boolean => !!v && !!v.
 /** Cards this seat still has to throw away (0 outside a discard lock). */
 export const discardDebt = (v: PlayerView, seat: Seat): number => (v.phase === 'main' && v.step === 'discard' ? v.discards?.[seat] ?? 0 : 0);
 
-/** RUSH: a discard lock is on and this seat does not owe cards, so it may not act. */
-export const isLocked = (v: PlayerView, seat: Seat | null): boolean => isRush(v) && v.step === 'discard' && (seat === null || discardDebt(v, seat) === 0);
-
 /** Free roads available to `seat` (classic: only the current player has any). */
 export const freeRoadsOf = (v: PlayerView, seat: Seat): number => (v.rush ? v.rush.freeRoads[seat] ?? 0 : v.current === seat ? v.freeRoads : 0);
 

@@ -10,7 +10,7 @@ import { SidePanel } from '../hud/SidePanel';
 import { BankDialog, BuildDialog, CardsDialog, DiscardDialog, StealDialog, TradeDialog } from '../hud/Dialogs';
 import { FinishedOverlay, MenuDialog, PausedOverlay } from '../hud/Menu';
 import { Ico } from '../ui/Icons';
-import { discardDebt, freeRoadsOf, isLocked, isRush } from '../rush';
+import { discardDebt, freeRoadsOf, isRush } from '../rush';
 
 const Board3D = lazy(() => import('../board/Board3D'));
 
@@ -44,8 +44,8 @@ export function Game() {
   const paused = room?.status === 'paused';
   const finished = view?.phase === 'finished';
   const rush = !!view && isRush(view);
-  // RUSH has no turns: a seat may act whenever the game is not paused and no discard lock excludes it.
-  const myTurn = !!view && !!me && !finished && !paused && (rush ? !isLocked(view, me.seat) : view.current === me.seat);
+  // RUSH has no turns: a seat may act whenever the game is running (not paused, no discard lock; debtors may only discard).
+  const myTurn = !!view && !!me && !finished && !paused && (rush ? view.step === 'running' : view.current === me.seat);
   const moverNow = !!view && !!me && rush && view.rush!.banditMover === me.seat && !paused;
   const isHost = !!room && !!me && room.hostSeat === me.seat;
   const tabletop = room?.config.dice === 'tabletop';

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Store } from './db';
-import { RoomManager, type Engine } from './rooms';
+import { RoomManager, type Engine, type ManagerOptions } from './rooms';
 import { attachWs } from './ws';
 
 export interface ServerOptions {
@@ -16,6 +16,8 @@ export interface ServerOptions {
   clientDist?: string;
   engine?: Engine;
   quiet?: boolean;
+  /** Clock and timers for the room manager (tests drive the RUSH dice with fakes). */
+  clock?: Pick<ManagerOptions, 'now' | 'timers'>;
 }
 
 export interface RunningServer {
@@ -41,7 +43,7 @@ function findClientDist(override?: string): string | null {
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const log = opts.quiet ? () => {} : (line: string) => console.log(`${new Date().toISOString()} ${line}`);
   const store = new Store(opts.dataDir ?? process.env.DATA_DIR ?? './data');
-  const manager = new RoomManager(store, { engine: opts.engine, log });
+  const manager = new RoomManager(store, { engine: opts.engine, log, ...opts.clock });
 
   const app = express();
   app.disable('x-powered-by');

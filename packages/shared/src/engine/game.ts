@@ -13,7 +13,6 @@ import {
   type Seat,
   TERRAIN_RESOURCE,
   bagTotal,
-  discardCount,
   emptyBag,
   variantOf,
 } from '../types';

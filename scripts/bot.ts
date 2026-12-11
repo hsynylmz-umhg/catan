@@ -43,10 +43,67 @@ function discardFor(bag: ResourceBag, count: number): ResourceBag {
   return out;
 }
 
+/** RUSH: nobody has a turn, so react to whatever is open to this seat. Returns true when it acted. */
+function playRush(v: PlayerView, me: number): boolean {
+  const mine = v.players[me];
+  const r = v.rush!;
+  if (v.step === 'discard') {
+    const owed = v.discards?.[me] ?? 0;
+    const key = `discard|${r.rolls}`;
+    if (owed > 0 && key !== lastKey) {
+      lastKey = key;
+      act({ type: 'discard', resources: discardFor(mine.resources!, owed) });
+      return true;
+    }
+    return false; // locked: only debtors may act
+  }
+  if (r.banditMover === me) {
+    const key = `bandit|${r.rolls}|${r.banditStep}`;
+    if (key === lastKey) return false;
+    lastKey = key;
+    if (r.banditStep === 'steal') act({ type: 'steal', victim: pick(v.stealCandidates) });
+    else act({ type: 'moveBandit', hex: pick(validBanditHexes(v, me)) });
+    return true;
+  }
+  for (const o of Object.values(r.offers)) {
+    if (o.from === me || o.responses[me] !== undefined) continue;
+    const key = `offer|${o.from}|${r.rolls}|${JSON.stringify(o.want)}`;
+    if (key === lastKey) continue;
+    lastKey = key;
+    const ok = RESOURCES.every((x) => (mine.resources?.[x] ?? 0) >= o.want[x]);
+    act({ type: 'respondTrade', from: o.from, accept: ok });
+    return true;
+  }
+  // Otherwise now and then build the cheapest legal thing.
+  if (Math.random() >= 0.3) return false;
+  const free = r.freeRoads[me] ?? 0;
+  const rd = validRoadEdges(v, me);
+  if (rd.length && (free > 0 || canAfford(v, me, 'road'))) return act({ type: 'buildRoad', edge: pick(rd) }), true;
+  const op = validOutpostVertices(v, me);
+  if (op.length && canAfford(v, me, 'outpost')) return act({ type: 'buildOutpost', vertex: pick(op) }), true;
+  const up = validUpgradeVertices(v, me);
+  if (up.length && canAfford(v, me, 'keep')) return act({ type: 'upgrade', vertex: up[0], to: 'keep' }), true;
+  return false;
+}
+
+// RUSH actions are spaced 600-1500 ms apart; each one is decided on the freshest view when its timer fires.
+let rushView: PlayerView | null = null;
+let rushTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleRush(v: PlayerView) {
+  rushView = v;
+  if (rushTimer) return;
+  rushTimer = setTimeout(() => {
+    rushTimer = null;
+    const cur = rushView;
+    if (cur && cur.you !== null && cur.phase === 'main' && cur.rush) playRush(cur, cur.you);
+  }, 600 + Math.random() * 900);
+}
+
 function play(v: PlayerView) {
   const me = v.you;
   if (me === null || v.phase === 'finished') return;
   const mine = v.players[me];
+  if (v.rush && v.phase === 'main') return scheduleRush(v);
 
   // Answer trade offers from others.
   if (v.trade && v.trade.from !== me && v.trade.responses[me] === undefined) {

@@ -100,3 +100,12 @@
   - Uzay temasında istasyon iskeleli limanlar.
   - Model yüklenemezse eski şekle düşülüyor ve konsola hangi modelin yüklenemediği yazılıyor.
 - Doğrulama: typecheck, test ve build temiz; gerçek sunucu + 2 botla hızlı başlangıçlı oyun denendi (ayrıntı: `.superpowers/sdd/2026-12-11-polish/task-7-report.md`).
+
+## 2026-12-11 — RUSH modu: botlar, uçtan uca deneme ve belgeler (`mode/rush` dalı)
+- **Sıra yok, sunucu zarı atıyor:** herkes aynı anda oynar; zar aralığı lobide 5-60 sn, 7'de sıradaki koltuk eşkıyayı taşır, kart atma sürerken yalnız borçlular oynar. Motor, sunucu saati (`RushClock`, `clock` mesajı) ve istemci (mod seçici, geri sayım halkası, eşkıya simgesi, kilit perdesi, teklif listesi) daha önceki görevlerde geldi.
+- **Bu görev:**
+  - `scripts/bot.ts` RUSH oynuyor: borçluysa atıyor, taşıyıcıysa taşıyor/çalıyor, başkasının teklifine yanıt veriyor, aksi halde %30 ile en ucuz inşayı yapıyor; eylemler arası 600-1500 ms.
+  - `apps/server/src/e2e.test.ts`: iki gerçek istemci, el ile sürülen sahte zamanlayıcıyla 3 zar, ardından 7 -> `locked` yanıtları, kart atma, taşıyıcı süresi dolunca otomatik taşıma. `startServer` artık `clock: { now, timers }` kabul ediyor.
+  - Borçlu koltuklar kart atarken Kur/Banka/Takas'ı da kullanamıyor (istemcide `Dock` ve `Game`); kullanılmayan `isLocked`, `discardCount` içe aktarması ve `demo.ts`'teki gereksiz üçlü ifade temizlendi.
+  - `rush.test.ts` oynanış testi artık her koltuğun görünümünde başkalarının `resources` değerinin gizli (null) olduğunu doğruluyor.
+- Doğrulama: typecheck, test ve build temiz. Gerçek sunucu + 2 botla 10 sn'lik RUSH odası: geri sayım halkası, eşkıya simgesi, 7'de eşkıya taşıma ve kart atma penceresi ("Kart atma bekleniyor" kilidi) çalıştı. Ekran görüntüleri: `.superpowers/sdd/2026-12-11-rush-mode/task-7-*.jpg`.

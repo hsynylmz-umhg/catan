@@ -3,11 +3,36 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { createGame, validOutpostVertices, validRoadEdges } from '@kervan/shared';
-import type { ClientMsg, PlayerView, ServerMsg } from '@kervan/shared';
+import { RESOURCES, bagTotal, createGame, validBanditHexes, validOutpostVertices, validRoadEdges } from '@kervan/shared';
+import type { ClientMsg, GameState, PlayerView, ResourceBag, ServerMsg } from '@kervan/shared';
 import { startServer, type RunningServer } from './app';
+
+// Dice come from crypto.randomInt; queue values for a test, otherwise the real thing.
+const dice: number[] = [];
+vi.mock('node:crypto', async (orig) => {
+  const actual = await orig<typeof import('node:crypto')>();
+  return { ...actual, randomInt: ((...a: unknown[]) => (dice.length ? dice.shift()! : (actual.randomInt as (...x: unknown[]) => number)(...a))) as typeof actual.randomInt };
+});
+
+// Hand-driven RUSH timers: nothing fires until a test says so.
+const pending = new Map<number, { fn: () => void; ms: number }>();
+let nextHandle = 1;
+const fakeTimers = {
+  set: (fn: () => void, ms: number) => {
+    pending.set(nextHandle, { fn, ms });
+    return nextHandle++;
+  },
+  clear: (h: unknown) => void pending.delete(h as number),
+};
+/** Fire the pending timer that was set for `ms` (10 s dice, 30 s bandit deadline). */
+function fire(ms: number): void {
+  const [h, t] = [...pending].find(([, v]) => v.ms === ms) ?? [];
+  if (h === undefined || !t) throw new Error(`no timer pending for ${ms} ms; have ${[...pending.values()].map((v) => v.ms)}`);
+  pending.delete(h);
+  t.fn();
+}
 
 function engineReady(): boolean {
   try {
@@ -72,7 +97,7 @@ let server: RunningServer;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'kervan-e2e-'));
-  server = await startServer({ port: 0, dataDir: dir, quiet: true, clientDist: join(dir, 'no-client') });
+  server = await startServer({ port: 0, dataDir: dir, quiet: true, clientDist: join(dir, 'no-client'), clock: { timers: fakeTimers } });
 });
 afterAll(async () => {
   await server.close();
@@ -168,5 +193,95 @@ describe.skipIf(!engineReady())('real engine over websockets', () => {
     expect(again.log).toHaveLength(events);
     a.close();
     b2.close();
+  });
+});
+
+describe.skipIf(!engineReady())('rush room over websockets', () => {
+  it('rolls on the server clock, locks everyone but the debtors after a 7 and auto-moves the bandit', async () => {
+    const a = await Conn.open(server.port);
+    const b = await Conn.open(server.port);
+    a.send({ t: 'create', name: 'Ada' });
+    const ja = await a.next('joined');
+    a.send({ t: 'config', config: { variant: 'rush', rush: { intervalSec: 10, discardOver: 7 } } });
+    b.send({ t: 'join', code: ja.code, name: 'Bora' });
+    await b.next('pending');
+    let req = null as null | { id: string };
+    while (!req) req = (await a.next('room')).room.requests?.[0] ?? null;
+    a.send({ t: 'approve', id: req.id });
+    await b.next('joined');
+    a.send({ t: 'start' });
+    const conns = [a, b];
+    const views: PlayerView[] = [(await a.next('joined')).view!, (await b.next('joined')).view!];
+    expect(views[0].config.variant).toBe('rush');
+
+    // setup is still turn-based
+    while (views[0].phase === 'setup') {
+      const seat = views[0].current;
+      const act = views[0].setup!.expecting === 'road'
+        ? ({ type: 'buildRoad', edge: validRoadEdges(views[seat], seat)[0] } as const)
+        : ({ type: 'buildOutpost', vertex: validOutpostVertices(views[seat], seat)[0] } as const);
+      conns[seat].send({ t: 'action', action: act });
+      for (const s of [0, 1]) views[s] = (await conns[s].next('state')).view;
+    }
+    expect(views[0].phase).toBe('main');
+    expect(views[0].rush).toBeTruthy();
+    const clock = await a.next('clock');
+    expect(clock.nextRollAt).not.toBeNull();
+    expect(clock.banditDeadline).toBeNull();
+
+    // three dice ticks, none of them a 7
+    const rolls: number[][] = [[1, 2], [2, 2], [3, 3]];
+    for (const [i, d] of rolls.entries()) {
+      dice.push(...d);
+      fire(10_000);
+      for (const s of [0, 1]) {
+        const st = await conns[s].next('state');
+        views[s] = st.view;
+        expect(st.events.find((e) => e.type === 'rolled')).toMatchObject({ seat: -1 });
+      }
+      expect(views[0].rush!.rolls).toBe(i + 1);
+    }
+
+    // give seat 0 a fat hand (through the manager: the e2e has no other way to stock cards)
+    const room = (server.manager as unknown as { rooms: Map<string, { state: GameState }> }).rooms.get(ja.code)!;
+    const fat: ResourceBag = { timber: 3, stone: 3, grain: 3, fiber: 3, ore: 0 };
+    room.state = { ...room.state, players: room.state.players.map((p) => (p.seat === 0 ? { ...p, resources: fat } : p)) };
+
+    // a 7: seat 0 owes cards (12 over a limit of 7 -> half), the rest of the table is locked out
+    dice.push(3, 4);
+    fire(10_000);
+    for (const s of [0, 1]) views[s] = (await conns[s].next('state')).view;
+    expect(views[0].step).toBe('discard');
+    const owed = views[0].discards![0];
+    expect(owed).toBe(6);
+    expect(views[1].discards?.[1] ?? 0).toBe(0);
+    b.send({ t: 'action', action: { type: 'buildRoad', edge: validRoadEdges(views[1], 1)[0] } });
+    expect((await b.next('error')).code).toBe('locked');
+    a.send({ t: 'action', action: { type: 'buyCard' } }); // a debtor may only discard
+    expect((await a.next('error')).code).toBe('locked');
+
+    // seat 0 pays; the lock lifts and the bandit mover is named
+    const pay = { timber: 0, stone: 0, grain: 0, fiber: 0, ore: 0 } as ResourceBag;
+    for (let n = 0; n < owed; n++) pay[RESOURCES[n % 4]]++;
+    a.send({ t: 'action', action: { type: 'discard', resources: pay } });
+    for (const s of [0, 1]) views[s] = (await conns[s].next('state')).view;
+    expect(views[0].step).toBe('running');
+    expect(bagTotal(views[0].players[0].resources!)).toBe(12 - owed);
+    const mover = views[0].rush!.banditMover;
+    expect(mover).not.toBeNull();
+    expect(views[0].rush!.banditStep).toBe('moveBandit');
+    let c2 = await a.next('clock'); // earlier ticks queued clock updates too: read up to the bandit deadline
+    while (c2.banditDeadline === null) c2 = await a.next('clock');
+    expect(c2.banditDeadline).toBeGreaterThan(c2.now);
+    expect(validBanditHexes(views[mover!], mover!).length).toBeGreaterThan(0);
+
+    // nobody moves it: the 30 s deadline does
+    const before = views[0].bandit;
+    fire(30_000);
+    for (const s of [0, 1]) views[s] = (await conns[s].next('state')).view;
+    expect(views[0].rush!.banditMover).toBeNull();
+    expect(views[0].bandit).not.toBe(before);
+    a.close();
+    b.close();
   });
 });

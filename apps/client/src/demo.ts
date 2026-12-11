@@ -216,7 +216,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
       { ts: now - 40_000, event: { type: 'rolled', seat: -1, dice: [4, 4] } },
       { ts: now - 39_000, event: { type: 'produced', gains: { 0: { grain: 2 }, 1: { ore: 1 } } } },
       { ts: now - 30_000, event: { type: 'built', seat: 2, kind: 'road', edge: 3 } },
-      { ts: now - 20_000, event: { type: 'rolled', seat: -1, dice: [discard ? 3 : 3, discard ? 4 : 5] } },
+      { ts: now - 20_000, event: { type: 'rolled', seat: -1, dice: [3, discard ? 4 : 5] } },
     );
     if (moverSeat !== null) log.push({ ts: now - 5_000, event: { type: 'banditTurn', seat: moverSeat } });
   }

@@ -5,10 +5,10 @@ Web ve mobil (PWA) · 2–6 oyuncu · 3D veya 2D tahta · Türkçe / English · 
 
 <p align="center">
   <a href="docs/media/kervan-yolu.mp4?raw=true">
-    <img src="docs/media/tanitim.gif" alt="Kervan Yolu tanıtım klibinden bir bölüm: canlı 3D ada, oda kurma ve oynanış" width="720">
+    <img src="docs/media/tanitim.gif" alt="Kervan Yolu tanıtım klibinden bir bölüm: yüz yüze modda zar sonucunu girme ve 7 gelince kart atma" width="720">
   </a>
   <br>
-  <a href="docs/media/kervan-yolu.mp4?raw=true"><b>▶ Tanıtım klibini indir (23 sn, sesli, 9 MB)</b></a>
+  <a href="docs/media/kervan-yolu.mp4?raw=true"><b>▶ Tanıtım klibini indir (24 sn, sesli, 8 MB)</b></a>
 </p>
 
 ## Hızlı başlangıç (geliştirme)

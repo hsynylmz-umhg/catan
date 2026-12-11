@@ -78,3 +78,14 @@
   - Typecheck temiz, 103/103 test, build başarılı.
   - Gerçek sunucu + 2 botla yüz yüze modu denendi: kurucu kendi zarını ve botların zarını girdi; 7 gelince eşkıya akışı haraçsız işledi.
   - Kart atma penceresi demo ile kontrol edildi.
+
+## 2026-12-11 — Tanıtım klibi yeniden çekildi (`test` dalı)
+- 24 sn, 1920×1080, 30 fps. Gerçek uygulamadan başsız Chrome ve sanal saatle kare kare çekildi; müzik (120 BPM, Hicaz) aynı vuruş ızgarasında yeniden yazıldı.
+- Yeni sahneler:
+  - Kurucu onaylı katılım: katılma isteği gerçek sunucudan geliyor, telefon User-Agent'ıyla.
+  - Yüz yüze modda 3+4 girişi; 7 gelince kart atma.
+  - Yol ve köyden şehre yükseltme.
+  - Kıyıdaki 3:1 / 2:1 limanlar.
+  - Temalar.
+- `docs/media`: video (8 MB), GIF (zar girişi + kart atma) ve kapak karesi yenilendi; README açıklaması güncellendi.
+- Çekim araçları ve ara dosyalar `brag-output-*/` altında, git dışında.

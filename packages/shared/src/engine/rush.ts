@@ -8,8 +8,7 @@ import {
   type GameState,
   type RushState,
   type Seat,
-  bagTotal,
-  discardCount,
+  DEFAULT_RUSH,
 } from '../types';
 import type { ApplyResult } from './game';
 import {
@@ -26,13 +25,14 @@ import {
   moveBanditFor,
   playCardFor,
   produce,
+  startDiscards,
   respondFor,
   seatsFrom,
   stealFor,
   upgradeFor,
 } from './build';
 import { type Rng, nextInt } from './rng';
-import type { Situation } from './rules';
+import { type Situation, validBanditHexes } from './rules';
 
 /** Rush state at the moment setup ends. */
 export function initialRush(): RushState {
@@ -171,17 +171,7 @@ export function rushRoll(state: GameState, dice: [number, number]): ApplyResult 
     r.freeRoads = {};
     const sum = d[0] + d[1];
     if (sum === 7) {
-      const over = st.config.rush?.discardOver ?? 9;
-      const counts: Record<Seat, number> = {};
-      for (const p of st.players) {
-        const n = discardCount(bagTotal(p.resources), over);
-        if (n > 0) counts[p.seat] = n;
-      }
-      st.discards = counts;
-      if (Object.keys(counts).length > 0) {
-        ev.push({ type: 'mustDiscard', counts: { ...counts } });
-        st.step = 'discard';
-      }
+      startDiscards(st, st.config.rush?.discardOver ?? DEFAULT_RUSH.discardOver, ev);
       const mover = r.banditNext;
       r.banditMover = mover;
       r.banditStep = 'moveBandit';
@@ -212,7 +202,7 @@ export function rushAutoBandit(state: GameState): ApplyResult {
     const ev: GameEvent[] = [];
     const rng: Rng = { s: st.rng };
     if (r.banditStep === 'moveBandit') {
-      const hexes = st.board.hexes.filter((h) => h.id !== st.bandit).map((h) => h.id);
+      const hexes = validBanditHexes(st);
       const hex = hexes[nextInt(rng, hexes.length)]!;
       st.rng = rng.s;
       const e = moveBanditFor(st, mover, hex, ev);

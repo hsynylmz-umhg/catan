@@ -14,8 +14,9 @@ import {
   bagTotal,
   emptyBag,
 } from '../types';
-import { applyAction, createGame } from './game';
-import { type Rng, nextFloat, nextInt } from './rng';
+import { type ApplyResult, applyAction, createGame } from './game';
+import { type Rng, nextDie, nextFloat, nextInt } from './rng';
+import { rushAutoBandit, rushRoll } from './rush';
 import {
   bankRate,
   canAfford,
@@ -156,7 +157,17 @@ export function checkInvariants(s: GameState): void {
   if (s.bandit < 0 || s.bandit >= s.board.hexes.length) bad('bandit');
   if ((s.phase === 'finished') !== (s.winner !== null)) bad('winner/phase mismatch');
   if ((s.phase === 'setup') !== (s.setup !== null)) bad('setup/phase mismatch');
-  if (s.step === 'steal' ? s.stealCandidates.length < 2 : s.stealCandidates.length !== 0) bad('stealCandidates');
+  if (s.rush && s.phase === 'main') {
+    const r = s.rush;
+    if (s.step !== 'running' && s.step !== 'discard') bad(`rush step ${s.step}`);
+    if ((r.banditMover === null) !== (r.banditStep === null)) bad('banditMover/banditStep mismatch');
+    if (r.banditMover !== null && (r.banditMover < 0 || r.banditMover >= s.players.length)) bad('banditMover');
+    if (r.banditNext < 0 || r.banditNext >= s.players.length) bad('banditNext');
+    if (s.stealCandidates.length > 0 ? r.banditStep !== 'steal' || s.stealCandidates.length < 2 : r.banditStep === 'steal') bad('stealCandidates');
+    if ((s.step === 'discard') !== (Object.keys(s.discards).length > 0)) bad('discards/step mismatch');
+    for (const k in r.offers) if (r.offers[k]!.from !== Number(k)) bad('offer owner');
+    for (const k in r.freeRoads) if (r.freeRoads[k]! < 0 || r.freeRoads[k]! > 2) bad('rush freeRoads');
+  } else if (s.step === 'steal' ? s.stealCandidates.length < 2 : s.stealCandidates.length !== 0) bad('stealCandidates');
   if (s.current < 0 || s.current >= s.players.length) bad('current');
   if (!Number.isInteger(s.rng) || s.rng < 0 || s.rng > 0xffffffff) bad('rng');
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);
@@ -166,8 +177,133 @@ export function checkInvariants(s: GameState): void {
 
 const pick = <T>(rng: Rng, items: readonly T[]): T => items[nextInt(rng, items.length)]!;
 
-/** A random *legal* move for whoever has to act next. Used by the randomized playthrough tests. */
+/** Decree cards `seat` may play right now (empty once it played one this turn / since the last roll). */
+function cardPlaysFor(s: GameState, seat: Seat, rng: Rng): Action[] {
+  const me = s.players[seat]!;
+  const plays: Action[] = [];
+  if (me.playedCardThisTurn) return plays;
+  const two = (): [Resource, Resource] => [pick(rng, RESOURCES), pick(rng, RESOURCES)];
+  // a raider needs a free bandit: in RUSH it is refused while another move is pending
+  if (me.cards.includes('raider') && (!s.rush || s.rush.banditMover === null)) plays.push({ type: 'playCard', card: 'raider' });
+  if (me.cards.includes('caravan')) plays.push({ type: 'playCard', card: 'caravan' });
+  if (me.cards.includes('bounty')) plays.push({ type: 'playCard', card: 'bounty', resources: two() });
+  if (me.cards.includes('bargain')) plays.push({ type: 'playCard', card: 'bargain' });
+  if (me.cards.includes('levy')) plays.push({ type: 'playCard', card: 'levy', resource: pick(rng, RESOURCES) });
+  return plays;
+}
+
+/** Someone who still owes cards after a 7 throws away random ones. */
+function discardMove(s: GameState, rng: Rng): { seat: Seat; action: Action } {
+  const who = Number(Object.keys(s.discards)[0]);
+  const hand = { ...s.players[who]!.resources };
+  const out = emptyBag();
+  for (let n = s.discards[who]!; n > 0; n--) {
+    const r = pick(rng, RESOURCES.filter((x) => hand[x] > 0));
+    hand[r] -= 1;
+    out[r] += 1;
+  }
+  return { seat: who, action: { type: 'discard', resources: out } };
+}
+
+/** A random legal build / buy / trade / card action for `seat` (turn and step checks are the caller's); null when it has none. */
+function mainAction(s: GameState, seat: Seat, rng: Rng): Action | null {
+  const me = s.players[seat]!;
+  const left = piecesLeft(s, seat);
+  const free = s.rush ? (s.rush.freeRoads[seat] ?? 0) : s.freeRoads;
+  const big: Action[] = [];
+  if (canAfford(s, seat, 'outpost')) {
+    for (const vertex of validOutpostVertices(s, seat)) big.push({ type: 'buildOutpost', vertex });
+  }
+  for (const vertex of validUpgradeVertices(s, seat)) {
+    if (left.keep > 0 && canAfford(s, seat, 'keep')) big.push({ type: 'upgrade', vertex, to: 'keep' });
+  }
+  if (big.length) return pick(rng, big);
+
+  const small: Action[] = [...cardPlaysFor(s, seat, rng)];
+  if (free > 0 || canAfford(s, seat, 'road')) {
+    const edges = validRoadEdges(s, seat);
+    const wantRoad = free > 0 || validOutpostVertices(s, seat).length === 0 || nextFloat(rng) < 0.2;
+    if (edges.length && wantRoad) small.push({ type: 'buildRoad', edge: pick(rng, edges) });
+  }
+  if (s.deck.length && canAfford(s, seat, 'card') && nextFloat(rng) < 0.5) small.push({ type: 'buyCard' });
+  const surplus = RESOURCES.filter((r) => me.resources[r] >= bankRate(s, seat, r) + 1);
+  if (surplus.length) {
+    const give = pick(rng, surplus);
+    const want = pick(rng, RESOURCES.filter((r) => r !== give));
+    small.push({ type: 'bankTrade', give, want });
+  }
+  const held = RESOURCES.filter((r) => me.resources[r] > 0);
+  if (held.length && nextFloat(rng) < 0.1) {
+    const give = pick(rng, held);
+    const want = pick(rng, RESOURCES.filter((r) => r !== give));
+    small.push({ type: 'offerTrade', give: bag({ [give]: 1 }), want: bag({ [want]: 1 }) });
+  }
+  return small.length && nextFloat(rng) < 0.7 ? pick(rng, small) : null;
+}
+
+/** RUSH: a random legal action by a random seat (the bandit mover's duty included); null when no seat can do anything. */
+function rushBotMove(s: GameState, rng: Rng): { seat: Seat; action: Action } | null {
+  if (s.step === 'discard') return discardMove(s, rng);
+  const r = s.rush!;
+  if (r.banditMover !== null && nextFloat(rng) < 0.5) {
+    const seat = r.banditMover;
+    return r.banditStep === 'steal'
+      ? { seat, action: { type: 'steal', victim: pick(rng, s.stealCandidates) } }
+      : { seat, action: { type: 'moveBandit', hex: pick(rng, validBanditHexes(s, seat)) } };
+  }
+  const start = nextInt(rng, s.players.length);
+  for (let k = 0; k < s.players.length; k++) {
+    const seat = (start + k) % s.players.length;
+    const me = s.players[seat]!;
+    const mine = r.offers[seat];
+    if (mine) {
+      // an accepter may have spent the goods since answering: only those still holding them count
+      const takers = s.players
+        .filter((p) => mine.responses[p.seat] === 'accept' && RESOURCES.every((x) => p.resources[x] >= mine.want[x]))
+        .map((p) => p.seat);
+      if (takers.length && RESOURCES.every((x) => me.resources[x] >= mine.give[x])) {
+        return { seat, action: { type: 'confirmTrade', with: pick(rng, takers) } };
+      }
+      if (nextFloat(rng) < 0.5) return { seat, action: { type: 'cancelTrade' } };
+    } else {
+      const open = Object.values(r.offers).filter((o) => o.from !== seat && !o.responses[seat]);
+      if (open.length && nextFloat(rng) < 0.5) {
+        const o = pick(rng, open);
+        const can = RESOURCES.every((x) => me.resources[x] >= o.want[x]);
+        return { seat, action: { type: 'respondTrade', from: o.from, accept: can && nextFloat(rng) < 0.7 } };
+      }
+    }
+    const action = mainAction(s, seat, rng);
+    if (action) return { seat, action };
+  }
+  return null;
+}
+
+/**
+ * One random RUSH step: usually a bot action by any seat, now and then a dice tick (random dice) or an
+ * auto-bandit move for a mover that ran out of time. Always legal, so the result is always `ok`.
+ */
+export function rushStep(s: GameState, rng: Rng): ApplyResult {
+  if (s.step === 'discard') {
+    const m = discardMove(s, rng);
+    return applyAction(s, m.seat, m.action);
+  }
+  const pending = s.rush!.banditMover !== null;
+  const roll = nextFloat(rng);
+  if (pending && roll < 0.1) return rushAutoBandit(s);
+  if (!pending && roll < 0.15) return rushRoll(s, [nextDie(rng), nextDie(rng)]);
+  const m = rushBotMove(s, rng);
+  if (m) return applyAction(s, m.seat, m.action);
+  return pending ? rushAutoBandit(s) : rushRoll(s, [nextDie(rng), nextDie(rng)]);
+}
+
+/** A random *legal* move for whoever has to act next (RUSH: for some seat; see `rushStep`). Used by the randomized playthrough tests. */
 export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } {
+  if (s.rush && s.phase === 'main') {
+    const m = rushBotMove(s, rng);
+    if (!m) throw new Error('rush bot has no legal action');
+    return m;
+  }
   const seat = s.current;
   const me = s.players[seat]!;
   if (s.phase === 'setup') {
@@ -176,32 +312,14 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
       : { seat, action: { type: 'buildRoad', edge: pick(rng, validRoadEdges(s, seat)) } };
   }
 
-  const cardPlays: Action[] = [];
-  if (!me.playedCardThisTurn) {
-    const two = (): [Resource, Resource] => [pick(rng, RESOURCES), pick(rng, RESOURCES)];
-    if (me.cards.includes('raider')) cardPlays.push({ type: 'playCard', card: 'raider' });
-    if (me.cards.includes('caravan')) cardPlays.push({ type: 'playCard', card: 'caravan' });
-    if (me.cards.includes('bounty')) cardPlays.push({ type: 'playCard', card: 'bounty', resources: two() });
-    if (me.cards.includes('bargain')) cardPlays.push({ type: 'playCard', card: 'bargain' });
-    if (me.cards.includes('levy')) cardPlays.push({ type: 'playCard', card: 'levy', resource: pick(rng, RESOURCES) });
-  }
-
   switch (s.step) {
-    case 'roll':
-      if (cardPlays.length && nextFloat(rng) < 0.3) return { seat, action: pick(rng, cardPlays) };
+    case 'roll': {
+      const plays = cardPlaysFor(s, seat, rng);
+      if (plays.length && nextFloat(rng) < 0.3) return { seat, action: pick(rng, plays) };
       return { seat, action: { type: 'roll' } };
-    case 'discard': {
-      // whoever still owes cards (any seat) throws away random ones
-      const who = Number(Object.keys(s.discards)[0]);
-      const hand = { ...s.players[who]!.resources };
-      const out = emptyBag();
-      for (let n = s.discards[who]!; n > 0; n--) {
-        const r = pick(rng, RESOURCES.filter((x) => hand[x] > 0));
-        hand[r] -= 1;
-        out[r] += 1;
-      }
-      return { seat: who, action: { type: 'discard', resources: out } };
     }
+    case 'discard':
+      return discardMove(s, rng);
     case 'moveBandit':
       return { seat, action: { type: 'moveBandit', hex: pick(rng, validBanditHexes(s)) } };
     case 'steal':
@@ -224,36 +342,5 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
     return { seat, action: { type: 'cancelTrade' } };
   }
 
-  const left = piecesLeft(s, seat);
-  const big: Action[] = [];
-  if (canAfford(s, seat, 'outpost')) {
-    for (const vertex of validOutpostVertices(s, seat)) big.push({ type: 'buildOutpost', vertex });
-  }
-  for (const vertex of validUpgradeVertices(s, seat)) {
-    if (left.keep > 0 && canAfford(s, seat, 'keep')) big.push({ type: 'upgrade', vertex, to: 'keep' });
-  }
-  if (big.length) return { seat, action: pick(rng, big) };
-
-  const small: Action[] = [...cardPlays];
-  if (s.freeRoads > 0 || canAfford(s, seat, 'road')) {
-    const edges = validRoadEdges(s, seat);
-    const wantRoad = s.freeRoads > 0 || validOutpostVertices(s, seat).length === 0 || nextFloat(rng) < 0.2;
-    if (edges.length && wantRoad) small.push({ type: 'buildRoad', edge: pick(rng, edges) });
-  }
-  if (s.deck.length && canAfford(s, seat, 'card') && nextFloat(rng) < 0.5) small.push({ type: 'buyCard' });
-  const surplus = RESOURCES.filter((r) => me.resources[r] >= bankRate(s, seat, r) + 1);
-  if (surplus.length) {
-    const give = pick(rng, surplus);
-    const want = pick(rng, RESOURCES.filter((r) => r !== give));
-    small.push({ type: 'bankTrade', give, want });
-  }
-  const held = RESOURCES.filter((r) => me.resources[r] > 0);
-  if (held.length && nextFloat(rng) < 0.1) {
-    const give = pick(rng, held);
-    const want = pick(rng, RESOURCES.filter((r) => r !== give));
-    small.push({ type: 'offerTrade', give: bag({ [give]: 1 }), want: bag({ [want]: 1 }) });
-  }
-  if (small.length && nextFloat(rng) < 0.7) return { seat, action: pick(rng, small) };
-
-  return { seat, action: { type: 'endTurn' } };
+  return { seat, action: mainAction(s, seat, rng) ?? { type: 'endTurn' } };
 }

@@ -33,6 +33,7 @@ import {
   moveBanditFor,
   playCardFor,
   produce,
+  startDiscards,
   respondFor,
   seatsFrom,
   stealFor,
@@ -278,16 +279,7 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       ev.push({ type: 'rolled', seat, dice });
       const sum = dice[0] + dice[1];
       if (sum === 7) {
-        const counts: Record<Seat, number> = {};
-        for (const p of st.players) {
-          const n = discardCount(bagTotal(p.resources));
-          if (n > 0) counts[p.seat] = n;
-        }
-        st.discards = counts;
-        if (Object.keys(counts).length > 0) {
-          ev.push({ type: 'mustDiscard', counts: { ...counts } });
-          st.step = 'discard';
-        } else st.step = 'moveBandit';
+        if (!startDiscards(st, undefined, ev)) st.step = 'moveBandit';
         return null;
       }
       produce(st, sum, ev);

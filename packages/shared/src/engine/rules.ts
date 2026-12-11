@@ -177,10 +177,11 @@ export function validUpgradeVertices(s: Situation, seat: Seat): number[] {
 
 /**
  * Hexes the bandit may move to (every hex except its current one); [] unless a bandit move is pending
- * (RUSH: `rush.banditStep === 'moveBandit'` and nobody is discarding; only `rush.banditMover` may move it).
+ * (RUSH: `rush.banditStep === 'moveBandit'` and nobody is discarding; with a `seat`, [] unless it is `rush.banditMover`).
  */
-export function validBanditHexes(s: Situation): number[] {
+export function validBanditHexes(s: Situation, seat?: Seat): number[] {
   if (s.phase !== 'main') return [];
+  if (s.rush && seat !== undefined && s.rush.banditMover !== seat) return [];
   const pending = s.rush ? s.step === 'running' && s.rush.banditStep === 'moveBandit' : s.step === 'moveBandit';
   if (!pending) return [];
   return s.board.hexes.filter((h) => h.id !== s.bandit).map((h) => h.id);

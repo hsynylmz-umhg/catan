@@ -18,6 +18,7 @@ import {
   TERRAIN_RESOURCE,
   type TradeOffer,
   bagTotal,
+  discardCount,
   emptyBag,
 } from '../types';
 import { type Rng, nextInt } from './rng';
@@ -349,6 +350,23 @@ export function confirmFor(st: GameState, trade: TradeOffer, other: unknown, ev:
 // ---------- win ----------
 
 /**
+ * After a 7: records how many cards each seat owes (hands above `over`) in `st.discards`. Returns true and
+ * switches to the discard step when anyone owes; the caller decides what follows otherwise.
+ */
+export function startDiscards(st: GameState, over: number | undefined, ev: GameEvent[]): boolean {
+  const counts: Record<Seat, number> = {};
+  for (const p of st.players) {
+    const n = discardCount(bagTotal(p.resources), over);
+    if (n > 0) counts[p.seat] = n;
+  }
+  st.discards = counts;
+  if (Object.keys(counts).length === 0) return false;
+  ev.push({ type: 'mustDiscard', counts: { ...counts } });
+  st.step = 'discard';
+  return true;
+}
+
+/**
  * Ends the game for the first of `seats` that reached the target. Classic passes the current seat (only it
  * can score on its turn); RUSH passes every seat, the acting one first (a points change can come from
  * someone else's action, e.g. a broken route).
@@ -362,7 +380,9 @@ export function checkWin(st: GameState, seats: readonly Seat[], ev: GameEvent[])
     st.winner = seat;
     st.trade = null;
     st.stealCandidates = [];
+    st.discards = {};
     if (st.rush) {
+      st.step = 'running';
       st.rush.offers = {};
       st.rush.banditMover = null;
       st.rush.banditStep = null;

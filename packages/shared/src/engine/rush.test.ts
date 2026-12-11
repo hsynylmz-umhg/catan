@@ -4,12 +4,14 @@ import type { ApplyResult } from './game';
 import { createGame } from './game';
 import { bankRate, distanceOk, routeLength, validBanditHexes, validRoadEdges } from './rules';
 import { rushAutoBandit, rushPaused, rushRoll } from './rush';
-import { RICH, bag, edit, err, findPath, must, runSetup } from './testkit';
+import { getView } from './view';
+import { type Rng } from './rng';
+import { RICH, bag, checkInvariants, deepFreeze, edit, err, findPath, must, runSetup, rushStep } from './testkit';
 
 /** A rush game with setup finished (first legal spots), now running. */
-function rushMain(n = 3, targetPoints = 10): GameState {
+function rushMain(n = 3, targetPoints = 10, mapSize: 'standard' | 'large' = 'standard'): GameState {
   const players = Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
-  return runSetup(createGame({ mapSize: 'standard', seed: 1, targetPoints, variant: 'rush', rush: DEFAULT_RUSH }, players));
+  return runSetup(createGame({ mapSize, seed: 1, targetPoints, variant: 'rush', rush: DEFAULT_RUSH }, players));
 }
 
 /** An empty vertex (distance rule ok) with two free edges; gives seats a and b one road each on it. */
@@ -424,5 +426,60 @@ describe('rush dice, bandit, trades and cards', () => {
     expect(r.state.phase).toBe('finished');
     expect(r.state.winner).toBe(1);
     expect(r.events).toContainEqual({ type: 'gameWon', seat: 1, points: 10 });
+  });
+});
+
+describe('rush playthrough', () => {
+  it.each([
+    [3, 1],
+    [3, 2],
+    [3, 3],
+    [3, 4],
+    [5, 1],
+    [5, 2],
+    [5, 3],
+    [5, 4],
+  ])('rush games with random bots finish or run 3000 steps without breaking invariants (%i players, seed %i)', (n, seed) => {
+    const rng: Rng = { s: seed * 104729 + 7 };
+    let s = deepFreeze(edit(rushMain(n, 10, n > 4 ? 'large' : 'standard'), (x) => { x.rng = seed * 31 + 5; }));
+    const seen = new Set<string>();
+    let steps = 0;
+    for (; steps < 3000 && s.phase !== 'finished'; steps++) {
+      const r = rushStep(s, rng);
+      if (!r.ok) throw new Error(`step ${steps} rejected: ${r.error} ${JSON.stringify(s.rush)} ${JSON.stringify(s.players.map((p) => p.resources))}`);
+      s = deepFreeze(r.state);
+      for (const e of r.events) seen.add(e.type);
+      checkInvariants(s);
+      for (let seat = -1; seat < n; seat++) {
+        const v = getView(s, seat < 0 ? null : seat);
+        expect(JSON.parse(JSON.stringify(v))).toEqual(v);
+        for (const p of v.players) if (p.resources) for (const k of RESOURCES) expect(p.resources[k]).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(seen).toContain('rolled');
+    expect(seen).toContain('built');
+    if (s.phase === 'finished') {
+      expect(s.winner).not.toBeNull();
+      expect(s.discards).toEqual({});
+      expect(s.rush!.banditMover).toBeNull();
+    }
+  });
+
+  it('the bandit hexes are only offered to the mover', () => {
+    const r = ok(rushRoll(rushMain(), [3, 4]));
+    expect(validBanditHexes(r.state, 0).length).toBeGreaterThan(0);
+    expect(validBanditHexes(r.state, 1)).toEqual([]);
+    expect(validBanditHexes(r.state)).toEqual(validBanditHexes(r.state, 0));
+  });
+
+  it('a win on a 7 with discards owed leaves no pending discards', () => {
+    const s = edit(rushMain(3, 10), (x) => {
+      x.players[1]!.newCards = Array(8).fill('glory');
+      x.players[0]!.resources = bag({ timber: 10 });
+    });
+    const r = ok(rushRoll(s, [3, 4]));
+    expect(r.state.phase).toBe('finished');
+    expect(r.state.discards).toEqual({});
+    expect(r.state.step).toBe('running');
   });
 });

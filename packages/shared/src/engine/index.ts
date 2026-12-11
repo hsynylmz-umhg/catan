@@ -11,7 +11,8 @@
 export type { Situation } from './rules';
 export type { ApplyResult } from './game';
 
-export { generateBoard, coastalEdges, placeHarbors } from './board';
+export { generateBoard, coastalEdges, landCoastEdges, placeHarbors } from './board';
+export { generateSeaBoard } from './sea/maps';
 export { createGame, applyAction } from './game';
 export { rushRoll, rushAutoBandit, rushPaused } from './rush';
 export { getView, totalPoints } from './view';

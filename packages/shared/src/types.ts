@@ -5,7 +5,7 @@ export type Resource = 'timber' | 'stone' | 'grain' | 'fiber' | 'ore';
 export const RESOURCES: readonly Resource[] = ['timber', 'stone', 'grain', 'fiber', 'ore'];
 export type ResourceBag = Record<Resource, number>;
 
-export type Terrain = 'forest' | 'quarry' | 'field' | 'pasture' | 'mine' | 'barren';
+export type Terrain = 'forest' | 'quarry' | 'field' | 'pasture' | 'mine' | 'barren' | 'sea' | 'gold';
 /** Which resource a terrain yields (barren yields nothing). */
 export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
   forest: 'timber',
@@ -14,6 +14,8 @@ export const TERRAIN_RESOURCE: Record<Terrain, Resource | null> = {
   pasture: 'fiber',
   mine: 'ore',
   barren: null,
+  sea: null,
+  gold: null,
 };
 
 export type MapSize = 'standard' | 'large'; // standard: 2-4 players (19 hexes), large: 5-6 players (37 hexes)
@@ -68,6 +70,10 @@ export interface Board {
   edges: Edge[];
   /** Coastal trade harbours. Optional only for boards saved before harbours existed. */
   harbors?: Harbor[];
+  /** Sea mode: land hex ids per island; index 0 is the home island. */
+  islands?: number[][];
+  /** Sea mode: hex id of the sea hex where the pirate starts. */
+  pirateStart?: number;
 }
 
 // ---------- Game state ----------

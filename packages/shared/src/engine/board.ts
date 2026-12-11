@@ -3,7 +3,7 @@ import { type Rng, nextInt, seedToState, shuffle } from './rng';
 
 const SQ3 = Math.sqrt(3);
 
-export const TERRAIN_COUNTS: Record<MapSize, Record<Terrain, number>> = {
+export const TERRAIN_COUNTS: Record<MapSize, Partial<Record<Terrain, number>>> = {
   standard: { forest: 4, pasture: 4, field: 4, quarry: 3, mine: 3, barren: 1 },
   large: { forest: 8, pasture: 7, field: 7, quarry: 6, mine: 6, barren: 3 },
 };
@@ -40,11 +40,8 @@ export function hexNeighbours(board: Board, hex: number): number[] {
   return out;
 }
 
-export function generateBoard(size: MapSize, seed: number): Board {
-  if (size !== 'standard' && size !== 'large') throw new Error(`invalid map size: ${String(size)}`);
-  const radius = size === 'standard' ? 2 : 3;
-  const rng: Rng = { s: seedToState(seed) };
-
+/** Hex/vertex/edge geometry of a hexagonal board of the given radius (all hexes 'barren', no numbers). */
+export function buildGrid(radius: number): { hexes: Hex[]; vertices: Vertex[]; edges: Edge[] } {
   const hexes: Hex[] = [];
   const vertices: Vertex[] = [];
   const edges: Edge[] = [];
@@ -87,11 +84,20 @@ export function generateBoard(size: MapSize, seed: number): Board {
       hexes.push({ id, q, r, x, y, terrain: 'barren', number: null, vertices: corners });
     }
   }
+  return { hexes, vertices, edges };
+}
+
+export function generateBoard(size: MapSize, seed: number): Board {
+  if (size !== 'standard' && size !== 'large') throw new Error(`invalid map size: ${String(size)}`);
+  const radius = size === 'standard' ? 2 : 3;
+  const rng: Rng = { s: seedToState(seed) };
+
+  const { hexes, vertices, edges } = buildGrid(radius);
 
   // Terrain
   const terrainPool: Terrain[] = [];
   for (const t of Object.keys(TERRAIN_COUNTS[size]) as Terrain[]) {
-    for (let i = 0; i < TERRAIN_COUNTS[size][t]; i++) terrainPool.push(t);
+    for (let i = 0; i < (TERRAIN_COUNTS[size][t] ?? 0); i++) terrainPool.push(t);
   }
   const terrains = shuffle(rng, terrainPool);
   hexes.forEach((h, i) => {
@@ -131,12 +137,48 @@ export function coastalEdges(board: Board): number[] {
 }
 
 /**
+ * Edges with land on exactly one side (the other side sea, or off the map), ordered along the coast.
+ * `landHexes` restricts the land considered (e.g. the home island only). Each connected stretch of
+ * coast comes out contiguous, so neighbours in the list share a corner.
+ */
+export function landCoastEdges(board: Board, landHexes?: number[]): number[] {
+  const allowed = landHexes ? new Set(landHexes) : null;
+  const isLand = (h: number) => board.hexes[h]!.terrain !== 'sea' && (!allowed || allowed.has(h));
+  const coast: number[] = [];
+  for (const e of board.edges) {
+    const A = board.vertices[e.a]!;
+    const B = board.vertices[e.b]!;
+    const shared = A.hexes.filter((h) => B.hexes.includes(h));
+    const land = shared.filter(isLand).length;
+    // one side land; the other is off the map (1 shared hex) or a non-land hex
+    if (land === 1) coast.push(e.id);
+  }
+  // walk the boundary: chain edges through shared corners
+  const left = new Set(coast);
+  const out: number[] = [];
+  for (const startId of coast) {
+    if (!left.has(startId)) continue;
+    let cur = startId;
+    let corner = board.edges[cur]!.b;
+    for (;;) {
+      left.delete(cur);
+      out.push(cur);
+      const next = board.vertices[corner]!.edges.find((id) => left.has(id));
+      if (next === undefined) break;
+      const ne = board.edges[next]!;
+      corner = ne.a === corner ? ne.b : ne.a;
+      cur = next;
+    }
+  }
+  return out;
+}
+
+/**
  * Spread harbours evenly around the coast with a random start and small random shifts.
  * Two harbours never share a corner. Uses its own PRNG stream so terrain and numbers are unchanged.
  */
-export function placeHarbors(board: Board, seed: number): Harbor[] {
+export function placeHarbors(board: Board, seed: number, coast: number[] = coastalEdges(board)): Harbor[] {
   const rng: Rng = { s: seedToState(seed ^ 0x5bd1e995) };
-  const coast = coastalEdges(board);
   const counts = HARBOR_COUNTS[board.size];
   const n = counts.any + counts.specific;
   const m = coast.length;

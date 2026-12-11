@@ -25,6 +25,7 @@ export interface Names {
   piece: (p: PieceKind) => string;
   card: (c: DecreeCard) => string;
   bandit: string;
+  pirate: string;
   decree: string;
 }
 
@@ -35,6 +36,7 @@ export function makeNames(theme: ThemeDef, lang: Lang): Names {
     piece: (p) => theme.piece[p][lang],
     card: (c) => theme.card[c][lang],
     bandit: theme.bandit[lang],
+    pirate: theme.pirate[lang],
     decree: theme.decree[lang],
   };
 }

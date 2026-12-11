@@ -2,7 +2,7 @@ import type { DecreeCard, Resource, Terrain, ThemeId } from '@kervan/shared';
 
 export type Lang = 'tr' | 'en';
 export type L = Record<Lang, string>;
-export type PieceKind = 'road' | 'outpost' | 'keep';
+export type PieceKind = 'road' | 'outpost' | 'keep' | 'ship';
 
 export interface ThemeDef {
   id: ThemeId;
@@ -11,6 +11,8 @@ export interface ThemeDef {
   terrain: Record<Terrain, L>;
   piece: Record<PieceKind, L>;
   bandit: L;
+  /** Sea mode: the pirate ship that blocks sea hexes. */
+  pirate: L;
   decree: L;
   card: Record<DecreeCard, L>;
   palette: {
@@ -77,14 +79,16 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       mine: { tr: 'Maden', en: 'Mine' },
       barren: { tr: 'Bozkır', en: 'Steppe' },
       sea: { tr: 'Deniz', en: 'Sea' },
-      gold: { tr: 'Altın', en: 'Gold' },
+      gold: { tr: 'Altın Ocağı', en: 'Gold Field' },
     },
     piece: {
       road: { tr: 'Yol', en: 'Road' },
       outpost: { tr: 'Oba', en: 'Camp' },
       keep: { tr: 'Kale', en: 'Castle' },
+      ship: { tr: 'Gemi', en: 'Ship' },
     },
     bandit: { tr: 'Eşkıya', en: 'Bandit' },
+    pirate: { tr: 'Korsan', en: 'Pirate' },
     decree: { tr: 'Ferman', en: 'Decree' },
     card: {
       raider: { tr: 'Akıncı', en: 'Raider' },
@@ -95,8 +99,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       levy: { tr: 'Tekel', en: 'Corner the Market' },
     },
     palette: {
-      terrain: { forest: '#4f7a3a', quarry: '#b08d6e', field: '#e0b64a', pasture: '#9cc069', mine: '#7c7f8e', barren: '#d9c39a', sea: '#2f6f9f', gold: '#e0b020' },
-      deco: { forest: '#2f5527', quarry: '#8a6a50', field: '#b98a1f', pasture: '#f4efe2', mine: '#54576a', barren: '#b79f74', sea: '#1f4f78', gold: '#a87a10' },
+      terrain: { forest: '#4f7a3a', quarry: '#b08d6e', field: '#e0b64a', pasture: '#9cc069', mine: '#7c7f8e', barren: '#d9c39a', sea: '#2a8f8a', gold: '#d9a62a' },
+      deco: { forest: '#2f5527', quarry: '#8a6a50', field: '#b98a1f', pasture: '#f4efe2', mine: '#54576a', barren: '#b79f74', sea: '#f4ead2', gold: '#ffd84d' },
       resource: { timber: '#4f7a3a', stone: '#a07a5c', grain: '#d6a22e', fiber: '#7fae4c', ore: '#6a6e80' },
       backdrop: '#12514f',
       sea: '#1d7874',
@@ -150,15 +154,17 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       pasture: { tr: 'Keten Tarlası', en: 'Flax Field' },
       mine: { tr: 'Bakır Ocağı', en: 'Copper Pit' },
       barren: { tr: 'Kumsal', en: 'Sandbar' },
-      sea: { tr: 'Deniz', en: 'Sea' },
-      gold: { tr: 'Altın', en: 'Gold' },
+      sea: { tr: 'Lagün', en: 'Lagoon' },
+      gold: { tr: 'Altın Kumsal', en: 'Gold Beach' },
     },
     piece: {
       road: { tr: 'Yol', en: 'Road' },
       outpost: { tr: 'Bungalov', en: 'Bungalow' },
       keep: { tr: 'Liman Şehri', en: 'Harbour City' },
+      ship: { tr: 'Kano', en: 'Canoe' },
     },
     bandit: { tr: 'Korsan', en: 'Pirate' },
+    pirate: { tr: 'Kara Yelken', en: 'Black Sail' },
     decree: { tr: 'Buyruk', en: 'Edict' },
     card: {
       raider: { tr: 'Devriye', en: 'Patrol' },
@@ -169,8 +175,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       levy: { tr: 'Ambargo', en: 'Embargo' },
     },
     palette: {
-      terrain: { forest: '#3d9b6c', quarry: '#f0907a', field: '#cfe08a', pasture: '#8fb8de', mine: '#c97b4a', barren: '#f2e2b6', sea: '#2f6f9f', gold: '#e0b020' },
-      deco: { forest: '#226b47', quarry: '#c7604c', field: '#8fa84a', pasture: '#5d86b8', mine: '#8f4f28', barren: '#d1bd88', sea: '#1f4f78', gold: '#a87a10' },
+      terrain: { forest: '#3d9b6c', quarry: '#f0907a', field: '#cfe08a', pasture: '#8fb8de', mine: '#c97b4a', barren: '#f2e2b6', sea: '#2fc2c8', gold: '#f2d27a' },
+      deco: { forest: '#226b47', quarry: '#c7604c', field: '#8fa84a', pasture: '#5d86b8', mine: '#8f4f28', barren: '#d1bd88', sea: '#ffffff', gold: '#f6b81f' },
       resource: { timber: '#3d9b6c', stone: '#e27863', grain: '#a9bd4d', fiber: '#6f9fd0', ore: '#c1703f' },
       backdrop: '#0b5d78',
       sea: '#1b9bb5',
@@ -224,15 +230,17 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       pasture: { tr: 'Polimer Tesisi', en: 'Polymer Plant' },
       mine: { tr: 'Titanyum Damarı', en: 'Titanium Vein' },
       barren: { tr: 'Krater', en: 'Crater' },
-      sea: { tr: 'Deniz', en: 'Sea' },
-      gold: { tr: 'Altın', en: 'Gold' },
+      sea: { tr: 'Boşluk', en: 'Void' },
+      gold: { tr: 'Kristal Alanı', en: 'Crystal Field' },
     },
     piece: {
       road: { tr: 'Hat', en: 'Line' },
       outpost: { tr: 'Yerleşke', en: 'Habitat' },
       keep: { tr: 'Metropol', en: 'Metropolis' },
+      ship: { tr: 'Mekik', en: 'Shuttle' },
     },
     bandit: { tr: 'Yağmacı Dron', en: 'Raider Drone' },
+    pirate: { tr: 'Korsan Kruvazörü', en: 'Pirate Cruiser' },
     decree: { tr: 'Direktif', en: 'Directive' },
     card: {
       raider: { tr: 'Önleyici', en: 'Interceptor' },
@@ -243,8 +251,8 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       levy: { tr: 'Talep Emri', en: 'Requisition' },
     },
     palette: {
-      terrain: { forest: '#2fa38a', quarry: '#b8703f', field: '#7fd14f', pasture: '#b06fd8', mine: '#7f93b8', barren: '#4b4f63', sea: '#2f6f9f', gold: '#e0b020' },
-      deco: { forest: '#8ff0d8', quarry: '#7d4521', field: '#3f8a22', pasture: '#e6c2ff', mine: '#d6e2f5', barren: '#2e3142', sea: '#1f4f78', gold: '#a87a10' },
+      terrain: { forest: '#2fa38a', quarry: '#b8703f', field: '#7fd14f', pasture: '#b06fd8', mine: '#7f93b8', barren: '#4b4f63', sea: '#1a1d3d', gold: '#2b3a66' },
+      deco: { forest: '#8ff0d8', quarry: '#7d4521', field: '#3f8a22', pasture: '#e6c2ff', mine: '#d6e2f5', barren: '#2e3142', sea: '#46e0d8', gold: '#7fe9ff' },
       resource: { timber: '#2fa38a', stone: '#b8703f', grain: '#5fb832', fiber: '#a45fd0', ore: '#7f93b8' },
       backdrop: '#070914',
       sea: '#0d1126',

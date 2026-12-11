@@ -66,6 +66,11 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
                     −{owes}
                   </span>
                 )}
+                {(view.sea?.islandBonus[p.seat]?.length ?? 0) > 0 && (
+                  <span className="pl-bonus" title={t('pl.islands', { n: view.sea!.islandBonus[p.seat].length, p: 2 * view.sea!.islandBonus[p.seat].length })}>
+                    <Ico name="island" size={13} />+{2 * view.sea!.islandBonus[p.seat].length}
+                  </span>
+                )}
                 {view.longestRoute.owner === p.seat && (
                   <span className="pl-bonus" title={t('bonus.longestRoute')}>
                     <Ico name="route" size={13} />+2

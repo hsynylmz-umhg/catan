@@ -39,16 +39,22 @@ export function BuildDialog({ view, me, onClose }: Props) {
   const setMode = useStore((s) => s.setMode);
   const theme = useThemeDef();
   const upgrades = eng.upgradeVertices(view, me.seat).length;
-  const rows: { kind: BuildMode; spots: number; free?: boolean; points: number }[] = [
-    { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free: freeRoadsOf(view, me.seat) > 0, points: 0 },
+  const free = freeRoadsOf(view, me.seat) > 0;
+  const rows: { kind: Exclude<BuildMode, 'moveShip'>; spots: number; free?: boolean; points: number }[] = [
+    { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free, points: 0 },
+    // sea: ships share the caravan's free pieces with roads
+    ...(view.sea ? [{ kind: 'ship' as const, spots: eng.shipEdges(view, me.seat).length, free, points: 0 }] : []),
     { kind: 'outpost', spots: eng.outpostVertices(view, me.seat).length, points: 1 },
     { kind: 'keep', spots: upgrades, points: 2 },
   ];
+  const ship = names.piece('ship');
+  const movable = view.sea ? eng.movableShips(view, me.seat).length : 0;
+  const moveReason = view.sea?.shipMoved ? t('build.shipMoved') : movable === 0 ? t('build.noShipToMove', { ship }) : null;
   return (
     <Sheet title={t('build.title')} onClose={onClose}>
       <div className="list">
         {rows.map((row) => {
-          const left = me.piecesLeft[row.kind];
+          const left = row.kind === 'ship' ? eng.shipsLeft(view, me.seat) : me.piecesLeft[row.kind];
           const afford = row.free || eng.canAfford(view, me.seat, row.kind);
           const reason = left <= 0 ? t('build.noPieces') : !afford ? t('build.cantAfford') : row.spots === 0 ? t('build.noSpot') : null;
           const isUpgrade = row.kind === 'keep';
@@ -80,6 +86,30 @@ export function BuildDialog({ view, me, onClose }: Props) {
             </div>
           );
         })}
+        {view.sea && (
+          <div className={`list-row${moveReason ? ' dim' : ''}`}>
+            <span className="piece-ico">
+              <Ico name="ship" size={24} />
+            </span>
+            <div className="list-main">
+              <b>{t('build.moveShip', { ship })}</b>
+              <small>
+                <span>{t('build.moveShipD', { ship })}</span>
+              </small>
+              {moveReason && <small className="warn">{moveReason}</small>}
+            </div>
+            <button
+              className="btn primary"
+              disabled={!!moveReason}
+              onClick={() => {
+                setMode('moveShip');
+                onClose();
+              }}
+            >
+              {t('build.move')}
+            </button>
+          </div>
+        )}
       </div>
     </Sheet>
   );
@@ -351,6 +381,48 @@ export function DiscardDialog({ me, need }: { me: PublicPlayer; need: number }) 
           }}
         >
           {sent ? t('discard.sending') : t('discard.do')}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * Sea: a gold field produced. Every seat owing picks chooses `need` resources of any kind. Not dismissible — the
+ * turn waits for it, like a discard.
+ */
+export function GoldDialog({ me, need }: { me: PublicPlayer; need: number }) {
+  const t = useT();
+  const names = useNames();
+  const act = useStore((s) => s.act);
+  const [pick, setPick] = useState<ResourceBag>(emptyBag());
+  const [sent, setSent] = useState(false);
+  const bag = me.resources ?? emptyBag();
+  const n = bagTotal(pick);
+  const gold = names.terrain('gold');
+  useEffect(() => {
+    if (!sent) return;
+    const id = setTimeout(() => setSent(false), 4000);
+    return () => clearTimeout(id);
+  }, [sent]);
+  return (
+    <Sheet title={t('gold.title', { gold })}>
+      <p>{t('gold.text', { gold, n: need })}</p>
+      <HandPreview bag={bag} after={n > 0 ? addBag(bag, pick) : undefined} />
+      <ResourcePicker value={pick} onChange={setPick} total={need} />
+      <div className="sheet-foot">
+        <span className={`pick-count${n === need ? ' done' : ''}`} aria-live="polite">
+          {t('pick.count', { n, total: need })}
+        </span>
+        <button
+          className="btn primary"
+          disabled={n !== need || sent}
+          onClick={() => {
+            setSent(true);
+            act({ type: 'pickGold', resources: pick });
+          }}
+        >
+          {sent ? t('discard.sending') : t('gold.do')}
         </button>
       </div>
     </Sheet>

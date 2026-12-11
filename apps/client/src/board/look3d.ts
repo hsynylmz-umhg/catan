@@ -53,8 +53,8 @@ export const LOOKS: Record<ThemeId, Look3D> = {
       pasture: { top: '#86ac57', side: '#5d4a33', height: 0.22 },
       mine: { top: '#77706b', side: '#4f4a46', height: 0.34 },
       barren: { top: '#cdb48a', side: '#8e7656', height: 0.2 },
-      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 },
-      gold: { top: '#e0b020', side: '#a87a10', height: 0.22 },
+      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 }, // sea tiles are not drawn as tiles
+      gold: { top: '#d9a62a', side: '#8a6a2e', height: 0.22 },
     },
     sky: { top: '#1a2c55', horizon: '#e7a46a', glow: '#ffd29a' },
     stars: false,
@@ -93,8 +93,8 @@ export const LOOKS: Record<ThemeId, Look3D> = {
       pasture: { top: '#7cc08a', side: '#6b5a3c', height: 0.21 },
       mine: { top: '#9a6a4e', side: '#5e4030', height: 0.34 },
       barren: { top: '#f1e1b3', side: '#c9b27f', height: 0.19 },
-      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 },
-      gold: { top: '#e0b020', side: '#a87a10', height: 0.22 },
+      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 }, // sea tiles are not drawn as tiles
+      gold: { top: '#d9a62a', side: '#8a6a2e', height: 0.22 },
     },
     sky: { top: '#3c8fd1', horizon: '#bfe9f2', glow: '#ffffff' },
     stars: false,
@@ -133,8 +133,8 @@ export const LOOKS: Record<ThemeId, Look3D> = {
       pasture: { top: '#6a3f8a', side: '#2b2442', height: 0.22 },
       mine: { top: '#5c6888', side: '#2a2e44', height: 0.34 },
       barren: { top: '#3a3d52', side: '#24263a', height: 0.2 },
-      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 },
-      gold: { top: '#e0b020', side: '#a87a10', height: 0.22 },
+      sea: { top: '#2f6f9f', side: '#1f4f78', height: 0.05 }, // sea tiles are not drawn as tiles
+      gold: { top: '#2f4a7a', side: '#1c2440', height: 0.22 }, // crystal field: blue ground, cyan crystals
     },
     sky: { top: '#05040f', horizon: '#2a1650', glow: '#7a4bd8' },
     stars: true,

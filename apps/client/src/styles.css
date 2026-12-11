@@ -852,3 +852,9 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
 }
 .pick-count { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pick-count.done { color: var(--accent2-ink); }
+
+/* ---------- Seferler (sea mode) ---------- */
+.mode-badge.sea-badge { background: color-mix(in srgb, var(--sea) 55%, var(--panel)); border-color: color-mix(in srgb, var(--gold) 55%, transparent); }
+.sea-badge ~ .mode-badge { top: 46px; }
+.seg.setup-piece { grid-column: 1 / -1; justify-self: start; }
+.seg.setup-piece button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }

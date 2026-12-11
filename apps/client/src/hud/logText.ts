@@ -53,20 +53,20 @@ export function eventLine(
     case 'stole':
       return { seat: ev.seat, text: t('ev.stole', { name: nameOf(ev.seat), victim: nameOf(ev.victim) }) };
     case 'built':
-      if (ev.kind === 'ship') return { seat: ev.seat, text: t('ev.builtShip', { name: nameOf(ev.seat) }) };
+      if (ev.kind === 'ship') return { seat: ev.seat, text: t('ev.builtShip', { name: nameOf(ev.seat), ship: names.piece('ship') }) };
       return { seat: ev.seat, text: t('ev.built', { name: nameOf(ev.seat), piece: names.piece(ev.kind) }) };
     case 'shipMoved':
-      return { seat: ev.seat, text: t('ev.shipMoved', { name: nameOf(ev.seat) }) };
+      return { seat: ev.seat, text: t('ev.shipMoved', { name: nameOf(ev.seat), ship: names.piece('ship') }) };
     case 'pirateMoved':
-      return { seat: ev.seat, text: t('ev.pirateMoved', { name: nameOf(ev.seat) }) };
+      return { seat: ev.seat, text: t('ev.pirateMoved', { name: nameOf(ev.seat), pirate: names.pirate }) };
     case 'goldOwed': {
       const list = Object.entries(ev.counts)
         .map(([seat, n]) => t('ev.goldEntry', { name: nameOf(Number(seat)), n }))
         .join(', ');
-      return { seat: null, text: t('ev.goldOwed', { list }) };
+      return { seat: null, text: t('ev.goldOwed', { list, gold: names.terrain('gold') }) };
     }
     case 'goldPicked':
-      return { seat: ev.seat, text: t('ev.goldPicked', { name: nameOf(ev.seat), list: bagText(ev.resources, names) }) };
+      return { seat: ev.seat, text: t('ev.goldPicked', { name: nameOf(ev.seat), list: bagText(ev.resources, names), gold: names.terrain('gold') }) };
     case 'islandBonus':
       return { seat: ev.seat, text: t('ev.islandBonus', { name: nameOf(ev.seat) }), strong: true };
     case 'boughtCard':

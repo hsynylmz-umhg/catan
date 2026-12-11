@@ -150,11 +150,105 @@ export function PieceShape({ kind, color, gold, theme }: { kind: BuildingKind; c
   return <Shape color={color} gold={gold} />;
 }
 
+// ---------------------------------------------------------------- sea pieces (side view, waterline at y = 6)
+
+const ripple = (rx: number, space: boolean) =>
+  space ? <ellipse cx="0" cy="11" rx={rx} ry="2.6" fill="#46e0d8" opacity=".35" /> : <ellipse cx="0" cy="7.5" rx={rx} ry="2.6" fill="#fff" opacity=".35" />;
+
+/** Anatolia: small galley with one square sail and oars. */
+function Galley({ color, gold }: ShapeProps) {
+  const lo = tint(color, -0.3);
+  return (
+    <g>
+      {ripple(15, false)}
+      <path d="M-10 4l-2 6M-5 4l-2 6M0 4l-2 6M5 4l-2 6" stroke={OUTLINE} strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M-14 1.5H13.5L9.5 7.5H-10.5z" fill={color} {...line} />
+      <path d="M13.5 1.5l3-4" stroke={OUTLINE} strokeWidth="2" strokeLinecap="round" />
+      <path d="M-14 1.5Q-16.5 -3 -13 -5.5" fill="none" stroke={gold} strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M-13 3.6H12" stroke={gold} strokeWidth="1.3" />
+      <path d="M0 1.5V-15" stroke={OUTLINE} strokeWidth="2" />
+      <path d="M-7.5 -12.5Q0 -14 7.5 -12.5Q8.5 -6.5 7.5 -1Q0 -2.4 -7.5 -1Q-8.5 -6.5 -7.5 -12.5z" fill="#f3e8d0" {...line} strokeWidth="1.6" />
+      <path d="M-7.9 -7.2Q0 -8.4 7.9 -7.2" stroke={color} strokeWidth="2.6" fill="none" />
+      <path d="M-10.5 7.5H9.5" stroke={lo} strokeWidth="1.4" />
+    </g>
+  );
+}
+
+/** Archipelago: outrigger canoe with a triangular sail. */
+function Canoe({ color, gold }: ShapeProps) {
+  return (
+    <g>
+      {ripple(16, false)}
+      <path d="M-7 4.5L-6 9.5M6 4.5L5 9.5" stroke={OUTLINE} strokeWidth="1.4" />
+      <path d="M-10 9.5H10" stroke={WOOD} strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M-10 9.5H10" stroke={OUTLINE} strokeWidth=".8" strokeOpacity=".6" />
+      <path d="M-16 1Q0 4 16 1Q12 7.5 0 7.5Q-12 7.5 -16 1z" fill={color} {...line} />
+      <path d="M-12 3.4Q0 5.4 12 3.4" stroke={gold} strokeWidth="1.3" fill="none" />
+      <path d="M-1 2V-15" stroke={OUTLINE} strokeWidth="1.8" />
+      <path d="M0 -14.5Q9 -7 12 0.5L0 0.5z" fill="#fff6dc" {...line} strokeWidth="1.6" />
+      <path d="M0 -8.5Q5 -4.5 7.5 0.5" stroke={color} strokeWidth="2" fill="none" />
+    </g>
+  );
+}
+
+/** Space: shuttle hovering over its glow. */
+function Shuttle({ color, gold }: ShapeProps) {
+  const lo = tint(color, -0.3);
+  return (
+    <g>
+      {ripple(12, true)}
+      <path d="M-16 -1.5l-5 -1.4v4.6l5 -1.4z" fill="#ffb347" opacity=".9" />
+      <path d="M-5 1.5L-12 8.5H-4L3 1.5z" fill={lo} {...line} strokeWidth="1.6" />
+      <path d="M-15.5 -5.5V3H9Q16 2.5 17 -1Q15 -5 8 -5.5z" fill={color} {...line} />
+      <path d="M-15.5 -5.5L-12.5 -12H-8.5L-7.5 -5.5" fill={lo} {...line} strokeWidth="1.6" />
+      <path d="M3.5 -5.2Q8.5 -9 13 -3.4L4 -3.4z" fill={GLASS} fillOpacity=".9" {...line} strokeWidth="1.4" />
+      <path d="M-14 -.8H8" stroke={gold} strokeWidth="1.4" />
+      <path d="M-15.5 -4.5v6.5" stroke={METAL} strokeWidth="1.2" />
+    </g>
+  );
+}
+
+const SHIPS: Record<ThemeId, (p: ShapeProps) => JSX.Element> = { anatolia: Galley, archipelago: Canoe, space: Shuttle };
+
+/** A player's ship, drawn upright at a sea edge (same scale as the buildings). */
+export function ShipShape({ color, gold, theme }: { color: string; gold: string; theme: ThemeId }) {
+  const Shape = SHIPS[theme];
+  return <Shape color={color} gold={gold} />;
+}
+
+/** The pirate: tarred hull, black sails, a bone-white emblem. Fixed colours in every theme. */
+export function PirateShape({ space }: { space: boolean }) {
+  const hull = '#3a2a22';
+  const sail = '#151517';
+  const bone = '#e6dcc2';
+  return (
+    <g>
+      {ripple(18, space)}
+      <path d="M-17 0H17L12 8H-12z" fill={hull} {...line} />
+      <path d="M-17 0V-5H-10V0" fill={hull} {...line} />
+      <path d="M-15.5 2.6H14" stroke={bone} strokeWidth="1.2" />
+      <path d="M17 0l5 -5" stroke={OUTLINE} strokeWidth="2" strokeLinecap="round" />
+      <path d="M1 0V-21M-8 0V-13" stroke={OUTLINE} strokeWidth="2" />
+      <path d="M-7 -19.5Q1 -21 9 -19.5Q10 -11 9 -3Q1 -4.6 -7 -3Q-8 -11 -7 -19.5z" fill={sail} {...line} strokeWidth="1.6" />
+      <path d="M-14 -12Q-8 -13 -3 -12Q-2.5 -7.5 -3 -3.5Q-8 -4.5 -14 -3.5z" fill={sail} {...line} strokeWidth="1.4" />
+      <circle cx="1" cy="-13" r="3" fill={bone} />
+      <path d="M-2.5 -8.5L4.5 -5M4.5 -8.5L-2.5 -5" stroke={bone} strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="0" cy="-13.3" r=".8" fill={sail} />
+      <circle cx="2" cy="-13.3" r=".8" fill={sail} />
+      <path d="M1 -21l5 1.6 -5 1.4z" fill={sail} />
+    </g>
+  );
+}
+
 /** A piece drawn standalone, e.g. in the build dialog. `kind: 'road'` draws a paved strip. */
-export function PieceIcon({ kind, color, gold, theme, size = 36 }: { kind: BuildingKind | 'road'; color: string; gold: string; theme: ThemeId; size?: number }) {
+export function PieceIcon({ kind, color, gold, theme, size = 36 }: { kind: BuildingKind | 'road' | 'ship'; color: string; gold: string; theme: ThemeId; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="-18 -19 36 36" aria-hidden>
-      {kind === 'road' ? (
+      {kind === 'ship' ? (
+        <g transform="translate(0 2) scale(.95)">
+          <ShipShape color={color} gold={gold} theme={theme} />
+        </g>
+      ) : kind === 'road' ? (
         <g transform="rotate(-30)" strokeLinecap="round">
           <line x1="-13" y1="0" x2="13" y2="0" stroke={INK} strokeWidth="9.5" />
           <line x1="-13" y1="0" x2="13" y2="0" stroke={color} strokeWidth="6" />

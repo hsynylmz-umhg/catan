@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { useNames, useT } from '../hooks';
 import { BagView, Ico, ResEmblem, Star8 } from '../ui/Icons';
 import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
+import * as eng from '../engineSafe';
 
 export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | null;
 
@@ -82,8 +83,20 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
   const t = useT();
   const names = useNames();
   const mode = useStore((s) => s.mode);
+  const moveFrom = useStore((s) => s.moveFrom);
   const cur = view.players.find((p) => p.seat === view.current);
   const name = cur?.name ?? '?';
+  const sea = view.sea;
+  const ship = names.piece('ship');
+  // sea: a 7 moves the bandit (land) or the pirate (sea)
+  const bandit = sea ? `${names.bandit} / ${names.pirate}` : names.bandit;
+  const pickText = (): string | null => {
+    if (mode === 'road') return t('exp.pickRoad', { piece: names.piece('road') });
+    if (mode === 'ship') return t('exp.pickRoad', { piece: ship });
+    if (mode === 'moveShip') return moveFrom === null ? t('exp.pickShip', { ship }) : t('exp.pickShipTo', { ship });
+    if (mode) return t('exp.pickVertex', { piece: names.piece(mode) });
+    return null;
+  };
   const rush = isRush(view) ? view.rush! : null;
   const mine = !rush && !!me && view.current === me.seat && view.phase !== 'finished';
   if (view.phase === 'finished') return { mine: false, text: '' };
@@ -100,9 +113,14 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
       if (me && rush.banditMover === me.seat) return { mine, text: rush.banditStep === 'steal' ? t('exp.steal') : t('exp.moveBandit', { bandit: names.bandit }) };
       return { mine, text: rush.banditStep === 'steal' ? t('wait.steal', { name: mover }) : t('wait.moveBandit', { name: mover, bandit: names.bandit }) };
     }
-    if (mode === 'road') return { mine, text: t('exp.pickRoad', { piece: names.piece('road') }) };
-    if (mode) return { mine, text: t('exp.pickVertex', { piece: names.piece(mode) }) };
-    return { mine, text: t('exp.rush') };
+    return { mine, text: pickText() ?? t('exp.rush') };
+  }
+  if (view.phase === 'main' && view.step === 'goldPick') {
+    const gold = names.terrain('gold');
+    const myPick = me ? sea?.goldPicks[me.seat] ?? 0 : 0;
+    if (myPick > 0) return { mine, text: t('exp.goldPick', { gold, n: myPick }) };
+    const owing = view.players.filter((p) => (sea?.goldPicks[p.seat] ?? 0) > 0).map((p) => p.name);
+    return { mine, text: t('wait.goldPick', { names: owing.join(', '), gold }) };
   }
   if (view.phase === 'main' && view.step === 'roll' && room?.config.dice === 'tabletop') {
     const isHost = !!me && room.hostSeat === me.seat;
@@ -117,8 +135,10 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
       text:
         view.setup?.expecting === 'road'
           ? view.setup.lastRoad !== null && view.setup.lastRoad !== undefined
-            ? t('setup.placeRoad2', { piece: names.piece('road') })
-            : t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
+            ? t('setup.placeRoad2', { piece: sea ? `${names.piece('road')} / ${ship}` : names.piece('road') })
+            : sea
+              ? t('exp.setupRoadSea', { road: names.piece('road'), ship, outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
+              : t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
           : view.setup?.expecting === 'keep'
             ? t('setup.placeKeep', { piece: names.piece('keep') })
             : t('exp.setupOutpost', { piece: names.piece('outpost') }),
@@ -126,20 +146,21 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
   }
   if (!mine) {
     const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', goldPick: 'wait.actions', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step];
-    return { mine, text: t(key, { name, bandit: names.bandit }) };
+    return { mine, text: t(key, { name, bandit }) };
   }
   switch (view.step) {
     case 'roll':
       return { mine, text: t('exp.roll') };
     case 'moveBandit':
-      return { mine, text: t('exp.moveBandit', { bandit: names.bandit }) };
+      return { mine, text: sea ? t('exp.moveBanditSea', { bandit: names.bandit, pirate: names.pirate }) : t('exp.moveBandit', { bandit: names.bandit }) };
     case 'steal':
       return { mine, text: t('exp.steal') };
-    default:
-      if (mode === 'road') return { mine, text: t('exp.pickRoad', { piece: names.piece('road') }) };
-      if (mode) return { mine, text: t('exp.pickVertex', { piece: names.piece(mode) }) };
+    default: {
+      const pick = pickText();
+      if (pick) return { mine, text: pick };
       if (view.trade?.from === me?.seat) return { mine, text: t('exp.tradeOpen') };
       return { mine, text: t('exp.actions') };
+    }
   }
 }
 
@@ -387,6 +408,12 @@ export function Dock({
   const free = me ? freeRoadsOf(view, me.seat) : 0;
   const bargain = me ? hasBargain(view, me.seat) : false;
   const hasOffers = !!rush && Object.keys(rush.offers).length > 0;
+  // sea setup: the piece after a building may be a road or a ship; offer the switch when both are possible
+  const setupPiece =
+    !!view.sea && !!me && status.mine && view.phase === 'setup' && view.setup?.expecting === 'road' && !paused
+      ? { roads: eng.roadEdges(view, me.seat).length, ships: eng.shipEdges(view, me.seat).length }
+      : null;
+  const freePiece = view.sea ? `${names.piece('road')} / ${names.piece('ship')}` : names.piece('road');
 
   const endTurn = () => act({ type: 'endTurn' });
 
@@ -468,7 +495,20 @@ export function Dock({
             </div>
           </>
         )}
-        {!myRoll && !myActions && !locked && (
+        {setupPiece && setupPiece.roads > 0 && setupPiece.ships > 0 && (
+          <div className="seg setup-piece" role="group" aria-label={t('game.setup')}>
+            {(['road', 'ship'] as const).map((k) => {
+              const on = (mode === 'ship') === (k === 'ship');
+              return (
+                <button key={k} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setMode(k === 'ship' ? 'ship' : null)}>
+                  <Ico name={k === 'ship' ? 'ship' : 'route'} size={16} />
+                  {t(k === 'ship' ? 'setup.asShip' : 'setup.asRoad', { road: names.piece('road'), ship: names.piece('ship') })}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {!myRoll && !myActions && !locked && !(setupPiece && setupPiece.roads > 0 && setupPiece.ships > 0) && (
           <span className="actions-idle">
             <span>{view.phase === 'setup' ? t('game.setup') : rush ? t('rush.rolls', { n: rush.rolls }) : t('game.turn', { n: view.turn })}</span>
             <Star8 size={10} />
@@ -477,7 +517,7 @@ export function Dock({
         )}
         {(status.mine || rushActs) && view.phase === 'main' && (free > 0 || bargain) && (
           <span className="chips">
-            {free > 0 && <span className="chip">{t('exp.freeRoads', { piece: names.piece('road'), n: free })}</span>}
+            {free > 0 && <span className="chip">{t('exp.freeRoads', { piece: freePiece, n: free })}</span>}
             {bargain && <span className="chip">{t('exp.bargain')}</span>}
           </span>
         )}

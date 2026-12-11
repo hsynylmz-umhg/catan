@@ -92,10 +92,10 @@ export function ThemeDots() {
   );
 }
 
-export function CostCard() {
+export function CostCard({ sea = false }: { sea?: boolean }) {
   const t = useT();
   const names = useNames();
-  const rows: PieceKind[] = ['road', 'outpost', 'keep'];
+  const rows: PieceKind[] = sea ? ['road', 'ship', 'outpost', 'keep'] : ['road', 'outpost', 'keep'];
   return (
     <div className="cost-card">
       {rows.map((k) => (
@@ -112,7 +112,7 @@ export function CostCard() {
   );
 }
 
-export function RulesSummary({ target }: { target: number }) {
+export function RulesSummary({ target, sea = false }: { target: number; sea?: boolean }) {
   const t = useT();
   const names = useNames();
   const vars = {
@@ -128,6 +128,7 @@ export function RulesSummary({ target }: { target: number }) {
       {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
         <li key={i}>{t(`rules.${i}` as Key, vars)}</li>
       ))}
+      {sea && <li>{t('rules.sea', { ship: names.piece('ship'), pirate: names.pirate, gold: names.terrain('gold') })}</li>}
     </ol>
   );
 }
@@ -188,11 +189,11 @@ export function MenuDialog({ view, room, isHost, onClose }: { view: PlayerView; 
         </div>
         <details open>
           <summary>{t('menu.costs')}</summary>
-          <CostCard />
+          <CostCard sea={!!view.sea} />
         </details>
         <details>
           <summary>{t('menu.rules')}</summary>
-          <RulesSummary target={view.config.targetPoints} />
+          <RulesSummary target={view.config.targetPoints} sea={!!view.sea} />
         </details>
         <div>
           <button className="btn ghost" onClick={() => leaveHome(false)}>

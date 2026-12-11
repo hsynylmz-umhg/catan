@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import type { Terrain } from '@kervan/shared';
 import { tint } from '../themes';
-import { INK, PieceShape } from '../ui/Pieces';
+import { INK, PieceShape, PirateShape, ShipShape } from '../ui/Pieces';
 import { pips, type BoardProps } from './types';
 import { useStore } from '../store';
+import { useT } from '../hooks';
 
 const S = 60; // layout units -> svg units (hex radius)
 
@@ -62,10 +63,62 @@ function Wheat({ x, y, c, s = 1 }: { x: number; y: number; c: string; s?: number
   );
 }
 
-function TerrainArt({ terrain, fill, deco }: { terrain: Terrain; fill: string; deco: string }) {
+/** Gold field: a heap of faceted nuggets (space: a cluster of glowing crystals). */
+function GoldArt({ deco, fill, space }: { deco: string; fill: string; space: boolean }) {
+  const hi = tint(deco, 0.45);
+  const lo = tint(deco, -0.35);
+  if (space) {
+    const shard = (x: number, y: number, h: number, w: number, r: number) => (
+      <g transform={`translate(${x} ${y}) rotate(${r})`}>
+        <path d={`M0 ${-h}L${w} ${-h * 0.35}L${w * 0.7} 0H${-w * 0.7}L${-w} ${-h * 0.35}z`} fill={deco} stroke={tint(fill, -0.4)} strokeWidth="1" />
+        <path d={`M0 ${-h}L${w} ${-h * 0.35}L0 ${-h * 0.2}z`} fill={hi} opacity=".75" />
+      </g>
+    );
+    return (
+      <g>
+        <ellipse cx="-14" cy="-30" rx="22" ry="7" fill={deco} opacity=".18" />
+        {shard(-24, -26, 24, 6, -12)}
+        {shard(-12, -28, 32, 7, 4)}
+        {shard(2, -27, 20, 5, 16)}
+        {shard(30, 12, 22, 6, 10)}
+        {shard(38, 16, 14, 4, 28)}
+        {shard(-34, 30, 18, 5, -20)}
+        {shard(-24, 34, 12, 4, 6)}
+        {shard(16, 44, 16, 5, -8)}
+      </g>
+    );
+  }
+  const nug = (x: number, y: number, k: number) => (
+    <g transform={`translate(${x} ${y}) scale(${k})`}>
+      <path d="M-6 3L-7 -1L-3 -5L3 -5.5L7 -1.5L6 3z" fill={deco} stroke={lo} strokeWidth="1.1" strokeLinejoin="round" />
+      <path d="M-3 -5L3 -5.5L1 -1.5L-4 -1z" fill={hi} />
+    </g>
+  );
+  return (
+    <g>
+      <path d="M-40 -18Q-22 -44 0 -46Q22 -44 40 -18z" fill={tint(fill, -0.18)} />
+      <path d="M-28 -24L-20 -40M-6 -24L0 -44M16 -24L22 -38" stroke={tint(fill, -0.34)} strokeWidth="1.4" />
+      {nug(-22, -24, 1.1)}
+      {nug(-8, -30, 1.3)}
+      {nug(8, -26, 1.15)}
+      {nug(22, -22, 0.9)}
+      {nug(-1, -40, 0.9)}
+      {nug(-34, 26, 0.9)}
+      {nug(30, 30, 1.05)}
+      {nug(4, 42, 0.8)}
+      <path d="M-30 12l2 -4 2 4 -2 4zM34 6l1.5 -3 1.5 3 -1.5 3zM-6 32l1.5 -3 1.5 3 -1.5 3z" fill="#fff" opacity=".8" />
+    </g>
+  );
+}
+
+function TerrainArt({ terrain, fill, deco, space = false }: { terrain: Terrain; fill: string; deco: string; space?: boolean }) {
   const hi = tint(deco, 0.35);
   const dark = tint(fill, -0.22);
   switch (terrain) {
+    case 'gold':
+      return <GoldArt deco={deco} fill={fill} space={space} />;
+    case 'sea':
+      return null;
     case 'forest':
       return (
         <g>
@@ -273,6 +326,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
   const colorOf = (seat: number) => view.players.find((p) => p.seat === seat)?.color ?? '#888';
   const gold = theme.ui.gold;
   const lang = useStore((st) => st.settings.lang);
+  const tr = useT();
   const harbors = useMemo(
     () =>
       (board.harbors ?? []).flatMap((h) => {
@@ -280,7 +334,9 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
         if (!e) return [];
         const A = board.vertices[e.a];
         const B = board.vertices[e.b];
-        const hexId = A.hexes.find((x) => B.hexes.includes(x));
+        // the land side of the edge (on a sea map both sides are on the board)
+        const shared = A.hexes.filter((x) => B.hexes.includes(x));
+        const hexId = shared.find((x) => board.hexes[x].terrain !== 'sea') ?? shared[0];
         if (hexId === undefined) return [];
         const C = board.hexes[hexId];
         const mx = (A.x + B.x) / 2;
@@ -294,6 +350,37 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
   );
   const space = pal.stars;
   const hot = (n: number | null) => n === 6 || n === 8;
+  const sea = view.sea;
+  const land = useMemo(() => board.hexes.filter((h) => h.terrain !== 'sea'), [board]);
+  const water = useMemo(() => board.hexes.filter((h) => h.terrain === 'sea'), [board]);
+
+  /** Where a ship sits: the edge midpoint, nudged off the coast into the water. */
+  const shipSpot = (eid: number) => {
+    const e = board.edges[eid];
+    const A = board.vertices[e.a];
+    const B = board.vertices[e.b];
+    const mx = (A.x + B.x) / 2;
+    const my = (A.y + B.y) / 2;
+    const side = A.hexes.filter((x) => B.hexes.includes(x)).map((x) => board.hexes[x]);
+    const wet = side.find((h) => h.terrain === 'sea');
+    const dry = side.find((h) => h.terrain !== 'sea');
+    if (!wet || !dry) return { x: mx * S, y: my * S };
+    const k = 0.16 / (Math.hypot(wet.x - mx, wet.y - my) || 1);
+    return { x: (mx + (wet.x - mx) * k) * S, y: (my + (wet.y - my) * k) * S };
+  };
+
+  // Small islands: a "+2" badge out in the water beside each, with a dot per player who already got it.
+  const islandBadges = useMemo(
+    () =>
+      (board.islands ?? []).flatMap((hexes, i) => {
+        if (i === 0 || hexes.length === 0) return [];
+        // just past the island's outermost tile, on the side facing away from the board centre
+        const far = hexes.map((h) => board.hexes[h]).reduce((a, h) => (Math.hypot(h.x, h.y) > Math.hypot(a.x, a.y) ? h : a));
+        const len = Math.hypot(far.x, far.y) || 1;
+        return [{ i, x: (far.x + (far.x / len) * 1.3) * S, y: (far.y + (far.y / len) * 1.3) * S }];
+      }),
+    [board],
+  );
 
   let builtPos: { x: number; y: number } | null = null;
   if (lastBuilt) {
@@ -365,31 +452,48 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
         {/* coast: foam, sand, then the slab under the tiles */}
         {!space && (
           <g fill="none" stroke="#fff" strokeLinejoin="round" opacity=".16">
-            {board.hexes.map((h) => (
+            {land.map((h) => (
               <polygon key={h.id} points={hexPoints(h.vertices)} strokeWidth="58" />
             ))}
           </g>
         )}
+        {/* open water inside the map (sea mode): a faint hex grid so ship edges and the pirate's tile read */}
+        {water.length > 0 && (
+          <g strokeLinejoin="round">
+            {water.map((h) => (
+              <polygon
+                key={h.id}
+                points={hexPoints(h.vertices, h.x * S, h.y * S, 0.97)}
+                fill={pal.terrain.sea}
+                fillOpacity={space ? 0.35 : 0.22}
+                stroke={space ? pal.deco.sea : '#fff'}
+                strokeOpacity={space ? 0.28 : 0.2}
+                strokeWidth="1.6"
+                strokeDasharray={space ? '3 5' : undefined}
+              />
+            ))}
+          </g>
+        )}
         <g fill={pal.base} stroke={space ? tint(pal.base, 0.15) : pal.base} strokeWidth="30" strokeLinejoin="round">
-          {board.hexes.map((h) => (
+          {land.map((h) => (
             <polygon key={h.id} points={hexPoints(h.vertices)} />
           ))}
         </g>
         {space && (
           <g fill="none" stroke={gold} strokeWidth="3" strokeLinejoin="round" opacity=".5" filter={ref('glow')}>
-            {board.hexes.map((h) => (
+            {land.map((h) => (
               <polygon key={h.id} points={hexPoints(h.vertices)} strokeWidth="32" />
             ))}
           </g>
         )}
         <g fill={tint(pal.base, -0.3)}>
-          {board.hexes.map((h) => (
+          {land.map((h) => (
             <polygon key={h.id} points={hexPoints(h.vertices)} />
           ))}
         </g>
 
         {/* tiles */}
-        {board.hexes.map((h) => {
+        {land.map((h) => {
           const fill = pal.terrain[h.terrain];
           const hx = h.x * S;
           const hy = h.y * S;
@@ -402,7 +506,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
               </clipPath>
               <g clipPath={ref(`hex${h.id}`)}>
                 <g transform={`translate(${hx} ${hy})${h.id % 2 ? ' scale(-1 1)' : ''}`}>
-                  <TerrainArt terrain={h.terrain} fill={fill} deco={pal.deco[h.terrain]} />
+                  <TerrainArt terrain={h.terrain} fill={fill} deco={pal.deco[h.terrain]} space={space} />
                 </g>
                 <polygon points={pts} fill={ref('light')} />
               </g>
@@ -480,6 +584,50 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
             </g>
           );
         })}
+
+        {/* ships: a wake along the edge, the boat upright on it */}
+        {sea &&
+          Object.entries(sea.ships).map(([eid, seat]) => {
+            const n = Number(eid);
+            if (!board.edges[n]) return null;
+            const c = colorOf(seat);
+            const p = shipSpot(n);
+            return (
+              <g key={`s${eid}`}>
+                <line {...edgeLine(n, 0.12)} stroke={c} strokeWidth="3.2" strokeLinecap="round" strokeDasharray="1 6" opacity=".9" />
+                <g transform={`translate(${p.x} ${p.y - 3}) scale(1.02)`} filter={ref('shadow')}>
+                  <ShipShape color={c} gold={gold} theme={theme.id} />
+                </g>
+              </g>
+            );
+          })}
+
+        {/* pirate: a black-sailed raider on its sea tile */}
+        {sea && board.hexes[sea.pirate] && (
+          <g transform={`translate(${board.hexes[sea.pirate].x * S} ${board.hexes[sea.pirate].y * S + 4}) scale(1.15)`} filter={ref('shadow')}>
+            <title>{theme.pirate[lang]}</title>
+            <PirateShape space={space} />
+          </g>
+        )}
+
+        {/* island bonus badges */}
+        {sea &&
+          islandBadges.map((b) => {
+            const got = view.players.filter((p) => sea.islandBonus[p.seat]?.includes(b.i));
+            return (
+              <g key={`ib${b.i}`} transform={`translate(${b.x} ${b.y})`} filter={ref('shadow')}>
+                <title>{tr('map.islandBonus')}</title>
+                <circle r="16" fill={tint(gold, -0.45)} />
+                <circle r="14.6" fill={pal.token} stroke={gold} strokeWidth="2.2" />
+                <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill={pal.tokenInk}>
+                  +2
+                </text>
+                {got.map((p, k) => (
+                  <circle key={p.seat} cx={(k - (got.length - 1) / 2) * 9} cy="19" r="4" fill={p.color} stroke={INK} strokeWidth="1.4" />
+                ))}
+              </g>
+            );
+          })}
 
         {/* bandit: a hooded rider of the steppe */}
         {board.hexes[view.bandit] && (

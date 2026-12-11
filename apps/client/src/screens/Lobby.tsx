@@ -36,6 +36,8 @@ export function Lobby({ room }: { room: RoomInfo }) {
     }
   };
   const rushOn = room.config.variant === 'rush';
+  const seaOn = room.config.variant === 'sea';
+  const [minTarget, maxTarget] = seaOn ? [10, 16] : [8, 14];
   const rushCfg = room.config.rush ?? DEFAULT_RUSH;
   const cfg = (c: Partial<RoomInfo['config']>) => send({ t: 'config', config: c });
 
@@ -163,7 +165,8 @@ export function Lobby({ room }: { room: RoomInfo }) {
                         className={room.config.mapSize === s ? 'on' : ''}
                         aria-pressed={room.config.mapSize === s}
                         disabled={!isHost}
-                        onClick={() => cfg({ mapSize: s, targetPoints: s === 'standard' ? 10 : 11 })}
+                        // sea keeps its own target (the server's default is 14 for both sizes)
+                        onClick={() => cfg(seaOn ? { mapSize: s } : { mapSize: s, targetPoints: s === 'standard' ? 10 : 11 })}
                       >
                         {t(s === 'standard' ? 'lobby.standard' : 'lobby.large')}
                       </button>
@@ -176,7 +179,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     <button
                       className="step-btn"
                       aria-label={`${t('lobby.target')} −1`}
-                      disabled={!isHost || room.config.targetPoints <= 8}
+                      disabled={!isHost || room.config.targetPoints <= minTarget}
                       onClick={() => cfg({ targetPoints: room.config.targetPoints - 1 })}
                     >
                       −
@@ -185,7 +188,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     <button
                       className="step-btn"
                       aria-label={`${t('lobby.target')} +1`}
-                      disabled={!isHost || room.config.targetPoints >= 14}
+                      disabled={!isHost || room.config.targetPoints >= maxTarget}
                       onClick={() => cfg({ targetPoints: room.config.targetPoints + 1 })}
                     >
                       +
@@ -195,8 +198,8 @@ export function Lobby({ room }: { room: RoomInfo }) {
                 <div className="field">
                   <span id="mode-label">{t('lobby.mode')}</span>
                   <div className="dice-opts" role="radiogroup" aria-labelledby="mode-label">
-                    {(['classic', 'rush'] as const).map((m) => {
-                      const on = (m === 'rush') === rushOn;
+                    {(['classic', 'rush', 'sea'] as const).map((m) => {
+                      const on = m === (room.config.variant ?? 'classic');
                       return (
                         <button
                           key={m}
@@ -204,20 +207,21 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
                           disabled={!isHost}
-                          onClick={() => !on && cfg(m === 'rush' ? { variant: 'rush', dice: 'digital', rush: rushCfg } : { variant: 'classic' })}
+                          onClick={() => !on && cfg(m === 'rush' ? { variant: 'rush', dice: 'digital', rush: rushCfg } : { variant: m })}
                         >
                           <span className="dice-opt-ico" aria-hidden>
-                            <Ico name={m === 'rush' ? 'end' : 'star'} size={20} />
+                            <Ico name={m === 'rush' ? 'end' : m === 'sea' ? 'ship' : 'star'} size={20} />
                           </span>
                           <span className="dice-opt-text">
-                            <b>{t(m === 'rush' ? 'lobby.modeRush' : 'lobby.modeClassic')}</b>
-                            <small>{t(m === 'rush' ? 'lobby.modeRushD' : 'lobby.modeClassicD')}</small>
+                            <b>{t(m === 'rush' ? 'lobby.modeRush' : m === 'sea' ? 'lobby.modeSea' : 'lobby.modeClassic')}</b>
+                            <small>{t(m === 'rush' ? 'lobby.modeRushD' : m === 'sea' ? 'lobby.modeSeaD' : 'lobby.modeClassicD', { ship: names.piece('ship') })}</small>
                           </span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
+                {seaOn && <p className="muted small">{t('lobby.seaTarget')}</p>}
                 {rushOn && (
                   <>
                     <div className="field">

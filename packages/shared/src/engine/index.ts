@@ -5,6 +5,7 @@
 //   game.ts   — createGame, applyAction (the rules state machine)
 //   rush.ts   — rushRoll, rushAutoBandit, rushPaused (RUSH dice clock, called by the server)
 //   rules.ts  — read-only helpers that work on GameState and PlayerView
+//   sea/      — Seferler (sea mode): island maps, ship placement and moving helpers
 //   view.ts   — getView (redaction), totalPoints
 //   rng.ts    — mulberry32 PRNG (state lives in GameState.rng)
 
@@ -13,6 +14,7 @@ export type { ApplyResult } from './game';
 
 export { generateBoard, coastalEdges, landCoastEdges, placeHarbors } from './board';
 export { generateSeaBoard } from './sea/maps';
+export { validShipEdges, movableShips, shipTargets, shipsLeft, edgeKind, hexEdges } from './sea/rules';
 export { createGame, applyAction } from './game';
 export { rushRoll, rushAutoBandit, rushPaused } from './rush';
 export { getView, totalPoints } from './view';

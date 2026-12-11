@@ -9,7 +9,7 @@ import type { ThemeDef } from '../themes';
 import { LOOKS, type Look3D } from './look3d';
 import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, rng, type PropKind } from './decor3d';
 import { edgeFooting, vertexFooting } from './footing';
-import { SpaceDock, ThemedPiece } from './Models3D';
+import { GoldDeco, PirateShip, SpaceDock, ThemedPiece, ThemedShip } from './Models3D';
 import { pips, type Highlights, type PickKind } from './types';
 import { useStore, type LastBuilt } from '../store';
 
@@ -18,7 +18,7 @@ const SQ3 = Math.sqrt(3);
 export const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface SceneProps {
-  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'>;
+  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'> & { sea?: PlayerView['sea'] };
   theme: ThemeDef;
   highlights: Highlights;
   onPick: (kind: PickKind, id: number) => void;
@@ -28,6 +28,16 @@ export interface SceneProps {
 
 // ---------------------------------------------------------------- helpers
 const tileTop = (L: Look3D, h: Hex) => PLATE + L.terrain[h.terrain].height + ((h.id * 7) % 3) * 0.008;
+/** Sea mode: height of the water surface pieces float on (space: the lanes ships hover over). */
+const waterY = (L: Look3D) => (L.sea ? -0.012 : 0.1);
+const isLand = (h: Hex) => h.terrain !== 'sea';
+const HEX_DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+
+/** Land hexes with water (or the board's rim) on at least one side. */
+function coastHexes(board: Board): Hex[] {
+  const at = new Map(board.hexes.map((h) => [`${h.q},${h.r}`, h]));
+  return board.hexes.filter((h) => isLand(h) && HEX_DIRS.some(([dq, dr]) => { const n = at.get(`${h.q + dq},${h.r + dr}`); return !n || !isLand(n); }));
+}
 
 function boardRadius(board: Board) {
   let m = 0;
@@ -98,12 +108,15 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
   const data = useMemo(() => {
     const r = rng(board.hexes.length * 131 + 7);
     const deep = L.sea ? -0.9 : -0.55;
+    // sea mode: islands in open water, so only land tiles get a plate and there is no outer coast ring
+    const seaMap = board.hexes.some((h) => !isLand(h));
+    const landHexes = board.hexes.filter(isLand);
     // plate under every tile, plus a ring (or two) of coast tiles
     const plate: THREE.Matrix4[] = [];
     const coast: { x: number; z: number; top: number }[] = [];
-    for (const h of board.hexes) plate.push(new THREE.Matrix4().makeTranslation(h.x, 0, h.y));
+    for (const h of landHexes) plate.push(new THREE.Matrix4().makeTranslation(h.x, 0, h.y));
     const openWater = harborSpots(board).map((h) => h.out);
-    for (let q = -R - 1; q <= R + 1; q++)
+    if (!seaMap) for (let q = -R - 1; q <= R + 1; q++)
       for (let s = -R - 1; s <= R + 1; s++) {
         const d = (Math.abs(q) + Math.abs(s) + Math.abs(-q - s)) / 2;
         if (d !== R + 1) continue;
@@ -115,7 +128,7 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
         coast.push({ x, z, top: L.sea ? 0.02 : -0.02 - r() * 0.25 });
       }
     const tiles = new Map<string, THREE.Matrix4[]>();
-    for (const h of board.hexes) {
+    for (const h of landHexes) {
       const key = h.terrain;
       if (!tiles.has(key)) tiles.set(key, []);
       tiles.get(key)!.push(new THREE.Matrix4().makeTranslation(h.x, tileTop(L, h) - (PLATE + L.terrain[h.terrain].height), h.y));
@@ -136,7 +149,7 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
     // stalactites under a floating island
     const spikes: THREE.Matrix4[] = [];
     if (!L.sea)
-      for (const p of [...board.hexes.map((h) => ({ x: h.x, z: h.y })), ...coast]) {
+      for (const p of [...landHexes.map((h) => ({ x: h.x, z: h.y })), ...coast]) {
         for (let i = 0; i < 2; i++) {
           const len = 0.5 + r() * 1.6 * (1 - Math.hypot(p.x, p.z) / (R * 2.6 + 3));
           spikes.push(
@@ -169,8 +182,8 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
     const foam: THREE.Matrix4[] = [];
     if (L.sea) {
       for (const c of coast) foam.push(new THREE.Matrix4().makeTranslation(c.x, 0.004, c.z));
-      for (const h of board.hexes)
-        if ((Math.abs(h.q) + Math.abs(h.r) + Math.abs(-h.q - h.r)) / 2 === R) foam.push(new THREE.Matrix4().makeTranslation(h.x, 0.004, h.y));
+      const shore = seaMap ? coastHexes(board) : board.hexes.filter((h) => (Math.abs(h.q) + Math.abs(h.r) + Math.abs(-h.q - h.r)) / 2 === R);
+      for (const h of shore) foam.push(new THREE.Matrix4().makeTranslation(h.x, 0.004, h.y));
     }
     return { plate, tiles, tileGeo, plateGeo, coastGeo, coastMats, spikes, coastProps, foam };
   }, [board, L, R]);
@@ -430,7 +443,9 @@ function harborSpots(board: Board): HarborSpot[] {
     if (!e) return [];
     const A = board.vertices[e.a];
     const B = board.vertices[e.b];
-    const hexId = A.hexes.find((x) => B.hexes.includes(x));
+    // the land side of the edge (on a sea map both sides are on the board)
+    const shared = A.hexes.filter((x) => B.hexes.includes(x));
+    const hexId = shared.find((x) => isLand(board.hexes[x])) ?? shared[0];
     if (hexId === undefined) return [];
     const C = board.hexes[hexId];
     const mid: [number, number] = [(A.x + B.x) / 2, (A.y + B.y) / 2];
@@ -791,6 +806,170 @@ function Bandit({ target, L }: { target: [number, number, number]; L: Look3D }) 
   );
 }
 
+// ---------------------------------------------------------------- sea mode
+const SHIP_SCALE = 1.4;
+
+/** Ship on edge `e`: the midpoint (nudged off a coast into the water) and the yaw that lays the bow along the edge. */
+function shipPose(board: Board, e: number) {
+  const E = board.edges[e];
+  const a = board.vertices[E.a];
+  const b = board.vertices[E.b];
+  let x = (a.x + b.x) / 2;
+  let z = (a.y + b.y) / 2;
+  const side = a.hexes.filter((h) => b.hexes.includes(h)).map((h) => board.hexes[h]);
+  const wet = side.find((h) => !isLand(h));
+  if (wet && side.some(isLand)) {
+    const len = Math.hypot(wet.x - x, wet.y - z) || 1;
+    x += ((wet.x - x) / len) * 0.24;
+    z += ((wet.y - z) / len) * 0.24;
+  }
+  // models face +Z; yaw so +Z points from a to b
+  return { x, z, rot: Math.atan2(b.x - a.x, b.y - a.y) };
+}
+
+/** Gentle roll on the waves (space: a slow hover). */
+function Bob({ children, seed, hover }: { children: ReactNode; seed: number; hover: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const t = TIME.value + seed * 1.7;
+    g.position.y = Math.sin(t * (hover ? 1.4 : 1.1)) * (hover ? 0.025 : 0.01);
+    g.rotation.z = hover ? 0 : Math.sin(t * 0.9) * 0.05;
+    g.rotation.x = hover ? 0 : Math.sin(t * 0.7) * 0.03;
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+/** Procedural stand-in while a ship model loads (or if it fails): hull plus sail. */
+function ShipFallback({ body, dark }: { body: THREE.Material; dark: THREE.Material }) {
+  return (
+    <group>
+      <mesh material={body} position={[0, 0.05, 0]} scale={[0.16, 0.08, 0.42]} castShadow>
+        <boxGeometry args={[1, 1, 1]} />
+      </mesh>
+      <mesh material={dark} position={[0, 0.2, 0]} castShadow>
+        <cylinderGeometry args={[0.008, 0.008, 0.26, 5]} />
+      </mesh>
+      <mesh material={body} position={[0, 0.22, 0.01]} scale={[0.2, 0.16, 0.01]} castShadow>
+        <boxGeometry args={[1, 1, 1]} />
+      </mesh>
+    </group>
+  );
+}
+
+const PIRATE_FALLBACK = (
+  <group>
+    <mesh position={[0, 0.05, 0]} scale={[0.2, 0.09, 0.5]} castShadow>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#3a2a22" roughness={0.8} />
+    </mesh>
+    <mesh position={[0, 0.26, 0]} scale={[0.26, 0.22, 0.01]} castShadow>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color="#151517" roughness={0.9} />
+    </mesh>
+  </group>
+);
+
+/** The pirate glides to its new sea tile, like the bandit. */
+function Pirate({ target, hover }: { target: [number, number, number]; hover: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  const pos = useRef(new THREE.Vector3(...target));
+  useFrame((_, dt) => {
+    const g = ref.current;
+    if (!g) return;
+    const tgt = new THREE.Vector3(...target);
+    const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 2.5);
+    const dx = tgt.x - pos.current.x;
+    const dz = tgt.z - pos.current.z;
+    if (Math.hypot(dx, dz) > 0.05) g.rotation.y = Math.atan2(dx, dz);
+    pos.current.lerp(tgt, k);
+    g.position.copy(pos.current);
+    g.position.y += Math.sin(TIME.value * (hover ? 1.2 : 0.9)) * (hover ? 0.03 : 0.012);
+  });
+  return (
+    <group ref={ref} position={target} rotation={[0, 0.7, 0]}>
+      <group scale={1.6}>
+        <PirateShip fallback={PIRATE_FALLBACK} />
+      </group>
+    </group>
+  );
+}
+
+/** Faint outlines on the open water so sea tiles (ship edges, pirate targets) read; space: glowing lanes. */
+function SeaGrid({ board, L }: { board: Board; L: Look3D }) {
+  const data = useMemo(() => {
+    const water = board.hexes.filter((h) => !isLand(h));
+    if (water.length === 0) return null;
+    const pts: number[] = [];
+    const y = L.sea ? 0.006 : 0.0;
+    for (const h of water) {
+      for (let k = 0; k < 6; k++) {
+        const a = board.vertices[h.vertices[k]];
+        const b = board.vertices[h.vertices[(k + 1) % 6]];
+        const sh = 0.94; // a little inside the hex so neighbours' lines don't double up
+        pts.push(h.x + (a.x - h.x) * sh, y, h.y + (a.y - h.y) * sh, h.x + (b.x - h.x) * sh, y, h.y + (b.y - h.y) * sh);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const discs = water.map((h) => new THREE.Matrix4().makeTranslation(h.x, y - 0.002, h.y));
+    return { geo, discs };
+  }, [board, L]);
+  const mats = useMemo(
+    () => ({
+      line: new THREE.LineBasicMaterial({ color: L.sea ? '#ffffff' : L.glow, transparent: true, opacity: L.sea ? 0.16 : 0.35, depthWrite: false }),
+      disc: new THREE.MeshBasicMaterial({ color: L.glow, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }),
+    }),
+    [L],
+  );
+  const discGeo = useMemo(() => new THREE.CircleGeometry(0.93, 6, Math.PI / 6).rotateX(-Math.PI / 2), []);
+  if (!data) return null;
+  return (
+    <group>
+      <lineSegments geometry={data.geo} material={mats.line} />
+      {!L.sea && <Instanced geo={discGeo} mat={mats.disc} mats={data.discs} cast={false} receive={false} />}
+    </group>
+  );
+}
+
+/** Gold fields: two heaps of nuggets per tile (space: crystal clusters), clear of the medallion. */
+function GoldFields({ board, L, space }: { board: Board; L: Look3D; space: boolean }) {
+  const spots = useMemo(
+    () =>
+      board.hexes
+        .filter((h) => h.terrain === 'gold')
+        .flatMap((h) => {
+          const r = rng(h.id * 313 + 5);
+          const a = r() * Math.PI * 2;
+          return [0, 1].map((k) => ({
+            key: `${h.id}-${k}`,
+            pos: [h.x + Math.cos(a + k * 2.6) * 0.56, tileTop(L, h), h.y + Math.sin(a + k * 2.6) * 0.56] as [number, number, number],
+            rot: r() * Math.PI * 2,
+            s: k === 0 ? 1.5 : 1.15,
+          }));
+        }),
+    [board, L],
+  );
+  const fallbackMat = useMemo(() => new THREE.MeshStandardMaterial({ color: space ? '#7fe9ff' : '#f2c232', metalness: 0.3, roughness: 0.35, flatShading: true }), [space]);
+  return (
+    <>
+      {spots.map((p) => (
+        <group key={p.key} position={p.pos} rotation={[0, p.rot, 0]} scale={p.s}>
+          <GoldDeco
+            tint={space ? '#7fe9ff' : null}
+            fallback={
+              <mesh material={fallbackMat} position={[0, 0.05, 0]} castShadow>
+                <icosahedronGeometry args={[0.07, 0]} />
+              </mesh>
+            }
+          />
+        </group>
+      ))}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- highlights
 const HL = {
   ring: new THREE.TorusGeometry(0.17, 0.03, 8, 32),
@@ -864,7 +1043,7 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
         const h = board.hexes[id];
         if (!h) return null;
         return (
-          <group key={`h${id}`} position={[h.x, tileTop(L, h) + 0.04, h.y]} onClick={click('hex', id)}>
+          <group key={`h${id}`} position={[h.x, (isLand(h) ? tileTop(L, h) : waterY(L)) + 0.04, h.y]} onClick={click('hex', id)}>
             <mesh geometry={HL.hexRing} material={mats.glow} rotation={[-Math.PI / 2, 0, 0]} />
             <mesh geometry={HL.hHit} material={HIT_MAT} position={[0, 0.2, 0]} />
           </group>
@@ -964,9 +1143,11 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
     for (const v of board.vertices) m = Math.max(m, Math.abs(v.x), Math.abs(v.y));
     return m + 0.6;
   }, [board]);
-  const apo = 1.5 * (R + 1) + 0.75;
+  // sea maps: the outer ring of open water darkens towards the deep
+  const apo = board.hexes.some((h) => !isLand(h)) ? 1.5 * (R - 1) + 0.75 : 1.5 * (R + 1) + 0.75;
 
-  const tops = useMemo(() => board.hexes.map((h) => tileTop(L, h)), [board, L]);
+  // Sea tiles have no land top (NaN), so footing() puts coastal pieces on the land beside them.
+  const tops = useMemo(() => board.hexes.map((h) => (isLand(h) ? tileTop(L, h) : NaN)), [board, L]);
   const vTop = (v: number) => vertexFooting(board, tops, v).top;
   const eTop = (id: number) => edgeFooting(board, tops, id).top;
 
@@ -1012,6 +1193,8 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
       <Props groups={decor} L={L} />
       <Medallions board={board} L={L} />
       <Harbors board={board} L={L} theme={theme} lang={lang} vTop={vTop} />
+      <SeaGrid board={board} L={L} />
+      <GoldFields board={board} L={L} space={theme.id === 'space'} />
 
       {Object.entries(view.roads).map(([id, seat]) => {
         const n = Number(id);
@@ -1074,6 +1257,27 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
           </group>
         );
       })}
+
+      {view.sea &&
+        Object.entries(view.sea.ships).map(([id, seat]) => {
+          const n = Number(id);
+          if (!board.edges[n]) return null;
+          const p = shipPose(board, n);
+          const anim = lastBuilt?.kind === 'edge' && lastBuilt.id === n;
+          return (
+            <Drop key={`s${id}`} animate={anim} position={[p.x, waterY(L), p.z]} rotation={[0, p.rot, 0]}>
+              <Bob seed={n} hover={!L.sea}>
+                <group scale={SHIP_SCALE}>
+                  <ThemedShip theme={theme.id} color={colorOf(seat)} fallback={<ShipFallback body={bodyOf(seat)} dark={pm.dark} />} />
+                </group>
+              </Bob>
+            </Drop>
+          );
+        })}
+
+      {view.sea && board.hexes[view.sea.pirate] && mode === 'game' && (
+        <Pirate target={[board.hexes[view.sea.pirate].x, waterY(L), board.hexes[view.sea.pirate].y]} hover={!L.sea} />
+      )}
 
       {banditTarget && mode === 'game' && <Bandit target={banditTarget} L={L} />}
 

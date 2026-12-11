@@ -105,11 +105,15 @@ describe('themed piece models', () => {
     expect(gold).toContain('gold');
   });
 
-  it.each(SHIPS)('%s lies along Z, bow at +Z (longer than it is wide)', (f) => {
+  // The bow's direction (+Z) cannot be read from bounds (the canoe is double-ended); it is fixed by construction
+  // in tools/models/build_models.py. Here: the hull lies along Z and is centred on it, so the client can turn it
+  // along an edge about the edge's midpoint.
+  it.each(SHIPS)('%s lies along Z (longer than it is wide) and is centred on z', (f) => {
     const { json } = readGlb(`apps/client/public/models/${f}`);
     const pos = json.meshes[0].primitives.map((p) => json.accessors[p.attributes.POSITION]);
-    const size = [0, 2].map((i) => Math.max(...pos.map((a) => a.max![i])) - Math.min(...pos.map((a) => a.min![i])));
-    expect(size[1]).toBeGreaterThan(size[0] * 1.3);
-    expect(Math.max(...pos.map((a) => a.max![2]))).toBeGreaterThan(0.15);
+    const lo = [0, 2].map((i) => Math.min(...pos.map((a) => a.min![i])));
+    const hi = [0, 2].map((i) => Math.max(...pos.map((a) => a.max![i])));
+    expect(hi[1] - lo[1]).toBeGreaterThan((hi[0] - lo[0]) * 1.3);
+    expect(Math.abs(lo[1] + hi[1]) / 2).toBeLessThan(0.03);
   });
 });

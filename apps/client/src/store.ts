@@ -13,11 +13,12 @@ import type {
 } from '@kervan/shared';
 import { findSeat, loadSettings, removeSeat, saveSeat, saveSettings, type Settings } from './storage';
 import { blip, setMuted } from './sound';
-import { makeDemo } from './demo';
+import { demoSeaAct, makeDemo } from './demo';
 import type { Key, Vars } from './i18n';
 
 export type Conn = 'idle' | 'connecting' | 'open' | 'reconnecting';
-export type BuildMode = 'road' | 'outpost' | 'keep';
+/** What a board pick does. Sea: 'ship' builds a ship, 'moveShip' picks a ship and then its new edge (see `moveFrom`). */
+export type BuildMode = 'road' | 'outpost' | 'keep' | 'ship' | 'moveShip';
 export interface Toast {
   id: number;
   kind: 'error' | 'info';
@@ -70,6 +71,9 @@ interface Store {
 
   mode: BuildMode | null;
   setMode: (m: BuildMode | null) => void;
+  /** Sea, mode 'moveShip': the ship (edge id) picked up, waiting for its new edge. */
+  moveFrom: number | null;
+  setMoveFrom: (edge: number | null) => void;
   lastBuilt: LastBuilt | null;
   diceTick: number;
 
@@ -132,7 +136,7 @@ export const useStore = create<Store>((set, get) => {
   const resetRoom = () =>
     set({
       conn: 'idle', replaced: false, code: null, seat: null, pending: null, room: null, view: null, chat: [], log: [], rushClock: null,
-      mode: null, lastBuilt: null, panelOpen: false, unreadChat: 0, unreadLog: 0,
+      mode: null, moveFrom: null, lastBuilt: null, panelOpen: false, unreadChat: 0, unreadLog: 0,
     });
 
   const goHome = () => {
@@ -155,14 +159,15 @@ export const useStore = create<Store>((set, get) => {
       if (ev.type === 'rolled') {
         patch.diceTick = st.diceTick + 1;
         blip('dice');
-      } else if (ev.type === 'built') {
-        patch.lastBuilt = 'edge' in ev ? { kind: 'edge', id: ev.edge, at: now } : { kind: 'vertex', id: ev.vertex, at: now };
+      } else if (ev.type === 'built' || ev.type === 'shipMoved') {
+        patch.lastBuilt = ev.type === 'shipMoved' ? { kind: 'edge', id: ev.to, at: now } : 'edge' in ev ? { kind: 'edge', id: ev.edge, at: now } : { kind: 'vertex', id: ev.vertex, at: now };
         blip('build');
         clearTimeout(builtTimer);
         builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);
       } else if ((ev.type === 'turnStarted' || ev.type === 'banditTurn') && ev.seat === view.you) blip('turn');
       else if (ev.type === 'tradeOffered' && ev.seat !== view.you) blip('trade');
       else if (ev.type === 'tradeCompleted') blip('trade');
+      else if (ev.type === 'goldOwed' && view.you !== null && (ev.counts[view.you] ?? 0) > 0) blip('turn');
       else if (ev.type === 'gameWon') blip('win');
     }
     set(patch);
@@ -186,7 +191,7 @@ export const useStore = create<Store>((set, get) => {
           view: msg.view,
           chat: msg.chat,
           log: msg.log,
-          ...(fresh ? { mode: null, lastBuilt: null, unreadChat: 0, unreadLog: 0, panelOpen: false } : {}),
+          ...(fresh ? { mode: null, moveFrom: null, lastBuilt: null, unreadChat: 0, unreadLog: 0, panelOpen: false } : {}),
         });
         break;
       }
@@ -203,7 +208,7 @@ export const useStore = create<Store>((set, get) => {
         set({
           view: msg.view,
           ...(msg.view.you !== null ? { seat: msg.view.you } : {}),
-          ...(turnChanged ? { mode: null } : {}),
+          ...(turnChanged ? { mode: null, moveFrom: null } : {}),
         });
         onEvents(msg.events, msg.view);
         break;
@@ -348,7 +353,9 @@ export const useStore = create<Store>((set, get) => {
     dropToast: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
 
     mode: null,
-    setMode: (mode) => set({ mode }),
+    setMode: (mode) => set({ mode, moveFrom: null }),
+    moveFrom: null,
+    setMoveFrom: (moveFrom) => set({ moveFrom }),
     lastBuilt: null,
     diceTick: 0,
 
@@ -387,6 +394,20 @@ export const useStore = create<Store>((set, get) => {
     },
     act: (action) => {
       const st = get();
+      if (st.demo && st.view?.sea) {
+        // Sea demo: a real engine game with bot opponents (see demo.ts).
+        const r = demoSeaAct(action);
+        if (!r.ok) {
+          get().pushToast({ kind: 'error', code: r.error });
+          blip('error');
+          return;
+        }
+        const prev = st.view;
+        const turnChanged = prev.current !== r.view.current || prev.step !== r.view.step || prev.phase !== r.view.phase;
+        set({ view: r.view, ...(turnChanged ? { mode: null, moveFrom: null } : {}) });
+        onEvents(r.events, r.view);
+        return;
+      }
       if (st.demo) {
         // Minimal local reactions so the demo isn't completely inert.
         const v = st.view!;

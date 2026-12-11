@@ -5,6 +5,11 @@ import {
   RESOURCES,
   bankRate as eBankRate,
   canAfford as eCanAfford,
+  movableShips as eMovableShips,
+  shipTargets as eShipTargets,
+  shipsLeft as eShipsLeft,
+  validShipEdges as eShipEdges,
+  PIECE_LIMITS,
   validBanditHexes as eBanditHexes,
   validOutpostVertices as eOutposts,
   validRoadEdges as eRoads,
@@ -107,5 +112,31 @@ export function canAfford(v: PlayerView, seat: Seat, item: Buyable): boolean {
       if (!bag) return false;
       return RESOURCES.every((r) => bag[r] >= (COSTS[item][r] ?? 0));
     },
+  );
+}
+
+// ---- Seferler (sea mode). Without `view.sea` every helper is empty. The fallbacks only keep the UI alive.
+
+/** Edges where `seat` may place a ship now (setup: instead of the road). */
+export function shipEdges(v: PlayerView, seat: Seat): number[] {
+  return v.sea ? guard(() => eShipEdges(v, seat), () => []) : [];
+}
+
+/** Own ships that can move this turn. */
+export function movableShips(v: PlayerView, seat: Seat): number[] {
+  return v.sea ? guard(() => eMovableShips(v, seat), () => []) : [];
+}
+
+/** Edges ship `from` may move to. */
+export function shipTargets(v: PlayerView, seat: Seat, from: number): number[] {
+  return v.sea ? guard(() => eShipTargets(v, seat, from), () => []) : [];
+}
+
+export function shipsLeft(v: PlayerView, seat: Seat): number {
+  const sea = v.sea;
+  if (!sea) return 0;
+  return guard(
+    () => eShipsLeft(v, seat),
+    () => PIECE_LIMITS.ship - Object.values(sea.ships).filter((o) => o === seat).length,
   );
 }

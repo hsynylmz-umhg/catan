@@ -129,8 +129,11 @@ export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
   });
 }
 
+/** Whether `seat` may build / buy / trade right now (classic: own turn after rolling; rush: any seat while running). */
 function inActions(s: Situation, seat: Seat): boolean {
-  return s.phase === 'main' && s.current === seat && s.step === 'actions';
+  if (s.phase !== 'main') return false;
+  if (s.rush) return s.step === 'running';
+  return s.current === seat && s.step === 'actions';
 }
 
 /** Vertices where `seat` may place an outpost right now (setup: anywhere legal; main: connected to own road). Ignores cost. */
@@ -180,7 +183,7 @@ export function validBanditHexes(s: Situation): number[] {
 
 /** How many `give` the bank asks for one resource: 4, 3 or 2 (see RULES.md). */
 export function bankRate(s: Situation, seat: Seat, give: Resource): number {
-  if (s.bargainActive && s.current === seat) return 2;
+  if (s.rush ? s.rush.bargain.includes(seat) : s.bargainActive && s.current === seat) return 2;
   let rate = 4;
   for (const h of s.board.harbors ?? []) {
     const e = s.board.edges[h.edge];

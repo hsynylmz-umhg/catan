@@ -1,15 +1,12 @@
 import {
   type Action,
   type ActionError,
-  type BuildingKind,
-  COSTS,
   type DecreeCard,
   type GameConfig,
   type GameEvent,
   type GameState,
   type MapSize,
   MIN_RAIDERS_FOR_BONUS,
-  MIN_ROUTE_FOR_BONUS,
   RESOURCES,
   RUSH_DISCARD_OVER,
   RUSH_INTERVALS,
@@ -24,17 +21,20 @@ import {
   variantOf,
 } from '../types';
 import { generateBoard } from './board';
-import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
 import {
-  bankRate,
-  setupVertexOk,
-  hasBag,
-  outpostSpotOk,
-  piecesLeft,
-  roadSpotOk,
-  routeLength,
-  setupRoadSpotOk,
-} from './rules';
+  bankTradeFor,
+  buildOutpostFor,
+  buildRoadFor,
+  buyCardFor,
+  gain,
+  isResource,
+  parseBag,
+  pay,
+  upgradeFor,
+} from './build';
+import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
+import { applyRush, initialRush } from './rush';
+import { setupVertexOk, hasBag, piecesLeft, setupRoadSpotOk } from './rules';
 import { totalPoints } from './view';
 
 export type ApplyResult =
@@ -154,32 +154,9 @@ function cloneState(s: GameState): GameState {
   return { ...structuredClone(rest), board };
 }
 
-function isResource(x: unknown): x is Resource {
-  return typeof x === 'string' && (RESOURCES as readonly string[]).includes(x);
-}
-
-/** Normalise untrusted input into a full bag of non-negative integers, or null if malformed. */
-function parseBag(x: unknown): ResourceBag | null {
-  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
-  const bag = emptyBag();
-  for (const r of RESOURCES) {
-    const v = (x as Record<string, unknown>)[r] ?? 0;
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) return null;
-    bag[r] = v;
-  }
-  return bag;
-}
-
 function parseResourcePair(x: unknown): [Resource, Resource] | null {
   if (!Array.isArray(x) || x.length !== 2 || !isResource(x[0]) || !isResource(x[1])) return null;
   return [x[0], x[1]];
-}
-
-function pay(have: ResourceBag, cost: Partial<ResourceBag>): void {
-  for (const r of RESOURCES) have[r] -= cost[r] ?? 0;
-}
-function gain(have: ResourceBag, bag: Partial<ResourceBag>): void {
-  for (const r of RESOURCES) have[r] += bag[r] ?? 0;
 }
 
 function isSeat(st: GameState, x: unknown): x is Seat {
@@ -187,21 +164,6 @@ function isSeat(st: GameState, x: unknown): x is Seat {
 }
 
 // ---------- bonuses / win ----------
-
-function updateLongestRoute(st: GameState, ev: GameEvent[]): void {
-  const lens = st.players.map((p) => routeLength(st, p.seat));
-  const max = Math.max(...lens);
-  const prev = st.longestRoute.owner;
-  let owner: Seat | null;
-  if (prev !== null && lens[prev]! >= MIN_ROUTE_FOR_BONUS && lens[prev] === max) {
-    owner = prev; // holder keeps it unless someone is strictly longer
-  } else {
-    const leaders = lens.flatMap((l, seat) => (l === max ? [seat] : []));
-    owner = max >= MIN_ROUTE_FOR_BONUS && leaders.length === 1 ? leaders[0]! : null;
-  }
-  st.longestRoute = { owner, length: owner === null ? 0 : lens[owner]! };
-  if (owner !== prev) ev.push({ type: 'bonusChanged', bonus: 'longestRoute', owner });
-}
 
 function updateStrongestGuard(st: GameState, seat: Seat, ev: GameEvent[]): void {
   const count = st.players[seat]!.raidersPlayed;
@@ -214,15 +176,16 @@ function updateStrongestGuard(st: GameState, seat: Seat, ev: GameEvent[]): void 
   }
 }
 
-function checkWin(st: GameState, ev: GameEvent[]): void {
+/** `seat` wins if it reached the target. Classic: the current seat (only it can score); rush: the acting seat. */
+function checkWin(st: GameState, seat: Seat, ev: GameEvent[]): void {
   if (st.phase !== 'main') return;
-  const points = totalPoints(st, st.current);
+  const points = totalPoints(st, seat);
   if (points < st.config.targetPoints) return;
   st.phase = 'finished';
-  st.winner = st.current;
+  st.winner = seat;
   st.trade = null;
   st.stealCandidates = [];
-  ev.push({ type: 'gameWon', seat: st.current, points });
+  ev.push({ type: 'gameWon', seat, points });
 }
 
 // ---------- bandit / steal ----------
@@ -304,6 +267,15 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     else setup.round = 2; // snake: the last seat places twice in a row
   } else if (st.current > 0) {
     st.current -= 1;
+  } else if (variantOf(st.config) === 'rush') {
+    // RUSH: no turns from here on; `current` stays 0 and means nothing.
+    st.phase = 'main';
+    st.setup = null;
+    st.current = 0;
+    st.step = 'running';
+    st.dice = null;
+    st.rush = initialRush();
+    return null;
   } else {
     st.phase = 'main';
     st.setup = null;
@@ -434,57 +406,21 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       return null;
     }
 
-    case 'buildRoad': {
+    case 'buildRoad':
       if (st.step !== 'actions') return 'wrongStep';
-      if (piecesLeft(st, seat).road <= 0) return 'noPiecesLeft';
-      if (!roadSpotOk(st, seat, action.edge)) return 'invalidLocation';
-      if (st.freeRoads > 0) {
-        st.freeRoads -= 1;
-      } else {
-        if (!hasBag(me.resources, COSTS.road)) return 'cannotAfford';
-        pay(me.resources, COSTS.road);
-      }
-      st.roads[action.edge] = seat;
-      ev.push({ type: 'built', seat, kind: 'road', edge: action.edge });
-      updateLongestRoute(st, ev);
-      return null;
-    }
+      return buildRoadFor(st, seat, action.edge, ev);
 
-    case 'buildOutpost': {
+    case 'buildOutpost':
       if (st.step !== 'actions') return 'wrongStep';
-      if (piecesLeft(st, seat).outpost <= 0) return 'noPiecesLeft';
-      if (!outpostSpotOk(st, seat, action.vertex)) return 'invalidLocation';
-      if (!hasBag(me.resources, COSTS.outpost)) return 'cannotAfford';
-      pay(me.resources, COSTS.outpost);
-      st.buildings[action.vertex] = { owner: seat, kind: 'outpost' };
-      ev.push({ type: 'built', seat, kind: 'outpost', vertex: action.vertex });
-      updateLongestRoute(st, ev); // a new building may cut an opponent's route
-      return null;
-    }
+      return buildOutpostFor(st, seat, action.vertex, ev);
 
-    case 'upgrade': {
+    case 'upgrade':
       if (st.step !== 'actions') return 'wrongStep';
-      const to: BuildingKind = action.to ?? 'keep';
-      if (to !== 'keep') return 'badAction';
-      const b = Number.isInteger(action.vertex) ? st.buildings[action.vertex] : undefined;
-      if (!b || b.owner !== seat || b.kind !== 'outpost') return 'invalidLocation';
-      if (piecesLeft(st, seat)[to] <= 0) return 'noPiecesLeft';
-      if (!hasBag(me.resources, COSTS[to])) return 'cannotAfford';
-      pay(me.resources, COSTS[to]);
-      b.kind = to;
-      ev.push({ type: 'built', seat, kind: to, vertex: action.vertex });
-      return null;
-    }
+      return upgradeFor(st, seat, action.vertex, action.to ?? 'keep', ev);
 
-    case 'buyCard': {
+    case 'buyCard':
       if (st.step !== 'actions') return 'wrongStep';
-      if (st.deck.length === 0) return 'deckEmpty';
-      if (!hasBag(me.resources, COSTS.card)) return 'cannotAfford';
-      pay(me.resources, COSTS.card);
-      me.newCards.push(st.deck.pop()!);
-      ev.push({ type: 'boughtCard', seat });
-      return null;
-    }
+      return buyCardFor(st, seat, ev);
 
     case 'playCard': {
       if (st.step !== 'roll' && st.step !== 'actions') return 'wrongStep';
@@ -532,17 +468,9 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       return null;
     }
 
-    case 'bankTrade': {
+    case 'bankTrade':
       if (st.step !== 'actions') return 'wrongStep';
-      const { give, want } = action;
-      if (!isResource(give) || !isResource(want) || give === want) return 'invalidTrade';
-      const rate = bankRate(st, seat, give);
-      if (me.resources[give] < rate) return 'cannotAfford';
-      me.resources[give] -= rate;
-      me.resources[want] += 1;
-      ev.push({ type: 'bankTraded', seat, give, giveCount: rate, want });
-      return null;
-    }
+      return bankTradeFor(st, seat, action.give, action.want, ev);
 
     case 'offerTrade': {
       if (st.step !== 'actions') return 'wrongStep';
@@ -613,9 +541,11 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   if (state.phase === 'finished') return fail('wrongPhase');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
-  const err = st.phase === 'setup' ? applySetup(st, seat, action, ev) : applyMain(st, seat, action, ev);
+  const rush = st.phase === 'main' && st.rush !== undefined;
+  const err =
+    st.phase === 'setup' ? applySetup(st, seat, action, ev) : rush ? applyRush(st, seat, action, ev) : applyMain(st, seat, action, ev);
   if (err) return fail(err);
-  checkWin(st, ev);
+  checkWin(st, rush ? seat : st.current, ev);
   return { ok: true, state: st, events: ev };
 }
 

@@ -39,6 +39,14 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 ## Varyant ve RUSH ayarları
 `LobbyConfig.variant: 'classic'|'rush'|'sea'|'knights'` (varsayılan `classic`; eski kayıtlarda yoksa `classic`) ve `LobbyConfig.rush: { intervalSec, discardOver }` (varsayılan `DEFAULT_RUSH = {10, 9}`). Motorda `GameConfig.variant?`/`rush?` (`variantOf()` yok → classic); `rush` varyantında `rush` zorunlu, `intervalSec ∈ RUSH_INTERVALS [5,10,15,20,30,45,60]`, `discardOver ∈ RUSH_DISCARD_OVER [7,9,11]`, aksi halde `createGame` fırlatır. Desteklenmeyen varyant `'unsupported variant'` ile reddedilir. RUSH'ta `dice: 'tabletop'` yasak; `variant: 'rush'` seçmek `dice`'ı `'digital'` yapar.
 
+## RUSH — sırasız ana evre (motor çekirdeği)
+- Kurulum klasik (sıralı, hızlı başlangıç dahil). Son yol konunca: `phase = 'main'`, `step = 'running'`, `dice = null`, `current` 0 kalır ve anlamsızdır (`turn` de), `turnStarted` olayı yok; `GameState.rush` oluşur.
+- `Step` += `'running'` (yalnız RUSH). `step = 'running'` iken **her koltuk** istediği an `buildRoad`, `buildOutpost`, `upgrade`, `buyCard`, `bankTrade` yapar (kurallar, maliyetler ve parça sınırları klasikle aynı; eylemler sunucuda sırayla uygulanır, aynı köşeye ikinci kurulum `invalidLocation` alır ve bir şey ödenmez). `roll` ve `endTurn` → `badAction`; `moveBandit`/`steal` → `wrongStep`. Ferman oynama ve oyuncu takasları RUSH saatiyle gelir (şimdilik `badAction`).
+- `step = 'discard'` iken yalnızca `discards`'ta borcu olan koltuklar `discard` gönderebilir; diğer her eylem (borçlunun başka eylemi dahil) `locked` (yeni `ActionError`). Hepsi atınca `step = 'running'`.
+- `bankRate`: RUSH'ta pazarlık `rush.bargain` listesindeki koltuklar için 2:1 (`bargainActive` kullanılmaz). Kervan bedava yolları koltuk başına `rush.freeRoads[seat]`.
+- Kazanma: eylemi yapan koltuk o eylemle `targetPoints`'e ulaşırsa hemen kazanır (sıra şartı yok).
+- `RushState = { rolls: number; banditNext: Seat; banditMover: Seat|null; banditStep: 'moveBandit'|'steal'|null; offers: Record<Seat, TradeOffer>; freeRoads: Record<Seat, number>; bargain: Seat[] }` — başlangıç `{ rolls: 0, banditNext: 0, banditMover: null, banditStep: null, offers: {}, freeRoads: {}, bargain: [] }`. `rolls` tur sayacının yerini alır; `banditNext` bir sonraki 7'de eşkıyayı taşıyacak koltuk; `offers` koltuk başına bir açık teklif; `bargain` pazarlığı bir sonraki zara kadar etkin koltuklar.
+
 ## Hızlı başlangıç (isteğe bağlı)
 Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameConfig.quickStart?: boolean`). Kurulum evresini kısaltır, oyuncular ilk turdan güçlü başlar.
 - **Tur 1** klasik: 1 köy + 1 yol, kaynak yok.

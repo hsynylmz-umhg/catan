@@ -134,8 +134,27 @@ export type Phase = 'setup' | 'main' | 'finished';
  *  moveBandit  -> must send `moveBandit`
  *  steal       -> must send `steal` (only when 2+ possible victims; engine auto-resolves 0 or 1)
  *  actions     -> free build / trade / card actions, then `endTurn`
+ *  running     -> RUSH only: no turns; every seat builds / buys / trades whenever it likes
+ * In RUSH `discard` locks everyone except the seats listed in `discards`.
  */
-export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'actions';
+export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'actions' | 'running';
+
+/** RUSH-only state (present only once a rush game left setup). `current`/`turn` are meaningless in rush. */
+export interface RushState {
+  /** Dice rolls so far (replaces the turn counter). */
+  rolls: number;
+  /** Seat that moves the bandit on the next 7 (shown with a bandit marker). */
+  banditNext: Seat;
+  /** Seat that has to move the bandit right now, or null. */
+  banditMover: Seat | null;
+  banditStep: 'moveBandit' | 'steal' | null;
+  /** At most one open offer per seat. */
+  offers: Record<Seat, TradeOffer>;
+  /** Free roads per seat from a caravan card (until the next roll). */
+  freeRoads: Record<Seat, number>;
+  /** Seats whose bargain (2:1 bank) is active until the next roll. */
+  bargain: Seat[];
+}
 
 export interface SetupState {
   /** 1 = seats ascending, 2 = seats descending (snake). */
@@ -184,6 +203,8 @@ export interface GameState {
   winner: Seat | null;
   /** Internal PRNG state (mulberry32). Hidden from players. */
   rng: number;
+  /** RUSH variant only, from the end of setup on. */
+  rush?: RushState;
 }
 
 // ---------- Actions ----------
@@ -225,6 +246,8 @@ export type ActionError =
   | 'noOpenTrade'
   | 'invalidDiscard'
   | 'invalidTarget'
+  /** RUSH: someone else must discard first; everyone else waits. */
+  | 'locked'
   | 'badAction';
 
 // ---------- Events (for the game log and animations) ----------

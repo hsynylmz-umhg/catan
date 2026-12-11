@@ -519,6 +519,47 @@ describe('decree cards', () => {
   });
 });
 
+describe('levy', () => {
+  const setup = (fn?: (d: GameState) => void) =>
+    edit(blankMain(3), (st) => {
+      st.players[0]!.cards = ['levy'];
+      st.players[1]!.resources = bag({ grain: 3, ore: 1 });
+      st.players[2]!.resources = bag({ grain: 2 });
+      st.step = 'actions';
+      fn?.(st);
+    });
+
+  it('levy takes every unit of the named resource from all other players', () => {
+    const { state, events } = must(setup(), 0, { type: 'playCard', card: 'levy', resource: 'grain' });
+    expect(state.players[0]!.resources.grain).toBe(5);
+    expect(state.players[1]!.resources).toEqual(bag({ ore: 1 }));
+    expect(state.players[2]!.resources.grain).toBe(0);
+    expect(events).toContainEqual({ type: 'levied', seat: 0, resource: 'grain', total: 5, from: { 1: 3, 2: 2 } });
+  });
+  it('levy with nobody holding the resource still spends the card', () => {
+    const { state, events } = must(setup(), 0, { type: 'playCard', card: 'levy', resource: 'fiber' });
+    expect(state.players[0]!.cards).toEqual([]);
+    expect(state.players[0]!.playedCardThisTurn).toBe(true);
+    expect(events).toContainEqual({ type: 'levied', seat: 0, resource: 'fiber', total: 0, from: {} });
+  });
+  it('levy counts as the one card per turn', () => {
+    const s = setup((d) => (d.players[0]!.cards = ['levy', 'levy']));
+    const r = must(s, 0, { type: 'playCard', card: 'levy', resource: 'grain' }).state;
+    expect(err(r, 0, { type: 'playCard', card: 'levy', resource: 'ore' })).toBe('cardAlreadyPlayed');
+  });
+  it('levy rejects a missing or unknown resource', () => {
+    const s = setup();
+    expect(err(s, 0, { type: 'playCard', card: 'levy' } as never)).toBe('badAction');
+    expect(err(s, 0, { type: 'playCard', card: 'levy', resource: 'gold' } as never)).toBe('badAction');
+  });
+  it('decks contain 2 (standard) and 3 (large) levy cards', () => {
+    const count = (s: GameState) =>
+      s.deck.filter((c) => c === 'levy').length + s.players.reduce((n, p) => n + p.cards.filter((c) => c === 'levy').length, 0);
+    expect(count(newGame(3, 'standard'))).toBe(2);
+    expect(count(newGame(3, 'large'))).toBe(3);
+  });
+});
+
 describe('bank trade', () => {
   it('uses 4:1 without a harbour', () => {
     const base = blankMain(2);

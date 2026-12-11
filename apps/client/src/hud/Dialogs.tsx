@@ -18,7 +18,7 @@ import { ResourcePicker, Sheet } from '../ui/common';
 import { PieceIcon } from '../ui/Pieces';
 import { HandPreview, NeedsStrip, addBag } from './HandBar';
 
-const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown' };
+const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown', levy: 'hand' };
 
 interface Props {
   view: PlayerView;
@@ -99,7 +99,7 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
 
   const play = (card: DecreeCard) => {
     if (card === 'bounty') return setBounty(emptyBag());
-    if (card === 'glory') return;
+    if (card === 'glory' || card === 'levy') return; // levy picker UI arrives with the client task
     act({ type: 'playCard', card });
     onClose();
   };

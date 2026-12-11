@@ -20,7 +20,7 @@ export type MapSize = 'standard' | 'large'; // standard: 2-4 players (19 hexes),
 export type ThemeId = 'anatolia' | 'archipelago' | 'space';
 /** outpost = village (köy, 1 point), keep = city (şehir, 2 points, double production). */
 export type BuildingKind = 'outpost' | 'keep';
-export type DecreeCard = 'raider' | 'caravan' | 'bounty' | 'bargain' | 'glory';
+export type DecreeCard = 'raider' | 'caravan' | 'bounty' | 'bargain' | 'glory' | 'levy';
 
 /** Seat index 0..5. Seats are assigned in join order and are also turn order. */
 export type Seat = number;
@@ -177,6 +177,7 @@ export type Action =
   | { type: 'playCard'; card: 'caravan' }
   | { type: 'playCard'; card: 'bounty'; resources: [Resource, Resource] }
   | { type: 'playCard'; card: 'bargain' }
+  | { type: 'playCard'; card: 'levy'; resource: Resource } // takes ALL of `resource` from every other player
   | { type: 'bankTrade'; give: Resource; want: Resource } // gives bankRate(give) of `give` for 1 `want`
   | { type: 'offerTrade'; give: ResourceBag; want: ResourceBag } // current player only; replaces any open offer
   | { type: 'respondTrade'; accept: boolean } // any NON-current player
@@ -213,6 +214,7 @@ export type GameEvent =
   | { type: 'built'; seat: Seat; kind: BuildingKind; vertex: number }
   | { type: 'boughtCard'; seat: Seat }
   | { type: 'playedCard'; seat: Seat; card: DecreeCard }
+  | { type: 'levied'; seat: Seat; resource: Resource; total: number; from: Record<Seat, number> }
   | { type: 'bankTraded'; seat: Seat; give: Resource; giveCount: number; want: Resource }
   | { type: 'tradeOffered'; seat: Seat }
   | { type: 'tradeCompleted'; seat: Seat; with: Seat; give: ResourceBag; want: ResourceBag }

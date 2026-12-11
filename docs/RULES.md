@@ -67,6 +67,7 @@ Zar atmadan önce (`step = 'roll'`) yalnızca `roll` ve `playCard` (raider dahil
 | raider (akıncı) | 12 | 18 | Eşkıyayı taşı (→ `moveBandit` akışı, bitince oynandığı adıma döner: zar atılmadıysa `roll`, atıldıysa `actions`). `raidersPlayed += 1`. |
 | caravan (kervan) | 2 | 3 | `freeRoads = min(2, kalan yol parçası)`; sonraki `buildRoad`'lar bedava. Tur sonunda yanar. |
 | bounty (bereket) | 2 | 3 | Bankadan seçtiği 2 kaynak. |
+| levy (tekel) | 2 | 3 | Bir kaynak türü seçilir; diğer tüm oyunculardaki o kaynağın tamamı alınır (`levied` olayı: `total`, `from`). |
 | bargain (pazarlık) | 2 | 3 | Tur sonuna kadar tüm banka takasları 2:1. |
 | glory (şan) | 4 | 6 | Oynanmaz; elde durdukça gizli +1 puan. |
 

@@ -38,8 +38,8 @@ export type ApplyResult =
   | { ok: false; error: ActionError };
 
 export const DECK_COUNTS: Record<MapSize, Record<DecreeCard, number>> = {
-  standard: { raider: 12, caravan: 2, bounty: 2, bargain: 2, glory: 4 },
-  large: { raider: 18, caravan: 3, bounty: 3, bargain: 3, glory: 6 },
+  standard: { raider: 12, caravan: 2, bounty: 2, bargain: 2, glory: 4, levy: 2 },
+  large: { raider: 18, caravan: 3, bounty: 3, bargain: 3, glory: 6, levy: 3 },
 };
 
 const MAX_PLAYERS: Record<MapSize, number> = { standard: 4, large: 6 };
@@ -457,11 +457,16 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
     case 'playCard': {
       if (st.step !== 'roll' && st.step !== 'actions') return 'wrongStep';
       const card: string = action.card;
-      if (card !== 'raider' && card !== 'caravan' && card !== 'bounty' && card !== 'bargain') return 'badAction';
+      if (card !== 'raider' && card !== 'caravan' && card !== 'bounty' && card !== 'bargain' && card !== 'levy') return 'badAction';
       let pair: [Resource, Resource] | null = null;
       if (action.card === 'bounty') {
         pair = parseResourcePair(action.resources);
         if (!pair) return 'badAction';
+      }
+      let levyRes: Resource | null = null;
+      if (action.card === 'levy') {
+        if (!isResource(action.resource)) return 'badAction';
+        levyRes = action.resource;
       }
       const idx = me.cards.indexOf(card);
       if (idx < 0) return 'noSuchCard';
@@ -477,6 +482,17 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
         st.freeRoads = Math.min(2, Math.max(0, piecesLeft(st, seat).road));
       } else if (card === 'bounty') {
         for (const r of pair!) me.resources[r] += 1;
+      } else if (card === 'levy') {
+        const from: Record<Seat, number> = {};
+        let total = 0;
+        for (const p of st.players) {
+          if (p.seat === seat || p.resources[levyRes!] <= 0) continue;
+          from[p.seat] = p.resources[levyRes!];
+          total += p.resources[levyRes!];
+          p.resources[levyRes!] = 0;
+        }
+        me.resources[levyRes!] += total;
+        ev.push({ type: 'levied', seat, resource: levyRes!, total, from });
       } else {
         st.bargainActive = true;
       }

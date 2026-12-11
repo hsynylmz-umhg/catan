@@ -90,6 +90,7 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       bounty: { tr: 'Bereket', en: 'Bounty' },
       bargain: { tr: 'Pazarlık', en: 'Bargain' },
       glory: { tr: 'Şan', en: 'Glory' },
+      levy: { tr: 'Tekel', en: 'Corner the Market' },
     },
     palette: {
       terrain: { forest: '#4f7a3a', quarry: '#b08d6e', field: '#e0b64a', pasture: '#9cc069', mine: '#7c7f8e', barren: '#d9c39a' },
@@ -161,6 +162,7 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       bounty: { tr: 'Bolluk', en: 'Plenty' },
       bargain: { tr: 'Pazarlık', en: 'Bargain' },
       glory: { tr: 'Şöhret', en: 'Renown' },
+      levy: { tr: 'Ambargo', en: 'Embargo' },
     },
     palette: {
       terrain: { forest: '#3d9b6c', quarry: '#f0907a', field: '#cfe08a', pasture: '#8fb8de', mine: '#c97b4a', barren: '#f2e2b6' },
@@ -232,6 +234,7 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       bounty: { tr: 'Hasat', en: 'Windfall' },
       bargain: { tr: 'Takas Protokolü', en: 'Trade Protocol' },
       glory: { tr: 'Onur Nişanı', en: 'Commendation' },
+      levy: { tr: 'Talep Emri', en: 'Requisition' },
     },
     palette: {
       terrain: { forest: '#2fa38a', quarry: '#b8703f', field: '#7fd14f', pasture: '#b06fd8', mine: '#7f93b8', barren: '#4b4f63' },

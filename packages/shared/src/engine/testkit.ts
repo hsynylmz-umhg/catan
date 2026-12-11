@@ -160,7 +160,7 @@ export function checkInvariants(s: GameState): void {
   if (s.current < 0 || s.current >= s.players.length) bad('current');
   if (!Number.isInteger(s.rng) || s.rng < 0 || s.rng > 0xffffffff) bad('rng');
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);
-  const max = s.config.mapSize === 'standard' ? 22 : 33;
+  const max = s.config.mapSize === 'standard' ? 24 : 36; // deck sizes incl. levy
   if (total > max) bad('too many cards in play');
 }
 
@@ -183,6 +183,7 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
     if (me.cards.includes('caravan')) cardPlays.push({ type: 'playCard', card: 'caravan' });
     if (me.cards.includes('bounty')) cardPlays.push({ type: 'playCard', card: 'bounty', resources: two() });
     if (me.cards.includes('bargain')) cardPlays.push({ type: 'playCard', card: 'bargain' });
+    if (me.cards.includes('levy')) cardPlays.push({ type: 'playCard', card: 'levy', resource: pick(rng, RESOURCES) });
   }
 
   switch (s.step) {

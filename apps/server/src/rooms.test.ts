@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PLAYER_COLORS } from '@kervan/shared';
+import { DEFAULT_RUSH, PLAYER_COLORS } from '@kervan/shared';
 import type { GameState, PlayerView, ServerMsg } from '@kervan/shared';
 import { Store } from './db';
 import { EVICT_MS, LOBBY_TTL_MS, RoomManager, type Client, type Engine } from './rooms';
@@ -148,7 +148,7 @@ describe('lobby', () => {
     expect(host.last('room').room).toMatchObject({ maxPlayers: 6, config: { mapSize: 'large', targetPoints: 11, theme: 'space' } });
     mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
     mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
-    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital', quickStart: false });
+    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital', quickStart: false, variant: 'classic', rush: DEFAULT_RUSH });
   });
 
   it('color must be a free palette entry', () => {
@@ -495,5 +495,53 @@ describe('quick start', () => {
     mgr.handle(h2, { t: 'resume', code: joined.code, token: joined.token });
     expect(h2.last('room').room.config.quickStart).toBe(false);
     void host;
+  });
+});
+
+describe('variant and rush options', () => {
+  it('defaults to classic and accepts rush, forcing digital dice', () => {
+    const { c: host } = create('A');
+    expect(host.last('joined').room.config).toMatchObject({ variant: 'classic', rush: DEFAULT_RUSH });
+    mgr.handle(host, { t: 'config', config: { variant: 'bogus' } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { dice: 'tabletop' } });
+    mgr.handle(host, { t: 'config', config: { variant: 'rush' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'rush', dice: 'digital' });
+  });
+  it('rush rooms reject tabletop and bad rush values', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { variant: 'rush' } });
+    mgr.handle(host, { t: 'config', config: { dice: 'tabletop' } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { rush: { intervalSec: 7 } } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { rush: { discardOver: 8 } } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { rush: { intervalSec: 30, discardOver: 7 } } });
+    expect(host.last('room').room.config.rush).toEqual({ intervalSec: 30, discardOver: 7 });
+    mgr.handle(host, { t: 'config', config: { rush: { intervalSec: 5 } } });
+    expect(host.last('room').room.config.rush).toEqual({ intervalSec: 5, discardOver: 7 });
+  });
+  it('onStart passes variant and rush to the engine; classic omits rush', () => {
+    const seen: unknown[] = [];
+    mgr = new RoomManager(store, {
+      engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
+      now: () => clock,
+    });
+    const { c: host, joined } = create('A');
+    join_(joined.code, 'B');
+    mgr.handle(host, { t: 'config', config: { variant: 'rush', rush: { intervalSec: 15 } } });
+    mgr.handle(host, { t: 'start' });
+    expect(seen[0]).toMatchObject({ variant: 'rush', rush: { intervalSec: 15, discardOver: 9 } });
+  });
+  it('an old stored room without variant loads as classic with default rush', () => {
+    const { joined } = create('A');
+    const stored = store.loadRoom(joined.code)!;
+    const { variant: _v, rush: _r, ...old } = stored.config as typeof stored.config & { variant?: string; rush?: unknown };
+    store.saveRoom({ ...stored, config: old as typeof stored.config });
+    mgr = newManager();
+    const h2 = new FakeClient();
+    mgr.handle(h2, { t: 'resume', code: joined.code, token: joined.token });
+    expect(h2.last('room').room.config).toMatchObject({ variant: 'classic', rush: DEFAULT_RUSH });
   });
 });

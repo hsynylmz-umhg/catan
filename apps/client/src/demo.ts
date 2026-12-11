@@ -2,6 +2,7 @@
 // Optional: &step=roll|discard|moveBandit|steal|actions|setup|trade|finished|paused|lobby  &size=large
 //   &dice=tabletop (face-to-face dice: the host enters each roll)  &host=N (host seat, default 0 = you)  &cur=N (whose turn)
 import {
+  DEFAULT_RUSH,
   PLAYER_COLORS,
   placeHarbors,
   type Board,
@@ -168,7 +169,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     code: 'DEMO1',
     status: stepParam === 'lobby' ? 'lobby' : stepParam === 'paused' ? 'paused' : finished ? 'finished' : 'playing',
     hostSeat: seatParam('host', names.length) ?? 0,
-    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1' },
+    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1', variant: 'classic', rush: DEFAULT_RUSH },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: seat !== 2 })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,

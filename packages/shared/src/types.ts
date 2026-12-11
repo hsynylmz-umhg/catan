@@ -79,6 +79,24 @@ export interface GameConfig {
   seed: number;
   /** Quick start: round 2 of setup places a keep and two roads instead of an outpost and one. Missing = false. */
   quickStart?: boolean;
+  /** Game variant. Missing = 'classic'. */
+  variant?: Variant;
+  /** RUSH options; required when variant is 'rush'. */
+  rush?: RushConfig;
+}
+
+export type Variant = 'classic' | 'rush' | 'sea' | 'knights';
+export interface RushConfig {
+  /** Seconds between automatic dice rolls. One of RUSH_INTERVALS. */
+  intervalSec: number;
+  /** A player holding more than this many cards must discard. One of RUSH_DISCARD_OVER. */
+  discardOver: number;
+}
+export const RUSH_INTERVALS = [5, 10, 15, 20, 30, 45, 60] as const;
+export const RUSH_DISCARD_OVER = [7, 9, 11] as const;
+export const DEFAULT_RUSH: RushConfig = { intervalSec: 10, discardOver: 9 };
+export function variantOf(c: { variant?: Variant }): Variant {
+  return c.variant ?? 'classic';
 }
 
 export interface PlayerState {

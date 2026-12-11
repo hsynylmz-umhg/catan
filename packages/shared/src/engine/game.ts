@@ -11,13 +11,17 @@ import {
   MIN_RAIDERS_FOR_BONUS,
   MIN_ROUTE_FOR_BONUS,
   RESOURCES,
+  RUSH_DISCARD_OVER,
+  RUSH_INTERVALS,
   type Resource,
   type ResourceBag,
+  type RushConfig,
   type Seat,
   TERRAIN_RESOURCE,
   bagTotal,
   discardCount,
   emptyBag,
+  variantOf,
 } from '../types';
 import { generateBoard } from './board';
 import { type Rng, nextDie, nextInt, seedToState, shuffle } from './rng';
@@ -80,6 +84,21 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     if (!p || typeof p.name !== 'string' || typeof p.color !== 'string') throw new Error('invalid player');
   }
 
+  const variant = variantOf(config);
+  if (variant !== 'classic' && variant !== 'rush') throw new Error('unsupported variant');
+  let rush: RushConfig | undefined;
+  if (variant === 'rush') {
+    const r = config.rush;
+    if (
+      !r || typeof r !== 'object' ||
+      !(RUSH_INTERVALS as readonly number[]).includes(r.intervalSec) ||
+      !(RUSH_DISCARD_OVER as readonly number[]).includes(r.discardOver)
+    ) {
+      throw new Error('invalid rush config');
+    }
+    rush = { intervalSec: r.intervalSec, discardOver: r.discardOver };
+  }
+
   const board = generateBoard(mapSize, seed);
   // Separate stream from the board's so generateBoard(size, seed) alone reproduces state.board.
   const rng: Rng = { s: (seedToState(seed) ^ 0x9e3779b9) >>> 0 };
@@ -91,7 +110,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   const barren = board.hexes.find((h) => h.terrain === 'barren');
 
   return {
-    config: { mapSize, targetPoints, seed, quickStart: config.quickStart === true },
+    config: { mapSize, targetPoints, seed, quickStart: config.quickStart === true, ...(variant === 'rush' ? { variant, rush } : {}) },
     board,
     players: players.map((p, seat) => ({
       seat,

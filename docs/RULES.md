@@ -36,6 +36,9 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 - Tur 2'de konan outpost'un komşu karolarından (barren hariç) birer kaynak alınır.
 - Son yol konunca ana evre başlar: `current = 0`, `turn = 1`, `step = 'roll'`.
 
+## Varyant ve RUSH ayarları
+`LobbyConfig.variant: 'classic'|'rush'|'sea'|'knights'` (varsayılan `classic`; eski kayıtlarda yoksa `classic`) ve `LobbyConfig.rush: { intervalSec, discardOver }` (varsayılan `DEFAULT_RUSH = {10, 9}`). Motorda `GameConfig.variant?`/`rush?` (`variantOf()` yok → classic); `rush` varyantında `rush` zorunlu, `intervalSec ∈ RUSH_INTERVALS [5,10,15,20,30,45,60]`, `discardOver ∈ RUSH_DISCARD_OVER [7,9,11]`, aksi halde `createGame` fırlatır. Desteklenmeyen varyant `'unsupported variant'` ile reddedilir. RUSH'ta `dice: 'tabletop'` yasak; `variant: 'rush'` seçmek `dice`'ı `'digital'` yapar.
+
 ## Hızlı başlangıç (isteğe bağlı)
 Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameConfig.quickStart?: boolean`). Kurulum evresini kısaltır, oyuncular ilk turdan güçlü başlar.
 - **Tur 1** klasik: 1 köy + 1 yol, kaynak yok.

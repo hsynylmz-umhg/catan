@@ -12,6 +12,7 @@ import {
   validUpgradeVertices,
 } from './index';
 import { createGame } from './game';
+import { variantOf } from '../types';
 import { RICH, bag, blankMain, edgeBetween, edit, err, findPath, must, newGame, rollUntil, runSetup } from './testkit';
 
 const total = (s: GameState, seat: number) => bagTotal(s.players[seat]!.resources);
@@ -1114,5 +1115,24 @@ describe('quick start setup', () => {
       for (let seat = 0; seat < 3; seat++) g = road1(outpost(g, seat).state, seat);
       return g;
     }
+  });
+});
+
+describe('variant config', () => {
+  const players = [{ name: 'A', color: PLAYER_COLORS[0]! }, { name: 'B', color: PLAYER_COLORS[1]! }];
+  const base = { mapSize: 'standard' as const, targetPoints: 10, seed: 3 };
+  it('rush requires a valid rush config', () => {
+    expect(() => createGame({ ...base, variant: 'rush' }, players)).toThrow();
+    expect(() => createGame({ ...base, variant: 'rush', rush: { intervalSec: 7, discardOver: 9 } }, players)).toThrow();
+    expect(() => createGame({ ...base, variant: 'rush', rush: { intervalSec: 10, discardOver: 8 } }, players)).toThrow();
+    const s = createGame({ ...base, variant: 'rush', rush: { intervalSec: 20, discardOver: 11 } }, players);
+    expect(s.config).toMatchObject({ variant: 'rush', rush: { intervalSec: 20, discardOver: 11 } });
+  });
+  it('unsupported variants throw; classic has no rush', () => {
+    expect(() => createGame({ ...base, variant: 'sea' }, players)).toThrow('unsupported variant');
+    expect(() => createGame({ ...base, variant: 'knights' }, players)).toThrow('unsupported variant');
+    expect(() => createGame({ ...base, variant: 'bogus' as never }, players)).toThrow();
+    expect(createGame(base, players).config.rush).toBeUndefined();
+    expect(variantOf(createGame(base, players).config)).toBe('classic');
   });
 });

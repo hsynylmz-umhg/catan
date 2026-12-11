@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPoin
 import type { Terrain } from '@kervan/shared';
 import { tint } from '../themes';
 import { INK, PieceShape, PirateShape, ShipShape } from '../ui/Pieces';
-import { pips, type BoardProps } from './types';
+import { pips, SHIP_NUDGE, type BoardProps } from './types';
 import { useStore } from '../store';
 import { useT } from '../hooks';
 
@@ -365,7 +365,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
     const wet = side.find((h) => h.terrain === 'sea');
     const dry = side.find((h) => h.terrain !== 'sea');
     if (!wet || !dry) return { x: mx * S, y: my * S };
-    const k = 0.16 / (Math.hypot(wet.x - mx, wet.y - my) || 1);
+    const k = SHIP_NUDGE / (Math.hypot(wet.x - mx, wet.y - my) || 1);
     return { x: (mx + (wet.x - mx) * k) * S, y: (my + (wet.y - my) * k) * S };
   };
 

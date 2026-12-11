@@ -127,3 +127,21 @@ Puan = köy×1 + şehir×2 + bonuslar + glory kartları. Bir oyuncu **kendi sır
 - Rakiplerin kaynak dağılımı ve ferman kartları gizli; yalnızca sayıları görünür. Deste ve `rng` gönderilmez.
 - `totalPoints` yalnızca kişinin kendisine; oyun bitince herkese açık.
 - `stole` olayında çalınan kaynak yazmaz.
+
+## Seferler (deniz) modu — `variant: 'sea'`
+Harita (`engine/sea/maps.ts`): bir ana ada + küçük adalar, aralarında deniz; dış halka deniz. Yeni araziler `sea` (üretmez) ve `gold` (Altın Ocağı, yalnız küçük adalarda). `board.islands` küçük adaların petek listesidir. Kurulum yalnız ana adada; liman ana ada kıyısındadır. Hedef puan varsayılan 14 (10-16).
+
+- **Gemi** (`buildShip {edge}`): 1 kereste + 1 yün, en çok 15. Yalnız en az bir yanı deniz olan kenara; kıyı kenarında yol **ya da** gemi (aynı kenarda ikisi olmaz). Kendi binasına ya da (rakip binası olmayan köşeden) kendi gemisine bağlanmalı. Yol ile gemi yalnız kendi binasının bulunduğu köşede birleşir. Kurulumda kıyıdaki köy için yol yerine gemi konabilir.
+- **Gemi taşıma** (`moveShip {from,to}`): turda bir kez; açık uçlu (bir ucunda ne kendi binası ne kendi başka gemisi) ve bu tur yapılmamış gemi, başka bir yasal gemi yerine gider. Kapalı hat taşınamaz.
+- **Korsan:** bir deniz peteğinde başlar. 7'de ya da Akıncı kartında oyuncu eşkıyayı (kara) ya da korsanı (deniz) taşır: `moveBandit {hex}` deniz peteğiyse korsan taşınır. Korsan peteğine komşu gemisi olan rakiplerden birinden (oyuncu başına bir) rastgele kart çalınır (`steal`). Korsan peteğinin kenarlarına gemi konamaz, oradaki gemi taşınamaz; yol, bina ve üretim etkilenmez.
+- **Altın:** altın petek üretince (eşkıya üzerinde değilse) köy 1, şehir 2 **istediği** kaynağı alır. `step = 'goldPick'`, `sea.goldPicks[seat]` borcu; borcu olanlar sırayla fark etmeksizin `pickGold {resources}` ile tam o sayıda kaynak seçer (`goldOwed`, `goldPicked` olayları), sonra `actions`.
+- **Ada ödülü:** her oyuncunun ana ada dışındaki her adaya kurduğu **ilk** köy +2 puan (`sea.islandBonus`, kalıcı; şehir yükseltmesi vermez).
+- **En Uzun Güzergâh** yol + gemi zincirinden hesaplanır (en az 5 parça; geçiş yalnız kendi binası olan köşede, rakip binası keser). **Kervan:** 2 yol ya da gemi (karışık).
+- Mesafe kuralı gemiyle ulaşılan köşelerde de geçerlidir. Köy, kendi yoluna **veya gemisine** değen yasal köşeye kurulabilir.
+
+## Doğrulama notları
+Yayımlanmış deniz genişlemesi kurallarıyla (ikincil kaynaklar: ultraboardgames.com ve colonist.io kural sayfaları; resmî catan.com PDF'i makine tarafından okunamadı, basılı kitapçıkla elle denetlenmesi önerilir) karşılaştırma sonucu:
+- Eşleşenler: gemi maliyeti (1 kereste + 1 yün) ve sınırı (15); yalnız deniz kenarlı kenarlara gemi; kıyı kenarında yol **ya da** gemi (ikisi aynı kenarda olmaz); yol-gemi geçişi yalnız kendi binası olan köşede; taşıma koşulları (turda bir, açık uç, bu tur yapılmamış, kapalı hat değil); korsan yalnız denizde, eşkıya yalnız karada; korsan komşu gemisi olandan kart çalar ve peteğinin kenarlarına gemi konamaz/oradaki gemi taşınamaz (yol ve bina etkilenmez); altın köy 1, şehir 2 serbest kaynak, eşkıya altın peteğini keser; ada ödülü +2 (oyuncu başına her ada için ilk köy); En Uzun Güzergâh yol+gemi, en az 5 parça; kervan kartı 2 yol/gemi; kurulum köyleri ana adada, kurulum yolu yerine gemi konabilir.
+- **Karar: korsan deniz peteğinde başlar** (kural kitabında tahtanın dışında başlar) — görsel olarak bir parça vermek için; kurallara maliyeti yok.
+- **Karar: hedef puan 14 kalır** (kaynaklar 13/14 arasında bölünüyor; sürüme ve senaryoya göre değişir); ev sahibi 10-16 arasında ayarlar.
+- Eklenen/doğrulanan ayrıntılar: yol ve gemi aynı kenarı paylaşamaz; mesafe kuralı gemiyle ulaşılan köşelerde de geçerli; ada ödülü yalnız köy kurarken verilir (şehre yükseltmede değil) ve kalıcıdır.

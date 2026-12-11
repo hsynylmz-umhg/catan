@@ -4,7 +4,10 @@ import {
   bagTotal,
   canAfford,
   RESOURCES,
+  movableShips,
+  shipTargets,
   validBanditHexes,
+  validShipEdges,
   validOutpostVertices,
   validRoadEdges,
   validUpgradeVertices,
@@ -29,6 +32,19 @@ const act = (action: Action) => {
   send({ t: 'action', action });
 };
 const pick = <T>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
+
+/** Sea: prefer ship spots nearest to a small island (board.islands), so ships actually sail somewhere. */
+function seaPick(v: PlayerView, edges: number[]): number {
+  const isl = (v.board.islands ?? []).flat().map((h) => v.board.hexes[h]);
+  if (!isl.length || Math.random() < 0.2) return pick(edges);
+  const d = (e: number) => {
+    const E = v.board.edges[e];
+    const x = (v.board.vertices[E.a].x + v.board.vertices[E.b].x) / 2;
+    const y = (v.board.vertices[E.a].y + v.board.vertices[E.b].y) / 2;
+    return Math.min(...isl.map((h) => Math.hypot(h.x - x, h.y - y)));
+  };
+  return edges.reduce((a, b) => (d(b) < d(a) ? b : a));
+}
 
 function discardFor(bag: ResourceBag, count: number): ResourceBag {
   const out = { timber: 0, stone: 0, grain: 0, fiber: 0, ore: 0 } as ResourceBag;
@@ -121,19 +137,38 @@ function play(v: PlayerView) {
     }
     return;
   }
+  // Sea: whoever owes gold picks, whoever's turn it is.
+  const goldOwed = v.step === 'goldPick' ? (v.sea?.goldPicks[me] ?? 0) : 0;
+  if (goldOwed > 0) {
+    const key = `gold|${v.turn}|${v.dice?.join('')}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      const out = { timber: 0, stone: 0, grain: 0, fiber: 0, ore: 0 } as ResourceBag;
+      for (let n = goldOwed; n > 0; n--) out[pick(RESOURCES)]++;
+      act({ type: 'pickGold', resources: out });
+    }
+    return;
+  }
   if (v.current !== me) return;
 
-  const key = JSON.stringify([v.phase, v.step, v.setup, v.turn, mine.resourceCount, Object.keys(v.roads).length, Object.keys(v.buildings).length]);
+  const key = JSON.stringify([v.phase, v.step, v.setup, v.turn, mine.resourceCount, Object.keys(v.roads).length, Object.keys(v.sea?.ships ?? {}).join('.'), v.sea?.pirate, Object.keys(v.buildings).length]);
   if (key === lastKey) return; // avoid repeating the same move on duplicate states
   lastKey = key;
 
   setTimeout(() => {
     if (v.phase === 'setup') {
       if (v.setup!.expecting === 'outpost' || v.setup!.expecting === 'keep') act({ type: 'buildOutpost', vertex: pick(validOutpostVertices(v, me)) });
-      else act({ type: 'buildRoad', edge: pick(validRoadEdges(v, me)) });
+      else {
+        const ships = v.sea ? validShipEdges(v, me) : [];
+        const roads = validRoadEdges(v, me);
+        if (ships.length && (!roads.length || Math.random() < 0.5)) act({ type: 'buildShip', edge: pick(ships) });
+        else act({ type: 'buildRoad', edge: pick(roads) });
+      }
       return;
     }
     switch (v.step) {
+      case 'discard':
+        return; // waiting for the debtors
       case 'roll':
         return act({ type: 'roll' });
       case 'moveBandit':
@@ -145,13 +180,28 @@ function play(v: PlayerView) {
     if (up.length && canAfford(v, me, 'keep')) return act({ type: 'upgrade', vertex: up[0], to: 'keep' });
     const op = validOutpostVertices(v, me);
     if (op.length && canAfford(v, me, 'outpost')) return act({ type: 'buildOutpost', vertex: pick(op) });
+    if (v.sea) {
+      // sea: sail for the islands first (a ship each time it is affordable), roads only with spare cards
+      const spots = validShipEdges(v, me);
+      // ...but save the cards for a settlement once one is legal
+      if (spots.length && canAfford(v, me, 'ship') && (op.length === 0 || mine.resourceCount >= 7)) return act({ type: 'buildShip', edge: seaPick(v, spots) });
+    }
     const rd = validRoadEdges(v, me);
-    if (rd.length && canAfford(v, me, 'road') && mine.resourceCount > 4) return act({ type: 'buildRoad', edge: pick(rd) });
+    if (rd.length && canAfford(v, me, 'road') && mine.resourceCount > (v.sea ? 7 : 4)) return act({ type: 'buildRoad', edge: pick(rd) });
+    if (v.sea) {
+      const mv = movableShips(v, me);
+      if (mv.length && Math.random() < 0.25) {
+        const from = pick(mv);
+        const to = shipTargets(v, me, from);
+        if (to.length) return act({ type: 'moveShip', from, to: seaPick(v, to) });
+      }
+    }
     act({ type: 'endTurn' });
   }, 600);
 }
 
-ws.onopen = () => send({ t: 'join', code, name });
+// BOT_TOKEN=<seat token> takes over an existing seat (e.g. to drive the host's seat in a browser trial).
+ws.onopen = () => send(process.env.BOT_TOKEN ? { t: 'resume', code, token: process.env.BOT_TOKEN } : { t: 'join', code, name });
 ws.onmessage = (e) => {
   const m = JSON.parse(String(e.data)) as ServerMsg;
   if (m.t === 'joined') {
@@ -160,7 +210,10 @@ ws.onmessage = (e) => {
     lastKey = '';
     if (m.view) play(m.view);
   } else if (m.t === 'state') {
-    for (const ev of m.events) if (ev.type === 'gameWon') console.log('game won by seat', ev.seat);
+    for (const ev of m.events) {
+      if (ev.type === 'gameWon') console.log('game won by seat', ev.seat);
+      if (['islandBonus', 'goldOwed', 'goldPicked', 'pirateMoved', 'shipMoved'].includes(ev.type)) console.log('event', JSON.stringify(ev));
+    }
     play(m.view);
   } else if (m.t === 'error') {
     console.log('error:', m.code);

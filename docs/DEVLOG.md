@@ -109,3 +109,12 @@
   - Borçlu koltuklar kart atarken Kur/Banka/Takas'ı da kullanamıyor (istemcide `Dock` ve `Game`); kullanılmayan `isLocked`, `discardCount` içe aktarması ve `demo.ts`'teki gereksiz üçlü ifade temizlendi.
   - `rush.test.ts` oynanış testi artık her koltuğun görünümünde başkalarının `resources` değerinin gizli (null) olduğunu doğruluyor.
 - Doğrulama: typecheck, test ve build temiz. Gerçek sunucu + 2 botla 10 sn'lik RUSH odası: geri sayım halkası, eşkıya simgesi, 7'de eşkıya taşıma ve kart atma penceresi ("Kart atma bekleniyor" kilidi) çalıştı. Ekran görüntüleri: `.superpowers/sdd/2026-12-11-rush-mode/task-7-*.jpg`.
+
+## 2026-12-11 — Seferler (deniz) modu: botlar, uçtan uca deneme ve belgeler (`mode/sea` dalı)
+- **Mod:** `variant: 'sea'` — ana ada + küçük adalar, gemi (kur/taşı), korsan, altın ocağı, ada ödülü (+2), yol+gemi En Uzun Güzergâh. Motor (`engine/sea/`), sunucu, istemci (Lobi'de Seferler, 2B/3B gemi ve korsan, altın penceresi) önceki görevlerde geldi; kurallar `docs/RULES.md` "Seferler" bölümünde, kural kitabı karşılaştırması "Doğrulama notları"nda.
+- **Bu görev:**
+  - `scripts/bot.ts` deniz oynuyor: kurulumda yol yerine gemi, adalara doğru gemi kurma/taşıma, altın borcunu sırasından bağımsız seçme; olayları (ada ödülü, altın, korsan) günlüğe yazıyor; `BOT_TOKEN` ile var olan bir koltuğu (ör. ev sahibi) devralabiliyor.
+  - 3B'de gemi ve korsan büyütüldü (`SHIP_SCALE` 1.9, korsan 2); 2B/3B ortak `SHIP_NUDGE` (0.2); korsan/eşkıya `useFrame` içinde her karede vektör üretmiyor.
+  - Kurulumda gemi/yol seçimi her yerleştirmeden sonra sıfırlanıyor (yılan sonunda aynı koltuk iki kez oynar).
+  - `sea.test.ts`: oynanış testinin adı gerçeği yansıtıyor, boş `toBeDefined` kaldırıldı.
+- Doğrulama: typecheck, test ve build temiz. Gerçek sunucu + 2 botla hızlı başlangıçlı Seferler odası (~125 tur): gemiyle başka adaya köy ve ada ödülü, korsan taşıma ve çalma, altın seçimi (5 kez) görüldü. Ekran görüntüleri: `.superpowers/sdd/2026-12-11-sea-mode/task-7-*.jpg`.

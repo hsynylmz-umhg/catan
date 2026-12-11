@@ -10,7 +10,7 @@ import { LOOKS, type Look3D } from './look3d';
 import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, rng, type PropKind } from './decor3d';
 import { edgeFooting, vertexFooting } from './footing';
 import { GoldDeco, PirateShip, SpaceDock, ThemedPiece, ThemedShip } from './Models3D';
-import { pips, type Highlights, type PickKind } from './types';
+import { pips, SHIP_NUDGE, type Highlights, type PickKind } from './types';
 import { useStore, type LastBuilt } from '../store';
 
 const PLATE = 0.06; // sand plate top
@@ -770,13 +770,14 @@ function Drop({ children, animate, position, rotation }: { children: ReactNode; 
 function Bandit({ target, L }: { target: [number, number, number]; L: Look3D }) {
   const ref = useRef<THREE.Group>(null);
   const pos = useRef(new THREE.Vector3(...target));
+  const goal = useRef(new THREE.Vector3());
   const cloak = useMemo(() => new THREE.MeshStandardMaterial({ color: '#211a1d', roughness: 0.8, flatShading: true }), []);
   const eye = useMemo(() => new THREE.MeshBasicMaterial({ color: L.medallion.hot }), [L]);
   const blade = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d9dde3', metalness: 0.9, roughness: 0.2 }), []);
   useFrame((_, dt) => {
     const g = ref.current;
     if (!g) return;
-    const tgt = new THREE.Vector3(...target);
+    const tgt = goal.current.set(target[0], target[1], target[2]);
     const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 4);
     const d = pos.current.distanceTo(tgt);
     pos.current.lerp(tgt, k);
@@ -807,7 +808,7 @@ function Bandit({ target, L }: { target: [number, number, number]; L: Look3D }) 
 }
 
 // ---------------------------------------------------------------- sea mode
-const SHIP_SCALE = 1.4;
+const SHIP_SCALE = 1.9;
 
 /** Ship on edge `e`: the midpoint (nudged off a coast into the water) and the yaw that lays the bow along the edge. */
 function shipPose(board: Board, e: number) {
@@ -820,8 +821,8 @@ function shipPose(board: Board, e: number) {
   const wet = side.find((h) => !isLand(h));
   if (wet && side.some(isLand)) {
     const len = Math.hypot(wet.x - x, wet.y - z) || 1;
-    x += ((wet.x - x) / len) * 0.24;
-    z += ((wet.y - z) / len) * 0.24;
+    x += ((wet.x - x) / len) * SHIP_NUDGE;
+    z += ((wet.y - z) / len) * SHIP_NUDGE;
   }
   // models face +Z; yaw so +Z points from a to b
   return { x, z, rot: Math.atan2(b.x - a.x, b.y - a.y) };
@@ -875,10 +876,11 @@ const PIRATE_FALLBACK = (
 function Pirate({ target, hover }: { target: [number, number, number]; hover: boolean }) {
   const ref = useRef<THREE.Group>(null);
   const pos = useRef(new THREE.Vector3(...target));
+  const goal = useRef(new THREE.Vector3());
   useFrame((_, dt) => {
     const g = ref.current;
     if (!g) return;
-    const tgt = new THREE.Vector3(...target);
+    const tgt = goal.current.set(target[0], target[1], target[2]);
     const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 2.5);
     const dx = tgt.x - pos.current.x;
     const dz = tgt.z - pos.current.z;
@@ -889,7 +891,7 @@ function Pirate({ target, hover }: { target: [number, number, number]; hover: bo
   });
   return (
     <group ref={ref} position={target} rotation={[0, 0.7, 0]}>
-      <group scale={1.6}>
+      <group scale={2}>
         <PirateShip fallback={PIRATE_FALLBACK} />
       </group>
     </group>

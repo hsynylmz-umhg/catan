@@ -102,7 +102,8 @@ export function Game() {
           sea &&
           (view.phase === 'setup' ? mode === 'ship' || !eng.roadEdges(view, me.seat).includes(id) : mode === 'ship');
         act(ship ? { type: 'buildShip', edge: id } : { type: 'buildRoad', edge: id });
-        if (view.phase === 'main' && freeRoadsOf(view, me.seat) <= 1) setMode(null);
+        // setup: the ship/road choice does not carry over to the next placement (snake end places twice in a row)
+        if (view.phase === 'setup' || (view.phase === 'main' && freeRoadsOf(view, me.seat) <= 1)) setMode(null);
         return;
       }
       if (view.phase === 'setup' || mode === 'outpost') act({ type: 'buildOutpost', vertex: id });

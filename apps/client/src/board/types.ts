@@ -32,3 +32,6 @@ export function webglAvailable(): boolean {
     return false;
   }
 }
+
+/** How far (board units) a ship is nudged off a coast into the water; shared by the 2D and 3D boards. */
+export const SHIP_NUDGE = 0.2;

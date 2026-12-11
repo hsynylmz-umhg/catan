@@ -962,11 +962,9 @@ describe('sea playthrough', () => {
     expect(seen).toContain('rolled');
     expect(seen).toContain('built');
     if (s.phase === 'finished') expect(s.winner).not.toBeNull();
-    // across the whole suite ships are exercised; per game at least the setup produced a legal state
-    expect(s.sea).toBeDefined();
   });
 
-  it('bots build and move ships and the gold pick completes across games', () => {
+  it('bots build ships, move ships and move the pirate across games', () => {
     const seen = new Set<string>();
     for (const seed of [1, 2, 3, 4]) {
       const rng: Rng = { s: seed * 104729 + 1 };

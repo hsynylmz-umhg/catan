@@ -26,6 +26,7 @@ import {
   buildOutpostFor,
   buildRoadFor,
   buyCardFor,
+  discardFor,
   gain,
   isResource,
   parseBag,
@@ -308,13 +309,8 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
   // After a 7 every seat that owes cards discards, in any order; nothing else happens until they all did.
   if (action.type === 'discard') {
     if (st.step !== 'discard') return 'wrongStep';
-    const owed = st.discards[seat] ?? 0;
-    if (owed <= 0) return 'invalidDiscard';
-    const bag = parseBag(action.resources);
-    if (!bag || bagTotal(bag) !== owed || !hasBag(me.resources, bag)) return 'invalidDiscard';
-    pay(me.resources, bag);
-    delete st.discards[seat];
-    ev.push({ type: 'discarded', seat, count: owed });
+    const e = discardFor(st, seat, action.resources, ev);
+    if (e) return e;
     if (Object.keys(st.discards).length === 0) st.step = 'moveBandit';
     return null;
   }

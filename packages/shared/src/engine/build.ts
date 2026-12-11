@@ -12,6 +12,7 @@ import {
   type Resource,
   type ResourceBag,
   type Seat,
+  bagTotal,
   emptyBag,
 } from '../types';
 import { bankRate, hasBag, outpostSpotOk, piecesLeft, roadSpotOk, routeLength } from './rules';
@@ -66,6 +67,19 @@ function useFreeRoad(st: GameState, seat: Seat): void {
   const left = (st.rush.freeRoads[seat] ?? 0) - 1;
   if (left > 0) st.rush.freeRoads[seat] = left;
   else delete st.rush.freeRoads[seat];
+}
+
+/** A seat owing cards after a 7 throws away exactly what it owes. The caller sets the next step once `discards` is empty. */
+export function discardFor(st: GameState, seat: Seat, resources: unknown, ev: GameEvent[]): ActionError | null {
+  const me = st.players[seat]!;
+  const owed = st.discards[seat] ?? 0;
+  if (owed <= 0) return 'invalidDiscard';
+  const bag = parseBag(resources);
+  if (!bag || bagTotal(bag) !== owed || !hasBag(me.resources, bag)) return 'invalidDiscard';
+  pay(me.resources, bag);
+  delete st.discards[seat];
+  ev.push({ type: 'discarded', seat, count: owed });
+  return null;
 }
 
 export function buildRoadFor(st: GameState, seat: Seat, edge: number, ev: GameEvent[]): ActionError | null {

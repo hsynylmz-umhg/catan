@@ -9,6 +9,7 @@ import type { ThemeDef } from '../themes';
 import { LOOKS, type Look3D } from './look3d';
 import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, rng, type PropKind } from './decor3d';
 import { edgeFooting, vertexFooting } from './footing';
+import { SpaceDock, ThemedPiece } from './Models3D';
 import { pips, type Highlights, type PickKind } from './types';
 import { useStore, type LastBuilt } from '../store';
 
@@ -499,6 +500,10 @@ function Beam({ from, to, y0, y1, w, h, mat }: { from: [number, number]; to: [nu
   );
 }
 
+function ModelSwap({ space, dock, pier }: { space: boolean; dock: ReactNode; pier: ReactNode }) {
+  return <>{space ? dock : pier}</>;
+}
+
 function Harbors({ board, L, theme, lang, vTop }: { board: Board; L: Look3D; theme: ThemeDef; lang: 'tr' | 'en'; vTop: (v: number) => number }) {
   const fonts = useFontsReady();
   const spots = useMemo(() => harborSpots(board), [board]);
@@ -526,8 +531,8 @@ function Harbors({ board, L, theme, lang, vTop }: { board: Board; L: Look3D; the
         const E = board.edges[e.edge];
         const color = h.kind === 'any' ? L.medallion.face : theme.palette.resource[h.kind];
         const label = h.kind === 'any' ? '' : theme.res[h.kind][lang];
-        return (
-          <group key={i}>
+        const pier = (
+          <>
             <Beam from={base} to={end} y0={deckY} y1={deckY} w={0.34} h={0.045} mat={mats.deck} />
             {posts.map((p, k) => (
               <mesh key={k} geometry={HB.post} material={mats.dark} position={[p[0], deckY - 0.2, p[1]]} scale={[1, 0.5, 1]} castShadow />
@@ -535,6 +540,15 @@ function Harbors({ board, L, theme, lang, vTop }: { board: Board; L: Look3D; the
             <Beam from={h.a} to={base} y0={vTop(E.a) - 0.01} y1={deckY + 0.02} w={0.07} h={0.03} mat={mats.dark} />
             <Beam from={h.b} to={base} y0={vTop(E.b) - 0.01} y1={deckY + 0.02} w={0.07} h={0.03} mat={mats.dark} />
             <mesh geometry={HB.post} material={mats.dark} position={[end[0], deckY + 0.22, end[1]]} scale={[0.6, 0.45, 0.6]} />
+          </>
+        );
+        return (
+          <group key={i}>
+            <ModelSwap
+              space={theme.id === 'space'}
+              dock={<SpaceDock position={[h.mid[0] + ux * 0.62, deckY, h.mid[1] + uz * 0.62]} rotation={Math.atan2(ux, uz)} fallback={pier} />}
+              pier={pier}
+            />
             <sprite position={[end[0], Math.max(deckY, top) + 0.62, end[1]]} scale={[0.62, 0.62, 1]}>
               <spriteMaterial map={harborTexture(h.kind, L, color, label, fonts)} depthWrite={false} />
             </sprite>
@@ -1055,7 +1069,7 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
               />
             )}
             <Drop animate={anim} position={[v.x, f.top, v.y]} rotation={[0, face, 0]}>
-              <C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />
+              <ThemedPiece theme={theme.id} kind={b.kind} color={colorOf(b.owner)} fallback={<C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />} />
             </Drop>
           </group>
         );

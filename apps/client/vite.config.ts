@@ -35,7 +35,7 @@ export default defineConfig({
       },
       workbox: {
         // Fonts: only the latin + latin-ext subsets are ever used (Turkish fits in them).
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}', '**/*-latin-*.woff2'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,glb}', '**/*-latin-*.woff2'],
         navigateFallback: 'index.html',
         // The API and the game socket must always hit the network.
         navigateFallbackDenylist: [/^\/api\//, /^\/ws/],

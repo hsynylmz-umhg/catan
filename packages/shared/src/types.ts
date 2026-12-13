@@ -1,6 +1,6 @@
 // Kervan Yolu — shared game types. This file is the CONTRACT between engine, server and client.
 // Do not change shapes here without updating docs/RULES.md and all three consumers.
-import type { CommodityBag, EventFace, KnightsState, ProgressArgs, ProgressCard, ResolveChoice, Track } from './knights';
+import type { Commodity, CommodityBag, EventFace, KnightsState, ProgressArgs, ProgressCard, ResolveChoice, Track } from './knights';
 
 export * from './knights';
 
@@ -265,7 +265,8 @@ export type Action =
   | { type: 'playCard'; card: 'bounty'; resources: [Resource, Resource] }
   | { type: 'playCard'; card: 'bargain' }
   | { type: 'playCard'; card: 'levy'; resource: Resource } // takes ALL of `resource` from every other player
-  | { type: 'bankTrade'; give: Resource; want: Resource } // gives bankRate(give) of `give` for 1 `want`
+  /** Gives bankRate(give) of `give` for 1 `want`. Commodities only in knights (either side). */
+  | { type: 'bankTrade'; give: Resource | Commodity; want: Resource | Commodity }
   | { type: 'offerTrade'; give: ResourceBag; want: ResourceBag } // current player only; replaces any open offer
   /** Classic: any NON-current player answers the open trade. RUSH: `from` names whose offer is answered (required). */
   | { type: 'respondTrade'; accept: boolean; from?: Seat }
@@ -333,7 +334,7 @@ export type GameEvent =
   | { type: 'boughtCard'; seat: Seat }
   | { type: 'playedCard'; seat: Seat; card: DecreeCard }
   | { type: 'levied'; seat: Seat; resource: Resource; total: number; from: Record<Seat, number> }
-  | { type: 'bankTraded'; seat: Seat; give: Resource; giveCount: number; want: Resource }
+  | { type: 'bankTraded'; seat: Seat; give: Resource | Commodity; giveCount: number; want: Resource | Commodity }
   | { type: 'tradeOffered'; seat: Seat }
   | { type: 'tradeCompleted'; seat: Seat; with: Seat; give: ResourceBag; want: ResourceBag }
   | { type: 'tradeCancelled'; seat: Seat }

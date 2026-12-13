@@ -8,6 +8,7 @@ import {
   type BuildingKind,
   COMMODITIES,
   COSTS,
+  type Commodity,
   type CommodityBag,
   DISCARD_OVER,
   type GameEvent,
@@ -196,13 +197,22 @@ export function buyCardFor(st: GameState, seat: Seat, ev: GameEvent[]): ActionEr
   return null;
 }
 
+export function isCommodity(x: unknown): x is Commodity {
+  return typeof x === 'string' && (COMMODITIES as readonly string[]).includes(x);
+}
+
+/** One bank trade: `bankRate(give)` of `give` for one `want`. Knights: either side may be a commodity. */
 export function bankTradeFor(st: GameState, seat: Seat, give: unknown, want: unknown, ev: GameEvent[]): ActionError | null {
   const me = st.players[seat]!;
-  if (!isResource(give) || !isResource(want) || give === want) return 'invalidTrade';
+  const card = (x: unknown): x is Resource | Commodity => isResource(x) || (!!st.knights && isCommodity(x));
+  if (!card(give) || !card(want) || give === want) return 'invalidTrade';
   const rate = bankRate(st, seat, give);
-  if (me.resources[give] < rate) return 'cannotAfford';
-  me.resources[give] -= rate;
-  me.resources[want] += 1;
+  // the bag holding each side: resources, or (knights) the seat's commodities
+  const holder = (x: Resource | Commodity): Record<string, number> =>
+    isResource(x) ? me.resources : st.knights!.commodities[seat]!;
+  if (holder(give)[give]! < rate) return 'cannotAfford';
+  holder(give)[give]! -= rate;
+  holder(want)[want]! += 1;
   ev.push({ type: 'bankTraded', seat, give, giveCount: rate, want });
   return null;
 }

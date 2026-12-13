@@ -1,4 +1,4 @@
-import { RESOURCES, type GameEvent, type PlayerView, type ResourceBag } from '@kervan/shared';
+import { type Commodity, RESOURCES, type GameEvent, type PlayerView, type Resource, type ResourceBag } from '@kervan/shared';
 import type { TFn } from '../i18n';
 import type { Names } from '../hooks';
 
@@ -6,6 +6,11 @@ export function bagText(bag: Partial<ResourceBag>, names: Names): string {
   return RESOURCES.filter((r) => (bag[r] ?? 0) > 0)
     .map((r) => `${bag[r]} ${names.res(r)}`)
     .join(', ');
+}
+
+/** A resource's themed name; commodities (knights) show their id until the knights UI names them (Task 11). */
+function cardName(x: Resource | Commodity, names: Names): string {
+  return (RESOURCES as readonly string[]).includes(x) ? names.res(x as Resource) : x;
 }
 
 /** Localized one-line description of a game event. `seat` is the main actor (for the colour dot). */
@@ -78,7 +83,7 @@ export function eventLine(
     case 'bankTraded':
       return {
         seat: ev.seat,
-        text: t('ev.bankTraded', { name: nameOf(ev.seat), n: ev.giveCount, give: names.res(ev.give), want: names.res(ev.want) }),
+        text: t('ev.bankTraded', { name: nameOf(ev.seat), n: ev.giveCount, give: cardName(ev.give, names), want: cardName(ev.want, names) }),
       };
     case 'tradeOffered':
       return { seat: ev.seat, text: t('ev.tradeOffered', { name: nameOf(ev.seat) }) };

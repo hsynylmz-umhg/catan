@@ -21,6 +21,13 @@ import {
   progressTrack,
 } from '../../types';
 import { isResource } from '../build';
+import { metropolisOwner, plainCities } from '../rules';
+
+/** Seats in turn order, the current one first. */
+export function turnOrder(st: GameState): Seat[] {
+  const n = st.players.length;
+  return Array.from({ length: n }, (_, i) => (st.current + i) % n);
+}
 
 /** If anything is pending, park the turn on `step = 'pending'` until it drains, then go on at `resume`. */
 export function waitFor(st: GameState, resume: KnightsResume): boolean {
@@ -105,6 +112,16 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
       b.kind = 'outpost';
       k.walls = k.walls.filter((w) => w !== v);
       ev.push({ type: 'cityLost', seat, vertex: v });
+      break;
+    }
+    case 'placeMetropolis': {
+      // first to level 4, or level 5 taking it from a holder below 5: on an own city without a metropolis
+      const v = c.vertex;
+      if (typeof v !== 'number' || !Number.isInteger(v)) return 'badAction';
+      if (!plainCities(st, seat).includes(v)) return 'invalidTarget';
+      const prev = metropolisOwner(st, head.track);
+      k.metropolis[head.track] = v;
+      ev.push({ type: 'metropolis', seat, track: head.track, vertex: v, from: prev });
       break;
     }
     default:

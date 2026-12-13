@@ -43,6 +43,7 @@ import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
 import { initialKnights, roundTwoKeep, setupKeep } from './knights/setup';
+import { buildWallFor, improveFor } from './knights/improve';
 import { dropOwnProgress, resolveFor } from './knights/pending';
 import { afterSeven, continueTurn, knightsEndTurn, knightsRollFor } from './knights/roll';
 import { generateSeaBoard } from './sea/maps';
@@ -90,6 +91,8 @@ const ACTION_TYPES: readonly string[] = [
   'cancelTrade',
   'endTurn',
   'resolve',
+  'improve',
+  'buildWall',
 ];
 
 // ---------- createGame ----------
@@ -430,6 +433,14 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       return null;
     }
 
+    case 'improve':
+      if (st.step !== 'actions') return 'wrongStep';
+      return improveFor(st, seat, action.track, ev);
+
+    case 'buildWall':
+      if (st.step !== 'actions') return 'wrongStep';
+      return buildWallFor(st, seat, action.vertex, ev);
+
     case 'resolve':
       // knights, nothing pending: the current seat drops a progress card while over the hand limit
       if (st.step !== 'actions') return 'wrongStep';
@@ -474,7 +485,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   const t = (action as { type: string }).type;
   if ((t === 'buildShip' || t === 'moveShip' || t === 'pickGold') && !state.sea) return fail('badAction');
   if ((t === 'buyCard' || t === 'playCard') && state.knights) return fail('badAction'); // no decrees in knights
-  if (t === 'resolve' && !state.knights) return fail('badAction');
+  if ((t === 'resolve' || t === 'improve' || t === 'buildWall') && !state.knights) return fail('badAction');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

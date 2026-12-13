@@ -2,7 +2,9 @@
 // so they work on both the full GameState and a redacted PlayerView.
 import {
   type Buyable,
+  COMMODITIES,
   COSTS,
+  type Commodity,
   type GameState,
   PIECE_LIMITS,
   type PlayerView,
@@ -11,6 +13,8 @@ import {
   type ResourceBag,
   type Seat,
   TERRAIN_RESOURCE,
+  TRACKS,
+  type Track,
 } from '../types';
 import { setupKeep } from './knights/setup';
 import { edgeKind, setupShipSpotOk, touchesOwnShip, vertexOnHome, vertexOnLand } from './sea/rules';
@@ -43,14 +47,41 @@ export function piecesLeft(s: Situation, seat: Seat): PieceCounts {
   };
 }
 
-/** Points everyone can see: buildings + bonuses (sea: +2 per island bonus). */
+/**
+ * Points everyone can see: buildings + bonuses (sea: +2 per island bonus; knights: +2 per metropolis, saviour
+ * cards, revealed VP progress cards and +1 for the merchant).
+ */
 export function publicPoints(s: Situation, seat: Seat): number {
   const c = pieceCounts(s, seat);
   let p = c.outpost + c.keep * 2;
   if (s.longestRoute.owner === seat) p += 2;
   if (s.strongestGuard.owner === seat) p += 2;
   if (s.sea) p += 2 * (s.sea.islandBonus[seat]?.length ?? 0);
+  const k = s.knights;
+  if (k) {
+    p += 2 * TRACKS.filter((t) => metropolisOwner(s, t) === seat).length;
+    const vp = k.vp[seat];
+    if (vp) p += vp.saviour + vp.cards;
+    if (k.merchant?.owner === seat) p += 1;
+  }
   return p;
+}
+
+/** Knights: the seat holding `track`'s metropolis, or null. */
+export function metropolisOwner(s: Situation, track: Track): Seat | null {
+  const v = s.knights?.metropolis[track];
+  return v === null || v === undefined ? null : (s.buildings[v]?.owner ?? null);
+}
+
+/** Knights: own cities that carry no metropolis (they can take one, and the barbarians can take them). */
+export function plainCities(s: Situation, seat: Seat): number[] {
+  const metro = new Set(TRACKS.map((t) => s.knights?.metropolis[t]));
+  const out: number[] = [];
+  for (const k in s.buildings) {
+    const b = s.buildings[k]!;
+    if (b.owner === seat && b.kind === 'keep' && !metro.has(Number(k))) out.push(Number(k));
+  }
+  return out.sort((a, b) => a - b);
 }
 
 export function hasBag(have: ResourceBag, cost: Partial<ResourceBag>): boolean {
@@ -228,9 +259,20 @@ export function validBanditHexes(s: Situation, seat?: Seat): number[] {
   return s.board.hexes.filter((h) => h.id !== s.bandit).map((h) => h.id);
 }
 
-/** How many `give` the bank asks for one resource: 4, 3 or 2 (see RULES.md). */
-export function bankRate(s: Situation, seat: Seat, give: Resource): number {
+/**
+ * How many `give` the bank asks for one card: 4, 3 or 2 (see RULES.md).
+ * Knights: `give` may be a commodity (4:1, generic harbour 3:1, special harbours never; trade level 3: 2:1 for
+ * every commodity); Merchant Fleet makes its chosen card 2:1 and the merchant its hex's resource for its owner.
+ */
+export function bankRate(s: Situation, seat: Seat, give: Resource | Commodity): number {
   if (s.rush ? s.rush.bargain.includes(seat) : s.bargainActive && s.current === seat) return 2;
+  const k = s.knights;
+  if (k) {
+    if (k.turnFx.fleet === give && s.current === seat) return 2;
+    if (k.merchant?.owner === seat && TERRAIN_RESOURCE[s.board.hexes[k.merchant.hex]?.terrain ?? 'sea'] === give) return 2;
+  }
+  const commodity = (COMMODITIES as readonly string[]).includes(give);
+  if (commodity && (k?.levels[seat]?.trade ?? 0) >= 3) return 2;
   let rate = 4;
   for (const h of s.board.harbors ?? []) {
     const e = s.board.edges[h.edge];

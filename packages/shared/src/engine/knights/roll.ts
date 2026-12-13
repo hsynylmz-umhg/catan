@@ -14,17 +14,11 @@ import {
   type TurnFx,
 } from '../../types';
 import { produce, startDiscards } from '../build';
-import { resolveAttack } from './barbarians';
 import { type Rng, nextInt } from '../rng';
-import { drawProgress, waitFor } from './pending';
+import { resolveAttack } from './barbarians';
+import { drawProgress, turnOrder, waitFor } from './pending';
 
 export { drawProgress };
-
-/** Seats in turn order, the current one first. */
-function turnOrder(st: GameState): Seat[] {
-  const n = st.players.length;
-  return Array.from({ length: n }, (_, i) => (st.current + i) % n);
-}
 
 /**
  * The knights `roll` for `seat` with production dice `dice` (the caller applies Alchemy's fixed dice).

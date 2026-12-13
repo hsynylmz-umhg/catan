@@ -175,13 +175,72 @@ describe('barbarian attack', () => {
     const r = attack(s0);
     expect(Object.values(r.state.knights!.knights).map((x) => x.active)).toEqual([false, false]);
     expect(r.state.knights!.barbarian).toBe(0);
-    // seven after the attack moves the bandit
-    const r7 = must({ ...r.state, step: 'roll', dice: null, knights: { ...r.state.knights!, barbarian: 0 } }, 0, {
-      type: 'roll',
-      dice: [3, 4],
-      event: 'trade',
-    });
+    expect(r.state.step).toBe('actions');
+    // the next seat's seven, on the real post-attack state, moves the bandit
+    const next = must(r.state, 0, { type: 'endTurn' });
+    const r7 = must(next.state, 1, { type: 'roll', dice: [3, 4], event: 'trade' });
     expect(r7.state.step).toBe('moveBandit');
+    checkInvariants(r7.state);
+  });
+
+  it('barbarians win while every player holds only metropolises: nobody loses a city', () => {
+    const [a, b] = verts(base(), 2) as [number, number];
+    const s0 = edit(base(), (s) => {
+      city(s, a, 0);
+      city(s, b, 1);
+      s.knights!.metropolis.trade = a;
+      s.knights!.metropolis.science = b;
+    });
+    const r = attack(s0);
+    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 4, defense: 0, won: false, losers: [], saviour: null });
+    expect(r.state.knights!.pending).toEqual([]);
+    expect(r.state.step).toBe('actions');
+  });
+
+  it('a tie still gives deck picks once the saviour cards ran out', () => {
+    const [a, b] = verts(base(), 2) as [number, number];
+    const s0 = edit(base(), (s) => {
+      s.knights!.vp[0]!.saviour = 6;
+      knight(s, a, 1, 1);
+      knight(s, b, 2, 1);
+    });
+    const r = attack(s0);
+    expect(r.state.knights!.pending).toEqual([
+      { seat: 1, kind: 'pickDeck' },
+      { seat: 2, kind: 'pickDeck' },
+    ]);
+  });
+
+  it('a deck pick names a non-empty deck unless every deck is empty', () => {
+    const s0 = edit(base(), (s) => {
+      s.step = 'pending';
+      s.knights!.resume = 'actions';
+      s.knights!.pending.push({ seat: 0, kind: 'pickDeck' });
+      s.knights!.decks.trade = [];
+    });
+    expect(err(s0, 0, { type: 'resolve', choice: { track: 'trade' } })).toBe('invalidTarget');
+    const empty = edit(s0, (s) => {
+      s.knights!.decks.politics = [];
+      s.knights!.decks.science = [];
+    });
+    const r = must(empty, 0, { type: 'resolve', choice: { track: 'trade' } });
+    expect(r.state.knights!.hands[0]).toEqual([]);
+    expect(r.events.some((e) => e.type === 'progressDrawn')).toBe(false);
+    expect(r.state.knights!.pending).toEqual([]);
+    expect(r.state.step).toBe('actions');
+  });
+
+  it('a city to lose must be an own city', () => {
+    const [a, b] = verts(base(), 2) as [number, number];
+    const s0 = edit(base(), (s) => {
+      city(s, a, 0);
+      s.buildings[b] = { owner: 0, kind: 'outpost' };
+    });
+    const r = attack(s0);
+    expect(err(r.state, 0, { type: 'resolve', choice: { vertex: b } })).toBe('invalidTarget');
+    const empty = s0.board.vertices.find((v) => !s0.buildings[v.id])!.id;
+    expect(err(r.state, 0, { type: 'resolve', choice: { vertex: empty } })).toBe('invalidTarget');
+    expect(err(r.state, 0, { type: 'resolve', choice: { vertex: 1.5 } })).toBe('badAction');
   });
 
   it('a resolution that queues more pending keeps the resume point', () => {

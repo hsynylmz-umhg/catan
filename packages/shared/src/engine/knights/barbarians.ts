@@ -1,12 +1,7 @@
 // Muhafızlar (Wardens): the barbarian attack. Strength = cities + metropolises (villages do not count);
 // defence = the active knights of every player, even those without a city. Defenders win ties.
 import { type GameEvent, type GameState, type Seat, TRACKS, saviourCap } from '../../types';
-
-/** Seats in turn order, the current one first. */
-function turnOrder(st: GameState): Seat[] {
-  const n = st.players.length;
-  return Array.from({ length: n }, (_, i) => (st.current + i) % n);
-}
+import { turnOrder } from './pending';
 
 /** Seats' active knight levels summed. */
 function contributions(st: GameState): Record<Seat, number> {

@@ -2,6 +2,7 @@
 import {
   type Action,
   type Board,
+  COMMODITIES,
   type GameEvent,
   type GameState,
   type MapSize,
@@ -12,6 +13,9 @@ import {
   type Resource,
   type ResourceBag,
   type Seat,
+  MAX_LEVEL,
+  TRACKS,
+  WALL_LIMIT,
   bagTotal,
   emptyBag,
 } from '../types';
@@ -173,6 +177,26 @@ export function checkInvariants(s: GameState): void {
   if (s.sea && (s.step === 'goldPick') !== (Object.keys(s.sea.goldPicks).length > 0)) bad('goldPicks/step mismatch');
   if (s.current < 0 || s.current >= s.players.length) bad('current');
   if (!Number.isInteger(s.rng) || s.rng < 0 || s.rng > 0xffffffff) bad('rng');
+  const k = s.knights;
+  if (k) {
+    // walls and metropolises stand on cities; walls one per city and WALL_LIMIT per seat; levels 0..MAX_LEVEL
+    if (new Set(k.walls).size !== k.walls.length) bad('duplicate wall');
+    for (const w of k.walls) if (s.buildings[w]?.kind !== 'keep') bad(`wall without a city at ${w}`);
+    const metro = TRACKS.map((t) => k.metropolis[t]).filter((v): v is number => v !== null);
+    if (new Set(metro).size !== metro.length) bad('two metropolises on one city');
+    for (const v of metro) if (s.buildings[v]?.kind !== 'keep') bad(`metropolis without a city at ${v}`);
+    for (const p of s.players) {
+      if (k.walls.filter((w) => s.buildings[w]?.owner === p.seat).length > WALL_LIMIT) bad(`seat ${p.seat} walls`);
+      for (const t of TRACKS) {
+        const l = k.levels[p.seat]![t];
+        if (!Number.isInteger(l) || l < 0 || l > MAX_LEVEL) bad(`seat ${p.seat} ${t} level ${l}`);
+      }
+      for (const c of COMMODITIES) {
+        const n = k.commodities[p.seat]![c];
+        if (!Number.isInteger(n) || n < 0) bad(`seat ${p.seat} ${c}=${n}`);
+      }
+    }
+  }
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);
   const max = s.config.mapSize === 'standard' ? 24 : 36; // deck sizes incl. levy
   if (total > max) bad('too many cards in play');

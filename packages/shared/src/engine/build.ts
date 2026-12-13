@@ -6,7 +6,10 @@ import {
   type Action,
   type ActionError,
   type BuildingKind,
+  COMMODITIES,
   COSTS,
+  type CommodityBag,
+  DISCARD_OVER,
   type GameEvent,
   type GameState,
   MIN_RAIDERS_FOR_BONUS,
@@ -15,11 +18,14 @@ import {
   type Resource,
   type ResourceBag,
   type Seat,
+  TERRAIN_COMMODITY,
   TERRAIN_RESOURCE,
   type TradeOffer,
+  WALL_HAND_BONUS,
   bagTotal,
   discardCount,
   emptyBag,
+  emptyCommodities,
 } from '../types';
 import { type Rng, nextInt } from './rng';
 import { bankRate, hasBag, outpostSpotOk, piecesLeft, roadSpotOk, routeLength } from './rules';
@@ -50,6 +56,30 @@ export function parseBag(x: unknown): ResourceBag | null {
     bag[r] = v;
   }
   return bag;
+}
+
+/** Knights: like parseBag for commodities (missing = none). */
+export function parseCommodities(x: unknown): CommodityBag | null {
+  if (x === undefined) return emptyCommodities();
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const bag = emptyCommodities();
+  for (const c of COMMODITIES) {
+    const v = (x as Record<string, unknown>)[c] ?? 0;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) return null;
+    bag[c] = v;
+  }
+  return bag;
+}
+
+/** Knights: commodities `seat` holds (0 outside knights). */
+export function commodityCount(st: GameState, seat: Seat): number {
+  const c = st.knights?.commodities[seat];
+  return c ? c.paper + c.cloth + c.coin : 0;
+}
+
+/** Cards that count for the 7 and for stealing: resources, plus commodities in knights. */
+export function handSize(st: GameState, seat: Seat): number {
+  return bagTotal(st.players[seat]!.resources) + commodityCount(st, seat);
 }
 
 export function pay(have: ResourceBag, cost: Partial<ResourceBag>): void {
@@ -88,14 +118,28 @@ export function useFreeRoad(st: GameState, seat: Seat): void {
   else delete st.rush.freeRoads[seat];
 }
 
-/** A seat owing cards after a 7 throws away exactly what it owes. The caller sets the next step once `discards` is empty. */
-export function discardFor(st: GameState, seat: Seat, resources: unknown, ev: GameEvent[]): ActionError | null {
+/**
+ * A seat owing cards after a 7 throws away exactly what it owes (knights: resources and `commodities` together).
+ * The caller sets the next step once `discards` is empty.
+ */
+export function discardFor(
+  st: GameState,
+  seat: Seat,
+  resources: unknown,
+  ev: GameEvent[],
+  commodities?: unknown,
+): ActionError | null {
   const me = st.players[seat]!;
   const owed = st.discards[seat] ?? 0;
   if (owed <= 0) return 'invalidDiscard';
   const bag = parseBag(resources);
-  if (!bag || bagTotal(bag) !== owed || !hasBag(me.resources, bag)) return 'invalidDiscard';
+  const com = st.knights ? parseCommodities(commodities) : emptyCommodities();
+  if (!bag || !com) return 'invalidDiscard';
+  const have = st.knights?.commodities[seat] ?? emptyCommodities();
+  if (bagTotal(bag) + com.paper + com.cloth + com.coin !== owed) return 'invalidDiscard';
+  if (!hasBag(me.resources, bag) || COMMODITIES.some((c) => com[c] > have[c])) return 'invalidDiscard';
   pay(me.resources, bag);
+  for (const c of COMMODITIES) have[c] -= com[c];
   delete st.discards[seat];
   ev.push({ type: 'discarded', seat, count: owed });
   return null;
@@ -165,41 +209,75 @@ export function bankTradeFor(st: GameState, seat: Seat, give: unknown, want: unk
 
 // ---------- production ----------
 
-/** Every building next to a hex numbered `sum` (bandit hex excepted) produces: outpost 1, keep 2. */
-export function produce(st: GameState, sum: number, ev: GameEvent[]): void {
+/**
+ * Every building next to a hex numbered `sum` (bandit hex excepted) produces: outpost 1, keep 2.
+ * Knights: a keep on forest / pasture / mine makes 1 resource + 1 commodity instead of 2 resources.
+ * Returns the seats that received anything.
+ */
+export function produce(st: GameState, sum: number, ev: GameEvent[]): Set<Seat> {
   const gains: Record<Seat, Partial<ResourceBag>> = {};
+  const goods: Record<Seat, Partial<CommodityBag>> = {};
   for (const h of st.board.hexes) {
     if (h.number !== sum || h.id === st.bandit) continue;
     const res = TERRAIN_RESOURCE[h.terrain];
     if (!res) continue;
+    const com = st.knights ? TERRAIN_COMMODITY[h.terrain] : undefined;
     for (const v of h.vertices) {
       const b = st.buildings[v];
       if (!b) continue;
-      const amount = b.kind === 'keep' ? 2 : 1;
+      let amount = b.kind === 'keep' ? 2 : 1;
+      if (com && b.kind === 'keep') {
+        amount = 1;
+        const c = (goods[b.owner] ??= {});
+        c[com] = (c[com] ?? 0) + 1;
+      }
       const g = (gains[b.owner] ??= {});
       g[res] = (g[res] ?? 0) + amount;
     }
   }
   for (const k in gains) gain(st.players[Number(k)]!.resources, gains[k]!);
   ev.push({ type: 'produced', gains });
+  if (st.knights && Object.keys(goods).length > 0) {
+    for (const k in goods) {
+      const have = st.knights.commodities[Number(k)]!;
+      for (const c of COMMODITIES) have[c] += goods[k]![c] ?? 0;
+    }
+    ev.push({ type: 'commodityProduced', gains: goods });
+  }
+  return new Set([...Object.keys(gains), ...Object.keys(goods)].map(Number));
 }
 
 // ---------- bandit / steal ----------
 
+/** Takes one random card from `victim` (knights: resources and commodities alike). */
 function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): void {
   const from = st.players[victim]!.resources;
-  const total = bagTotal(from);
+  const total = handSize(st, victim);
   if (total > 0) {
     const rng: Rng = { s: st.rng };
     let pick = nextInt(rng, total);
     st.rng = rng.s;
+    let taken = false;
     for (const r of RESOURCES) {
       if (pick < from[r]) {
         from[r] -= 1;
         st.players[thief]!.resources[r] += 1;
+        taken = true;
         break;
       }
       pick -= from[r];
+    }
+    const k = st.knights;
+    if (!taken && k) {
+      const goods = k.commodities[victim]!;
+      for (const c of COMMODITIES) {
+        if (pick < goods[c]) {
+          goods[c] -= 1;
+          k.commodities[thief]![c] += 1;
+          break;
+        }
+        pick -= goods[c];
+      }
     }
   }
   ev.push({ type: 'stole', seat: thief, victim });
@@ -213,7 +291,7 @@ export function robNeighbours(st: GameState, seat: Seat, owners: Iterable<Seat>,
   const candidates: Seat[] = [];
   for (const o of owners) {
     if (o === seat || candidates.includes(o)) continue;
-    if (bagTotal(st.players[o]!.resources) > 0) candidates.push(o);
+    if (handSize(st, o) > 0) candidates.push(o);
   }
   candidates.sort((a, b) => a - b);
   if (candidates.length === 1) stealFrom(st, seat, candidates[0]!, ev);
@@ -366,13 +444,17 @@ export function confirmFor(st: GameState, trade: TradeOffer, other: unknown, ev:
 // ---------- win ----------
 
 /**
- * After a 7: records how many cards each seat owes (hands above `over`) in `st.discards`. Returns true and
- * switches to the discard step when anyone owes; the caller decides what follows otherwise.
+ * After a 7: records how many cards each seat owes (hands above `over`, default DISCARD_OVER; knights: resources +
+ * commodities above DISCARD_OVER + WALL_HAND_BONUS per own wall) in `st.discards`. Returns true and switches to the
+ * discard step when anyone owes; the caller decides what follows otherwise.
  */
 export function startDiscards(st: GameState, over: number | undefined, ev: GameEvent[]): boolean {
   const counts: Record<Seat, number> = {};
+  const k = st.knights;
   for (const p of st.players) {
-    const n = discardCount(bagTotal(p.resources), over);
+    // knights: commodities count too, and each own wall raises the limit
+    const walls = k ? k.walls.filter((v) => st.buildings[v]?.owner === p.seat).length : 0;
+    const n = discardCount(handSize(st, p.seat), over ?? DISCARD_OVER + WALL_HAND_BONUS * walls);
     if (n > 0) counts[p.seat] = n;
   }
   st.discards = counts;

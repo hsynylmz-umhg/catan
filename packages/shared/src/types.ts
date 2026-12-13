@@ -239,10 +239,14 @@ export interface GameState {
 
 // ---------- Actions ----------
 export type Action =
-  /** Dice are supplied by the server (crypto RNG, or entered by the host in tabletop mode). Without them the engine's PRNG rolls. */
-  | { type: 'roll'; dice?: [number, number] }
-  /** After a 7: a seat owing cards throws away exactly `discards[seat]` of them. */
-  | { type: 'discard'; resources: ResourceBag }
+  /**
+   * Dice are supplied by the server (crypto RNG, or entered by the host in tabletop mode). Without them the engine's PRNG rolls.
+   * Knights: `dice[0]` is the red die; `event` is the event die face (PRNG when missing). After Alchemy
+   * (`knights.turnFx.fixedDice`) the chosen dice are used and `dice` is ignored.
+   */
+  | { type: 'roll'; dice?: [number, number]; event?: EventFace }
+  /** After a 7: a seat owing cards throws away exactly `discards[seat]` of them (knights: resources + `commodities`). */
+  | { type: 'discard'; resources: ResourceBag; commodities?: CommodityBag }
   /** Sea: a land hex moves the bandit, a sea hex moves the pirate. */
   | { type: 'moveBandit'; hex: number }
   | { type: 'steal'; victim: Seat }
@@ -269,7 +273,10 @@ export type Action =
   | { type: 'cancelTrade' } // current player
   | { type: 'endTurn' }
   // ---- knights (Wardens); engine support arrives task by task, until then `badAction` ----
-  /** Answer the head of `knights.pending` (only that seat). */
+  /**
+   * Answer the head of `knights.pending` (only that seat). Also, with no decision pending, the current seat in
+   * `actions` may drop a progress card (`{ card }`, under its deck) while it holds more than PROGRESS_HAND_LIMIT.
+   */
   | { type: 'resolve'; choice: ResolveChoice }
   | { type: 'improve'; track: Track }
   | { type: 'buildWall'; vertex: number }

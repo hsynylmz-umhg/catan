@@ -11,6 +11,7 @@ import {
   variantOf,
 } from '../../types';
 import { type Rng, shuffle } from '../rng';
+import { freshTurnFx } from './roll';
 
 /** Fresh knights state: three shuffled 18-card progress decks, nothing else in play. */
 export function initialKnights(players: number, rng: Rng): KnightsState {
@@ -45,8 +46,9 @@ export function initialKnights(players: number, rng: Rng): KnightsState {
     hands,
     vp,
     merchant: null,
-    turnFx: { crane: false, fleet: null, medicine: false, freeRoads: 0, freeWalls: 0, freePromotions: 0, fixedDice: null },
+    turnFx: freshTurnFx(),
     pending: [],
+    resume: null,
   };
 }
 

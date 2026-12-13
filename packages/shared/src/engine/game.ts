@@ -43,6 +43,8 @@ import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
 import { initialKnights, roundTwoKeep, setupKeep } from './knights/setup';
+import { dropOwnProgress, resolveFor } from './knights/pending';
+import { afterSeven, continueTurn, knightsEndTurn, knightsRollFor } from './knights/roll';
 import { generateSeaBoard } from './sea/maps';
 import {
   buildShipFor,
@@ -87,6 +89,7 @@ const ACTION_TYPES: readonly string[] = [
   'confirmTrade',
   'cancelTrade',
   'endTurn',
+  'resolve',
 ];
 
 // ---------- createGame ----------
@@ -280,6 +283,17 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
 function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): ActionError | null {
   const me = st.players[seat]!;
 
+  // Knights: a pending decision blocks everything; only its seat may act, and only with `resolve`.
+  if (st.step === 'pending') {
+    const head = st.knights?.pending[0];
+    if (!head || seat !== head.seat) return 'notYourTurn';
+    if (action.type !== 'resolve') return 'wrongStep';
+    const e = resolveFor(st, seat, action.choice, ev);
+    if (e) return e;
+    continueTurn(st, ev);
+    return null;
+  }
+
   // The only action open to non-current players.
   if (action.type === 'respondTrade') {
     if (seat === st.current) return 'invalidTrade';
@@ -290,9 +304,9 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
   // After a 7 every seat that owes cards discards, in any order; nothing else happens until they all did.
   if (action.type === 'discard') {
     if (st.step !== 'discard') return 'wrongStep';
-    const e = discardFor(st, seat, action.resources, ev);
+    const e = discardFor(st, seat, action.resources, ev, action.commodities);
     if (e) return e;
-    if (Object.keys(st.discards).length === 0) st.step = 'moveBandit';
+    if (Object.keys(st.discards).length === 0) st.step = st.knights ? afterSeven(st) : 'moveBandit';
     return null;
   }
   if (st.step === 'discard') return 'wrongStep';
@@ -313,7 +327,10 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
     case 'roll': {
       if (st.step !== 'roll') return 'wrongStep';
       let dice: [number, number];
-      if (action.dice !== undefined) {
+      const fixed = st.knights?.turnFx.fixedDice;
+      if (fixed) {
+        dice = [fixed[0], fixed[1]]; // knights Alchemy: production dice chosen before the roll
+      } else if (action.dice !== undefined) {
         // Supplied by the server: crypto RNG, or physical dice entered by the host in tabletop mode.
         const d = action.dice as unknown;
         if (!Array.isArray(d) || d.length !== 2 || !d.every((x) => Number.isInteger(x) && x >= 1 && x <= 6)) return 'badAction';
@@ -323,6 +340,7 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
         dice = [nextDie(rng), nextDie(rng)];
         st.rng = rng.s;
       }
+      if (st.knights) return knightsRollFor(st, seat, dice, action.event, ev);
       st.dice = dice;
       ev.push({ type: 'rolled', seat, dice });
       const sum = dice[0] + dice[1];
@@ -412,8 +430,17 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       return null;
     }
 
+    case 'resolve':
+      // knights, nothing pending: the current seat drops a progress card while over the hand limit
+      if (st.step !== 'actions') return 'wrongStep';
+      return dropOwnProgress(st, seat, action.choice, ev);
+
     case 'endTurn': {
       if (st.step !== 'actions') return 'wrongStep';
+      if (st.knights) {
+        const e = knightsEndTurn(st, seat);
+        if (e) return e;
+      }
       if (st.trade) {
         st.trade = null;
         ev.push({ type: 'tradeCancelled', seat });
@@ -447,6 +474,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   const t = (action as { type: string }).type;
   if ((t === 'buildShip' || t === 'moveShip' || t === 'pickGold') && !state.sea) return fail('badAction');
   if ((t === 'buyCard' || t === 'playCard') && state.knights) return fail('badAction'); // no decrees in knights
+  if (t === 'resolve' && !state.knights) return fail('badAction');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

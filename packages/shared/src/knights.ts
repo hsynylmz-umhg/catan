@@ -107,7 +107,15 @@ export interface KnightsState {
   merchant: { hex: number; owner: Seat } | null;
   turnFx: TurnFx;
   pending: Pending[];
+  /**
+   * Where the turn continues once `pending` drains (step is `'pending'` while it is non-empty):
+   * `'produce'` = the rest of a roll (production or the 7: discards, bandit), `'actions'` = back to actions.
+   * null while nothing is pending.
+   */
+  resume: KnightsResume | null;
 }
+
+export type KnightsResume = 'produce' | 'actions';
 
 /** Answer to the head of `pending` (`{ type: 'resolve'; choice }`); which shape fits depends on the pending kind. */
 export type ResolveChoice =
@@ -153,6 +161,11 @@ export const KNIGHTS_COSTS: Record<'knight' | 'promote' | 'activate' | 'wall', P
   activate: { grain: 1 },
   wall: { stone: 2 },
 };
+
+/** The deck a progress card belongs to (played and discarded cards go back under it). */
+export function progressTrack(card: ProgressCard): Track {
+  return TRACKS.find((t) => Object.prototype.hasOwnProperty.call(PROGRESS_DECKS[t], card))!;
+}
 
 export function emptyCommodities(): CommodityBag {
   return { paper: 0, cloth: 0, coin: 0 };

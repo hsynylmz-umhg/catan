@@ -64,7 +64,7 @@ Boşlukları dolduran kararlar (kullanıcı onayına sunuldu):
 - **Gemi** (*Gemi / Ship*, Uzay'da *Mekik / Shuttle*): maliyet 1 kereste + 1 yün, sınır 15. Yalnız en az bir yanı deniz olan kenarlara konur (kıyı kenarına yol da gemi de konabilir; kara-kara kenarına yalnız yol, deniz-deniz kenarına yalnız gemi).
 - Gemi; kendi binasına ya da (rakip binası olmayan köşeden) kendi gemisine bağlanmalı. **Yol ile gemi yalnızca kendi binasının bulunduğu köşede birleşir.** Köy, kendi yoluna **veya gemisine** değen yasal köşeye kurulabilir.
 - **Gemi taşıma:** turda bir kez, açık uçtaki (bir ucunda ne kendi binası ne kendi başka gemisi olan) ve bu tur yapılmamış bir gemi, başka bir yasal gemi yerine taşınabilir. Kapalı hat (iki binayı bağlayan) taşınamaz.
-- **Korsan** (*Korsan / Pirate*): bir deniz peteğinde başlar. 7'de veya Akıncı kartında oyuncu ya eşkıyayı (kara) ya korsanı (deniz) taşır. Korsan, peteğine komşu gemisi olan bir rakipten kart çalar. Korsan peteğinin kenarlarına gemi yapılamaz/taşınamaz.
+- **Korsan** (*Korsan / Pirate*): oyun başında tahta dışında ve etkisizdir; ilk 7 veya Akıncı kartıyla bir deniz peteğine konur (kural kitabı). 7'de veya Akıncı kartında oyuncu ya eşkıyayı (kara) ya korsanı (deniz) taşır. Korsan, peteğine komşu gemisi olan bir rakipten kart çalar. Korsan peteğinin kenarlarına gemi yapılamaz/taşınamaz.
 - **En Uzun Güzergâh** yol + gemi zincirinden hesaplanır (geçiş yalnız kendi binası olan köşede).
 - **Ada ödülü:** bir oyuncunun ana ada dışındaki her adaya kurduğu **ilk** köy +2 puan.
 - Kervan kartı 2 yol **veya** gemi (karışık) verir.

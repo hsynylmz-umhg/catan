@@ -195,6 +195,12 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
     );
   }
 
+  // sea: the caravan's free pieces may be roads or ships
+  const cardText = (card: string) =>
+    card === 'caravan' && view.sea
+      ? t('card.caravan.dSea', { road: names.piece('road'), ship: names.piece('ship') })
+      : t(`card.${card}.d` as Key, { bandit: names.bandit });
+
   return (
     <Sheet title={t('cards.title', { decree: names.decree })} onClose={onClose}>
       <div className="list-row buy-row">
@@ -227,7 +233,7 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
               <b>{names.card(card)}</b>
               {n > 1 && <span className="count">×{n}</span>}
             </div>
-            <p>{t(`card.${card}.d` as Key, { bandit: names.bandit })}</p>
+            <p>{cardText(card)}</p>
             {card !== 'glory' && (
               <button className="btn small primary" disabled={!canPlayNow} onClick={() => play(card)}>
                 {t('cards.play')}
@@ -244,7 +250,7 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
               <b>{names.card(card)}</b>
               {n > 1 && <span className="count">×{n}</span>}
             </div>
-            <p>{t(`card.${card}.d` as Key, { bandit: names.bandit })}</p>
+            <p>{cardText(card)}</p>
             <small className="muted">{t('cards.new')}</small>
           </div>
         ))}

@@ -1,5 +1,6 @@
 import { COSTS, RESOURCES, type Buyable, type Resource, type ResourceBag } from '@kervan/shared';
 import { useNames, useT } from '../hooks';
+import { useStore } from '../store';
 import { CostView, Ico, ResIcon } from '../ui/Icons';
 import { bagText } from './logText';
 
@@ -43,18 +44,20 @@ export function HandPreview({ bag, after }: { bag: ResourceBag; after?: Resource
   );
 }
 
-const NEEDS: Exclude<Buyable, 'ship'>[] = ['road', 'outpost', 'keep', 'card'];
+const NEEDS: Buyable[] = ['road', 'outpost', 'keep', 'card'];
+const NEEDS_SEA: Buyable[] = ['road', 'ship', 'outpost', 'keep', 'card'];
 
 /** What each purchase costs and whether the (previewed) hand covers it — or which resources are still missing. */
 export function NeedsStrip({ bag, before }: { bag: ResourceBag; before?: ResourceBag }) {
   const t = useT();
   const names = useNames();
+  const sea = useStore((s) => !!s.view?.sea);
   const covers = (b: ResourceBag, item: Buyable) => RESOURCES.every((r) => b[r] >= (COSTS[item][r] ?? 0));
   return (
     <section className="needs" aria-label={t('need.title')}>
       <h3 className="needs-title">{t('need.title')}</h3>
       <ul className="needs-list">
-        {NEEDS.map((item) => {
+        {(sea ? NEEDS_SEA : NEEDS).map((item) => {
           const ok = covers(bag, item);
           const gained = ok && !!before && !covers(before, item);
           const lost = !ok && !!before && covers(before, item);

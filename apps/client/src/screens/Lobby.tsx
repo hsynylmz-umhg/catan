@@ -165,8 +165,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                         className={room.config.mapSize === s ? 'on' : ''}
                         aria-pressed={room.config.mapSize === s}
                         disabled={!isHost}
-                        // sea keeps its own target (the server's default is 14 for both sizes)
-                        onClick={() => cfg(seaOn ? { mapSize: s } : { mapSize: s, targetPoints: s === 'standard' ? 10 : 11 })}
+                        onClick={() => cfg({ mapSize: s })}
                       >
                         {t(s === 'standard' ? 'lobby.standard' : 'lobby.large')}
                       </button>

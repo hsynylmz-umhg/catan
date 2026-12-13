@@ -80,7 +80,9 @@ export function Game() {
     if (mode === 'road') return { ...NO_HIGHLIGHTS, edges: eng.roadEdges(view, me.seat) };
     if (mode === 'ship') return { ...NO_HIGHLIGHTS, edges: eng.shipEdges(view, me.seat) };
     if (mode === 'moveShip') {
-      return { ...NO_HIGHLIGHTS, edges: moveFrom === null ? eng.movableShips(view, me.seat) : eng.shipTargets(view, me.seat, moveFrom) };
+      if (moveFrom === null) return { ...NO_HIGHLIGHTS, edges: eng.movableShips(view, me.seat) };
+      // lifted ship (white ring, tap = put back), the other movable ships (tap = switch) and where it may go
+      return { ...NO_HIGHLIGHTS, edges: [...eng.movableShips(view, me.seat), ...eng.shipTargets(view, me.seat, moveFrom)], selected: moveFrom };
     }
     if (mode === 'outpost') return { ...NO_HIGHLIGHTS, vertices: eng.outpostVertices(view, me.seat) };
     return { ...NO_HIGHLIGHTS, vertices: eng.upgradeVertices(view, me.seat) };
@@ -95,6 +97,8 @@ export function Game() {
         if (mode === 'moveShip') {
           // first pick lifts a ship, the second puts it down
           if (moveFrom === null) return setMoveFrom(id);
+          if (id === moveFrom) return setMoveFrom(null);
+          if (eng.movableShips(view, me.seat).includes(id)) return setMoveFrom(id);
           act({ type: 'moveShip', from: moveFrom, to: id });
           return setMode(null);
         }

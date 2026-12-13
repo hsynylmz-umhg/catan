@@ -169,7 +169,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     strongestGuard: { owner: null, count: 0 },
     winner: null,
     rng: rng.s,
-    ...(variant === 'sea' ? { sea: initialSea(board, players.length) } : {}),
+    ...(variant === 'sea' ? { sea: initialSea(players.length) } : {}),
   };
 }
 

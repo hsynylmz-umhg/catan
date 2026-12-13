@@ -603,7 +603,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
           })}
 
         {/* pirate: a black-sailed raider on its sea tile */}
-        {sea && board.hexes[sea.pirate] && (
+        {sea && sea.pirate !== null && board.hexes[sea.pirate] && (
           <g transform={`translate(${board.hexes[sea.pirate].x * S} ${board.hexes[sea.pirate].y * S + 4}) scale(1.15)`} filter={ref('shadow')}>
             <title>{theme.pirate[lang]}</title>
             <PirateShape space={space} />
@@ -669,15 +669,24 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
         {highlights.edges.map((eid) => {
           if (!board.edges[eid]) return null;
           const l = edgeLine(eid, 0.22);
+          const lifted = eid === highlights.selected;
           return (
             <g key={`e${eid}`} className="pick" strokeLinecap="round" onClick={pick('edge', eid)}>
               <line {...edgeLine(eid, 0.08)} stroke="transparent" strokeWidth="34" />
+              {lifted ? (
+                <g className="ring">
+                  <line {...l} stroke="#fff" strokeWidth="26" opacity=".35" />
+                  <line {...l} stroke="#fff" strokeWidth="14" opacity=".85" />
+                  <line {...l} stroke={tint(gold, -0.5)} strokeWidth="6" />
+                </g>
+              ) : (
               <g className="ring">
                 <line {...l} stroke={gold} strokeWidth="18" opacity=".2" />
                 <line {...l} stroke={gold} strokeWidth="11" opacity=".3" />
                 <line {...l} stroke={tint(gold, -0.5)} strokeWidth="8" opacity=".6" />
                 <line {...l} stroke={gold} strokeWidth="4.5" />
               </g>
+              )}
             </g>
           );
         })}

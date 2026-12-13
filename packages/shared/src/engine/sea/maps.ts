@@ -1,6 +1,6 @@
 // Seferler (sea mode) maps. Original templates: a home island plus four small islands in open water.
 // Template rows run r = -R..R; each row lists the hexes q = max(-R,-R-r)..min(R,R-r) (2R+1-|r| characters).
-//   ~ sea   P sea where the pirate starts   M home island land   a-d small island land
+//   ~ sea   M home island land   a-d small island land
 import { type Board, type MapSize, type Terrain } from '../../types';
 import { type Rng, seedToState, shuffle } from '../rng';
 import { NUMBER_TOKENS, buildGrid, hexNeighbours, landCoastEdges, placeHarbors } from '../board';
@@ -14,12 +14,12 @@ export const SEA_TEMPLATES: Record<MapSize, SeaTemplate> = {
   // 61 hexes: home island 16, four islets of 2
   standard: {
     radius: 4,
-    rows: ['~~~~~', '~cc~d~', '~~~~d~~', '~MMM~~a~', '~MMMM~~a~', '~MMMM~P~', '~MMM~b~', '~MM~b~', '~~~~~'],
+    rows: ['~~~~~', '~cc~d~', '~~~~d~~', '~MMM~~a~', '~MMMM~~a~', '~MMMM~~~', '~MMM~b~', '~MM~b~', '~~~~~'],
   },
   // 91 hexes: home island 24, four islands of 3
   large: {
     radius: 5,
-    rows: ['~~~~~~', '~c~ddd~', '~~c~~~~~', '~b~c~MMM~', '~b~P~MMMM~', '~~b~~MMMMM~', '~~~~MMMMM~', '~aa~MMMM~', '~a~~MMM~', '~~~~~~~', '~~~~~~'],
+    rows: ['~~~~~~', '~c~ddd~', '~~c~~~~~', '~b~c~MMM~', '~b~~~MMMM~', '~~b~~MMMMM~', '~~~~MMMMM~', '~aa~MMMM~', '~a~~MMM~', '~~~~~~~', '~~~~~~'],
   },
 };
 
@@ -56,15 +56,11 @@ export function generateSeaBoard(size: MapSize, seed: number): Board {
   const home: number[] = [];
   const small: number[] = [];
   const smallByChar = new Map<string, number[]>();
-  let pirateStart = -1;
   hexes.forEach((h, i) => {
     const c = chars[i]!;
     if (c === 'M') home.push(i);
     else if (c === '~') h.terrain = 'sea';
-    else if (c === 'P') {
-      h.terrain = 'sea';
-      pirateStart = i;
-    } else {
+    else {
       small.push(i);
       smallByChar.set(c, [...(smallByChar.get(c) ?? []), i]);
     }
@@ -95,7 +91,6 @@ export function generateSeaBoard(size: MapSize, seed: number): Board {
   }
 
   board.islands = [home, ...['a', 'b', 'c', 'd'].map((c) => smallByChar.get(c) ?? [])];
-  board.pirateStart = pirateStart;
   board.harbors = placeHarbors(board, seed, landCoastEdges(board, home));
   return board;
 }

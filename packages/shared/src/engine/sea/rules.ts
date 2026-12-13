@@ -32,7 +32,7 @@ export function vertexOnHome(board: Board, v: number): boolean {
 
 /** Edge borders the pirate's hex. Task 3 only moves `sea.pirate`; every ship check reads it from here. */
 export function nextToPirate(s: Situation, e: number): boolean {
-  return !!s.sea && edgeHexes(s.board, e).includes(s.sea.pirate);
+  return !!s.sea && s.sea.pirate !== null && edgeHexes(s.board, e).includes(s.sea.pirate);
 }
 
 export function touchesOwnShip(s: Situation, seat: Seat, v: number, except?: number): boolean {

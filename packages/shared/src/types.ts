@@ -72,8 +72,6 @@ export interface Board {
   harbors?: Harbor[];
   /** Sea mode: land hex ids per island; index 0 is the home island. */
   islands?: number[][];
-  /** Sea mode: hex id of the sea hex where the pirate starts. */
-  pirateStart?: number;
 }
 
 // ---------- Game state ----------
@@ -167,8 +165,9 @@ export interface RushState {
 export interface SeaState {
   /** edge id -> owner seat. An edge holds a road or a ship, never both. */
   ships: Record<number, Seat>;
-  /** Hex id of the sea hex the pirate stands on. Ships cannot be built on, moved to or moved away from its edges. */
-  pirate: number;
+  /** Hex id of the sea hex the pirate stands on; null until the first 7 / knight moves it onto the sea (rulebook:
+   * it starts off the board, inactive). Ships cannot be built on, moved to or moved away from its edges. */
+  pirate: number | null;
   /** A ship was already moved this turn (one move per turn). */
   shipMoved: boolean;
   /** Edges of ships built this turn (they cannot move until the next turn). */

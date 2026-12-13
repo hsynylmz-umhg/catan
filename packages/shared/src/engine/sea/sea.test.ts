@@ -5,7 +5,7 @@ import { RICH, bag, botMove, checkInvariants, deepFreeze, edit, err, findPath, m
 import type { Rng } from '../rng';
 import { distanceOk, outpostSpotOk, publicPoints, roadSpotOk, routeLength, validBanditHexes, validOutpostVertices, validRoadEdges } from '../rules';
 import { getView } from '../view';
-import { edgeKind, movableShips, shipSpotOk, shipTargets, validShipEdges } from './rules';
+import { edgeKind, movableShips, nextToPirate, shipSpotOk, shipTargets, validShipEdges } from './rules';
 import { initialSea } from './sea';
 
 // ---------- helpers ----------
@@ -64,7 +64,7 @@ function coastVertex(b: Board, landCount: 1 | 2, skip: ReadonlySet<number> = new
 function pathToIslet(s: GameState, min = 3): { vertices: number[]; edges: number[] } {
   const b = s.board;
   const home = homeSet(b);
-  const pirate = s.sea!.pirate;
+  const pirate = s.sea!.pirate ?? -1;
   const starts = b.vertices.filter((v) => v.hexes.some((h) => home.has(h)) && v.hexes.some((h) => !isLand(b, h))).map((v) => v.id);
   const dist = new Map<number, number>(starts.map((v) => [v, 0]));
   const isGoal = (v: number) => {
@@ -131,7 +131,7 @@ describe('sea games', () => {
     expect(s.board.hexes.length).toBe(61);
     expect(s.sea).toEqual({
       ships: {},
-      pirate: s.board.pirateStart,
+      pirate: null,
       shipMoved: false,
       builtShips: [],
       islandBonus: { 0: [], 1: [], 2: [], 3: [] },
@@ -357,7 +357,7 @@ describe('sea games', () => {
     // a branch off the closed route is open-ended and may move
     const mid = V[1]!;
     const branch = b.vertices[mid]!.edges.find(
-      (e) => !P.includes(e) && kindOf(b, e) !== 'land' && !edgeHexes(b, e).includes(base.sea!.pirate) && closed.roads[e] === undefined,
+      (e) => !P.includes(e) && kindOf(b, e) !== 'land' && !edgeHexes(b, e).includes(base.sea!.pirate ?? -1) && closed.roads[e] === undefined,
     );
     expect(branch).toBeDefined();
     const branched = withPieces(closed, (x) => {
@@ -535,20 +535,20 @@ describe('sea games', () => {
   it('the bandit stays on land and the pirate at sea', () => {
     const base = edit(seaMain(), (x) => (x.step = 'moveBandit'));
     const b = base.board;
-    const pirate = base.sea!.pirate;
+    expect(base.sea!.pirate).toBeNull(); // the pirate waits off the board until the first move
     const landHex = b.hexes.find((h) => isLand(b, h.id) && h.id !== base.bandit)!.id;
-    const seaHex = b.hexes.find((h) => !isLand(b, h.id) && h.id !== pirate)!.id;
+    const seaHex = b.hexes.find((h) => !isLand(b, h.id))!.id;
     const gold = b.hexes.find((h) => h.terrain === 'gold')!.id;
     // choices: every land hex but the bandit's, every sea hex but the pirate's
     const hexes = validBanditHexes(base);
-    expect(hexes).toEqual(b.hexes.filter((h) => (isLand(b, h.id) ? h.id !== base.bandit : h.id !== pirate)).map((h) => h.id));
+    expect(hexes).toEqual(b.hexes.filter((h) => (isLand(b, h.id) ? h.id !== base.bandit : h.id !== base.sea!.pirate)).map((h) => h.id));
     expect(hexes).toContain(gold);
     expect(hexes).not.toContain(base.bandit);
-    expect(hexes).not.toContain(pirate);
+    expect(b.hexes.filter((h) => !isLand(b, h.id)).every((h) => hexes.includes(h.id))).toBe(true); // any sea hex while it is off the board
 
     const toLand = must(base, 0, { type: 'moveBandit', hex: landHex });
     expect(toLand.state.bandit).toBe(landHex);
-    expect(toLand.state.sea!.pirate).toBe(pirate);
+    expect(toLand.state.sea!.pirate).toBeNull();
     expect(toLand.events).toContainEqual({ type: 'banditMoved', seat: 0, hex: landHex });
     expect(toLand.state.step).toBe('actions');
 
@@ -560,7 +560,9 @@ describe('sea games', () => {
     expect(toSea.state.step).toBe('actions');
 
     // neither may stay put
-    expect(err(base, 0, { type: 'moveBandit', hex: pirate })).toBe('invalidLocation');
+    const placed = edit(toSea.state, (x) => (x.step = 'moveBandit'));
+    expect(validBanditHexes(placed)).not.toContain(seaHex);
+    expect(err(placed, 0, { type: 'moveBandit', hex: seaHex })).toBe('invalidLocation');
     expect(err(base, 0, { type: 'moveBandit', hex: base.bandit })).toBe('invalidLocation');
     expect(err(base, 0, { type: 'moveBandit', hex: -1 })).toBe('invalidLocation');
     expect(err(base, 0, { type: 'moveBandit', hex: b.hexes.length })).toBe('invalidLocation');
@@ -588,6 +590,25 @@ describe('sea games', () => {
     expect(roadSpotOk(s, 0, coast)).toBe(true);
     expect(must(s, 0, { type: 'buildRoad', edge: coast }).state.roads[coast]).toBe(0);
     expect(shipSpotOk(s, 0, coast)).toBe(false);
+  });
+
+  it('the pirate is inactive until first moved: it blocks no ship and robs nobody', () => {
+    const base = seaMain();
+    const b = base.board;
+    expect(base.sea!.pirate).toBeNull();
+    for (const e of b.edges) expect(nextToPirate(base, e.id)).toBe(false);
+    // a ship on any sea hex edge: moving the pirate off the board start steals only once it lands
+    const { vertices: V, edges: P } = pathToIslet(base);
+    const s = withPieces(base, (x) => {
+      x.buildings[V[0]!] = { owner: 0, kind: 'outpost' };
+      x.sea!.ships[P[0]!] = 0;
+      x.step = 'moveBandit';
+    });
+    const hex = edgeHexes(b, P[0]!).find((h) => !isLand(b, h))!;
+    expect(shipSpotOk(s, 0, P[1]!)).toBe(true);
+    const r = must(s, 0, { type: 'moveBandit', hex });
+    expect(r.state.sea!.pirate).toBe(hex);
+    expect(shipSpotOk(r.state, 0, P[0]!)).toBe(false);
   });
 
   it('the pirate steals from players with ships on its edges', () => {
@@ -658,7 +679,7 @@ describe('sea games', () => {
     for (const e of pe) if (moved.sea!.ships[e] === undefined && moved.roads[e] === undefined) expect(err(moved, 0, { type: 'buildShip', edge: e })).toBe('invalidLocation');
     expect(movableShips(moved, 0)).not.toContain(P[1]);
     // a ship already on a pirate edge cannot be lifted, even to an edge that is legal without the pirate
-    const unpirated = edit(moved, (x) => (x.sea!.pirate = base.sea!.pirate));
+    const unpirated = edit(moved, (x) => (x.sea!.pirate = null));
     const target = [...pe].find((e) => e !== P[1] && shipSpotOk(unpirated, 0, e));
     expect(target).toBeDefined();
     expect(shipSpotOk(moved, 0, target!)).toBe(false);
@@ -814,7 +835,7 @@ describe('sea games', () => {
     const { vertices: V, edges: P } = pathToIslet(base);
     // a building at V[0], ships P[0], P[1] and a one-ship branch at V[1]
     const branch = b.vertices[V[1]!]!.edges.find(
-      (e) => !P.includes(e) && kindOf(b, e) !== 'land' && !edgeHexes(b, e).includes(base.sea!.pirate),
+      (e) => !P.includes(e) && kindOf(b, e) !== 'land' && !edgeHexes(b, e).includes(base.sea!.pirate ?? -1),
     );
     expect(branch).toBeDefined();
     const roads: number[] = [];
@@ -908,12 +929,8 @@ describe('sea games', () => {
     expect(r.state.freeRoads).toBe(1);
   });
 
-  it('the sea state needs a pirate start', () => {
-    const b = seaGame().board;
-    expect(() => initialSea({ ...b, pirateStart: undefined }, 3)).toThrow();
-    expect(() => initialSea({ ...b, pirateStart: -1 }, 3)).toThrow();
-    expect(() => initialSea({ ...b, pirateStart: b.islands![0]![0]! }, 3)).toThrow();
-    expect(initialSea(b, 3).pirate).toBe(b.pirateStart);
+  it('the sea state starts with the pirate off the board', () => {
+    expect(initialSea(3).pirate).toBeNull();
   });
 
   it('classic games are unchanged by the sea rules', () => {

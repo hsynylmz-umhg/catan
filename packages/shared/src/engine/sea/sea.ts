@@ -5,14 +5,10 @@ import { freeRoadsOf, gain, parseBag, pay, robNeighbours, updateLongestRoute, us
 import { hasBag } from '../rules';
 import { hexEdges, setupShipSpotOk, shipSpotOk, shipTargets, shipsLeft, smallIslandsAt } from './rules';
 
-export function initialSea(board: Board, players: number): SeaState {
-  const start = board.pirateStart;
-  if (start === undefined || !Number.isInteger(start) || board.hexes[start]?.terrain !== 'sea') {
-    throw new Error('sea board needs a pirate start on a sea hex');
-  }
+export function initialSea(players: number): SeaState {
   const islandBonus: Record<Seat, number[]> = {};
   for (let seat = 0; seat < players; seat++) islandBonus[seat] = [];
-  return { ships: {}, pirate: start, shipMoved: false, builtShips: [], islandBonus, goldPicks: {} };
+  return { ships: {}, pirate: null, shipMoved: false, builtShips: [], islandBonus, goldPicks: {} };
 }
 
 /** Main phase: build a ship for timber + wool, or free with a caravan piece. */

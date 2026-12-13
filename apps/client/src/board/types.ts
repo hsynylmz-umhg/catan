@@ -8,6 +8,8 @@ export interface Highlights {
   vertices: number[];
   edges: number[];
   hexes: number[];
+  /** Move-ship mode: the lifted ship's edge (also listed in `edges`; drawn as a bolder white ring, tap = put back). */
+  selected?: number | null;
 }
 
 export const NO_HIGHLIGHTS: Highlights = { vertices: [], edges: [], hexes: [] };

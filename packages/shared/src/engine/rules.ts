@@ -223,7 +223,7 @@ export function validBanditHexes(s: Situation, seat?: Seat): number[] {
   const pending = s.rush ? s.step === 'running' && s.rush.banditStep === 'moveBandit' : s.step === 'moveBandit';
   if (!pending) return [];
   const sea = s.sea;
-  if (sea) return s.board.hexes.filter((h) => h.id !== (h.terrain === 'sea' ? sea.pirate : s.bandit)).map((h) => h.id);
+  if (sea) return s.board.hexes.filter((h) => h.id !== (h.terrain === 'sea' ? (sea.pirate ?? -1) : s.bandit)).map((h) => h.id);
   return s.board.hexes.filter((h) => h.id !== s.bandit).map((h) => h.id);
 }
 

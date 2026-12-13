@@ -557,6 +557,18 @@ describe('variant and rush options', () => {
     mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
     expect(host.last('room').room.config.targetPoints).toBe(12);
   });
+  it('a map-size change alone keeps the per-variant target defaults', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { mapSize: 'large' } });
+    expect(host.last('room').room.config).toMatchObject({ mapSize: 'large', targetPoints: 11 });
+    mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
+    expect(host.last('room').room.config).toMatchObject({ mapSize: 'standard', targetPoints: 10 });
+    mgr.handle(host, { t: 'config', config: { mapSize: 'large' } });
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'sea', mapSize: 'large', targetPoints: 14 });
+    mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
+    expect(host.last('room').room.config).toMatchObject({ mapSize: 'standard', targetPoints: 14 });
+  });
   it('sea and rush cannot be combined', () => {
     const { c: host } = create('A');
     mgr.handle(host, { t: 'config', config: { variant: 'sea', rush: { intervalSec: 15 } } });

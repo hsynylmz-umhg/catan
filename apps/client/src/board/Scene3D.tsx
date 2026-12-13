@@ -998,7 +998,8 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
     const glow = new THREE.MeshBasicMaterial({ color: L.glow, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
     const soft = new THREE.MeshBasicMaterial({ color: L.glow, transparent: true, opacity: 0.25, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
     const back = new THREE.MeshBasicMaterial({ color: '#0b1426', transparent: true, opacity: 0.6, depthWrite: false });
-    return { glow, soft, back };
+    const sel = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+    return { glow, soft, back, sel };
   }, [L]);
   useFrame(() => {
     const s = 0.5 + 0.5 * Math.sin(TIME.value * 4);
@@ -1035,8 +1036,8 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
         const p = edgePose(id);
         return (
           <group key={`e${id}`} position={[p.x, eTop(id) + 0.08, p.z]} rotation={[0, p.rot, 0]} onClick={click('edge', id)}>
-            <mesh geometry={HL.barBack} material={mats.back} rotation={[0, 0, Math.PI / 2]} scale={[1, 1, 0.45]} />
-            <mesh geometry={HL.bar} material={mats.glow} rotation={[0, 0, Math.PI / 2]} position={[0, 0.02, 0]} />
+            <mesh geometry={HL.barBack} material={mats.back} rotation={[0, 0, Math.PI / 2]} scale={id === highlights.selected ? [1.5, 1.5, 0.7] : [1, 1, 0.45]} />
+            <mesh geometry={HL.bar} material={id === highlights.selected ? mats.sel : mats.glow} rotation={[0, 0, Math.PI / 2]} position={[0, 0.02, 0]} scale={id === highlights.selected ? [1.3, 1.3, 1.3] : 1} />
             <mesh geometry={HL.eHit} material={HIT_MAT} />
           </group>
         );
@@ -1277,7 +1278,7 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
           );
         })}
 
-      {view.sea && board.hexes[view.sea.pirate] && mode === 'game' && (
+      {view.sea && view.sea.pirate !== null && board.hexes[view.sea.pirate] && mode === 'game' && (
         <Pirate target={[board.hexes[view.sea.pirate].x, waterY(L), board.hexes[view.sea.pirate].y]} hover={!L.sea} />
       )}
 

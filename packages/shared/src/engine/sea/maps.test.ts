@@ -142,10 +142,10 @@ describe('sea maps', () => {
     expect(breaks).toBe(0);
   });
 
-  it('pirate starts on a sea hex and the bandit on the home island barren', () => {
+  it('bandit starts on the home island barren', () => {
     for (const size of SIZES) {
       const b = generateSeaBoard(size, 8);
-      expect(b.hexes[b.pirateStart!]!.terrain).toBe('sea');
+      expect('pirateStart' in b).toBe(false); // the pirate starts off the board
       const barren = b.hexes.filter((h) => h.terrain === 'barren');
       expect(barren.length).toBe(1);
       expect(b.islands![0]).toContain(barren[0]!.id);

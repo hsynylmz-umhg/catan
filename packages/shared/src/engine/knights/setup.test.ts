@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type GameState, PLAYER_COLORS, PROGRESS_DECKS, type ProgressCard, TERRAIN_RESOURCE, TRACKS } from '../../types';
 import { createGame } from '../game';
-import { validOutpostVertices, validRoadEdges } from '../rules';
-import { checkInvariants, err, must, runSetup } from '../testkit';
+import { setupVertexOk, validOutpostVertices, validRoadEdges } from '../rules';
+import { checkInvariants, edit, err, must, runSetup } from '../testkit';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
 
@@ -48,6 +48,30 @@ describe('knights setup', () => {
     // no commodities from setup
     for (const seat of [0, 1, 2]) expect(s.knights!.commodities[seat]).toEqual({ paper: 0, cloth: 0, coin: 0 });
     checkInvariants(s);
+  });
+
+  it('a round-2 knights city needs only one free road spot', () => {
+    // vertex v with a single free edge e whose far end is closed too: one road fits, a second does not
+    const prep = (s: GameState): { s: GameState; v: number } => {
+      const b = s.board;
+      const v = b.vertices.find((x) => x.edges.length === 3)!.id;
+      const [e, ...rest] = b.vertices[v]!.edges;
+      const E = b.edges[e!]!;
+      const far = E.a === v ? E.b : E.a;
+      const closed = [...rest, ...b.vertices[far]!.edges.filter((x) => x !== e)];
+      return {
+        v,
+        s: edit(s, (t) => {
+          t.setup = { round: 2, expecting: 'keep', lastVertex: null, roadsLeft: 1, lastRoad: null };
+          t.current = 0;
+          for (const x of closed) t.roads[x] = 1;
+        }),
+      };
+    };
+    const k = prep(knightsGame(3));
+    expect(setupVertexOk(k.s, 0, k.v)).toBe(true);
+    const quick = prep(createGame({ mapSize: 'standard', seed: 1, targetPoints: 10, quickStart: true }, players(3)));
+    expect(setupVertexOk(quick.s, 0, quick.v)).toBe(false);
   });
 
   it('quick start is ignored in knights games', () => {

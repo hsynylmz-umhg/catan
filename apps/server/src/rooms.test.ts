@@ -626,6 +626,18 @@ describe('variant and rush options', () => {
     mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
     expect(host.last('room').room.config.variant).toBe('sea');
   });
+  it('knights rooms use digital dice only', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { dice: 'tabletop' } });
+    expect(host.last('room').room.config.dice).toBe('tabletop');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'knights', dice: 'digital' });
+    mgr.handle(host, { t: 'config', config: { dice: 'tabletop' } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights', dice: 'tabletop' } });
+    expect(host.lastError()).toBe('badRequest');
+    expect(host.last('room').room.config.dice).toBe('digital');
+  });
   it('onStart passes the knights variant without rush or quick start', () => {
     const seen: unknown[] = [];
     mgr = new RoomManager(store, {

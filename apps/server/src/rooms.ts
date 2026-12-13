@@ -361,7 +361,8 @@ export class RoomManager {
       }
     }
     const nextVariant = (variant as Variant | undefined) ?? room.config.variant ?? 'classic';
-    if (dice === 'tabletop' && nextVariant === 'rush') return this.err(client, 'badRequest');
+    // rush and knights roll on the server only (knights also needs the event die)
+    if (dice === 'tabletop' && (nextVariant === 'rush' || nextVariant === 'knights')) return this.err(client, 'badRequest');
     // sea and knights are separate variants from rush; knights uses its own setup (no quick start)
     if (rush !== undefined && (nextVariant === 'sea' || nextVariant === 'knights')) return this.err(client, 'badRequest');
     const [minTarget, maxTarget] = targetRange(nextVariant);
@@ -388,7 +389,10 @@ export class RoomManager {
     if (variant !== undefined) {
       next.variant = variant;
       if (variant === 'rush') next.dice = 'digital';
-      if (variant === 'knights') next.quickStart = false;
+      if (variant === 'knights') {
+        next.quickStart = false;
+        next.dice = 'digital';
+      }
       if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, variant);
     }
     if (next.targetPoints < minTarget || next.targetPoints > maxTarget) {

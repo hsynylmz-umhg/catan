@@ -9,14 +9,16 @@ import {
   type GameEvent,
   type GameState,
   PROGRESS_HAND_LIMIT,
-  PROGRESS_VP_CARDS,
   type Seat,
   type Track,
   type TurnFx,
 } from '../../types';
 import { produce, startDiscards } from '../build';
+import { resolveAttack } from './barbarians';
 import { type Rng, nextInt } from '../rng';
-import { waitFor } from './pending';
+import { drawProgress, waitFor } from './pending';
+
+export { drawProgress };
 
 /** Seats in turn order, the current one first. */
 function turnOrder(st: GameState): Seat[] {
@@ -53,8 +55,9 @@ export function applyKnightsRoll(st: GameState, seat: Seat, dice: [number, numbe
     k.barbarian = Math.min(k.barbarian + 1, BARBARIAN_TRACK);
     ev.push({ type: 'barbarianMoved', position: k.barbarian });
     if (k.barbarian >= BARBARIAN_TRACK) {
-      // Task 3 plugs `resolveAttack(st, ev)` in here: it resets the ship and may queue `loseCity` / `pickDeck`;
-      // the `waitFor(st, 'produce')` below then holds production until those are answered.
+      // the attack resolves now (before gate draws and production); `loseCity` / `pickDeck` it queues hold
+      // production through the `waitFor(st, 'produce')` below
+      resolveAttack(st, ev);
     }
   } else {
     for (const s of turnOrder(st)) {
@@ -63,25 +66,6 @@ export function applyKnightsRoll(st: GameState, seat: Seat, dice: [number, numbe
     }
   }
   if (!waitFor(st, 'produce')) finishRoll(st, ev);
-}
-
-/**
- * `seat` draws the top card of `track` (nothing when the deck is empty). Victory point cards are revealed and
- * scored at once; others go to the hand. Over the hand limit on someone else's turn the drawer must drop one
- * (`discardProgress`); on its own turn it may keep the extra card until it ends the turn.
- */
-export function drawProgress(st: GameState, seat: Seat, track: Track, ev: GameEvent[]): boolean {
-  const k = st.knights!;
-  const card = k.decks[track].pop();
-  if (card === undefined) return false;
-  ev.push({ type: 'progressDrawn', seat, track, card });
-  if (PROGRESS_VP_CARDS.includes(card)) {
-    k.vp[seat]!.cards += 1;
-    return true;
-  }
-  k.hands[seat]!.push(card);
-  if (seat !== st.current && k.hands[seat]!.length > PROGRESS_HAND_LIMIT) k.pending.push({ seat, kind: 'discardProgress' });
-  return true;
 }
 
 /** Step after a 7's discards: the bandit moves only once the barbarians have attacked. */

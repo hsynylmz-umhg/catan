@@ -13,9 +13,11 @@ import {
   type KnightsResume,
   PROGRESS_DECKS,
   PROGRESS_HAND_LIMIT,
+  PROGRESS_VP_CARDS,
   type ProgressCard,
   type Seat,
   TRACKS,
+  type Track,
   progressTrack,
 } from '../../types';
 import { isResource } from '../build';
@@ -24,8 +26,28 @@ import { isResource } from '../build';
 export function waitFor(st: GameState, resume: KnightsResume): boolean {
   const k = st.knights!;
   if (k.pending.length === 0) return false;
-  k.resume = resume;
+  // keep where the turn already resumes: a resolution that queues more must not change it
+  k.resume ??= resume;
   st.step = 'pending';
+  return true;
+}
+
+/**
+ * `seat` draws the top card of `track` (nothing when the deck is empty). Victory point cards are revealed and
+ * scored at once; others go to the hand. Over the hand limit on someone else's turn the drawer must drop one
+ * (`discardProgress`); on its own turn it may keep the extra card until it ends the turn.
+ */
+export function drawProgress(st: GameState, seat: Seat, track: Track, ev: GameEvent[]): boolean {
+  const k = st.knights!;
+  const card = k.decks[track].pop();
+  if (card === undefined) return false;
+  ev.push({ type: 'progressDrawn', seat, track, card });
+  if (PROGRESS_VP_CARDS.includes(card)) {
+    k.vp[seat]!.cards += 1;
+    return true;
+  }
+  k.hands[seat]!.push(card);
+  if (seat !== st.current && k.hands[seat]!.length > PROGRESS_HAND_LIMIT) k.pending.push({ seat, kind: 'discardProgress' });
   return true;
 }
 
@@ -67,6 +89,24 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
       ev.push({ type: 'aqueduct', seat, resource: c.resource });
       break;
     }
+    case 'pickDeck': {
+      const track = c.track;
+      if (typeof track !== 'string' || !(TRACKS as readonly string[]).includes(track)) return 'badAction';
+      // an empty deck may only be named when every deck is empty
+      if (k.decks[track as Track].length === 0 && TRACKS.some((t) => k.decks[t].length > 0)) return 'invalidTarget';
+      drawProgress(st, seat, track as Track, ev);
+      break;
+    }
+    case 'loseCity': {
+      const v = c.vertex;
+      if (typeof v !== 'number' || !Number.isInteger(v)) return 'badAction';
+      const b = st.buildings[v];
+      if (!b || b.owner !== seat || b.kind !== 'keep' || TRACKS.some((t) => k.metropolis[t] === v)) return 'invalidTarget';
+      b.kind = 'outpost';
+      k.walls = k.walls.filter((w) => w !== v);
+      ev.push({ type: 'cityLost', seat, vertex: v });
+      break;
+    }
     default:
       return 'badAction';
   }
@@ -80,6 +120,6 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
  */
 export function dropOwnProgress(st: GameState, seat: Seat, choice: unknown, ev: GameEvent[]): ActionError | null {
   if (st.knights!.hands[seat]!.length <= PROGRESS_HAND_LIMIT) return 'wrongStep';
-  if (!choice || typeof choice !== 'object') return 'badAction';
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice)) return 'badAction';
   return dropProgress(st, seat, (choice as { card?: unknown }).card, ev);
 }

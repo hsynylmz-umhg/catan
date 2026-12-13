@@ -112,7 +112,7 @@ describe('knights setup', () => {
     expect(k.knights).toEqual({});
     expect(k.merchant).toBeNull();
     expect(k.pending).toEqual([]);
-    expect(k.turnFx).toEqual({ crane: false, fleet: null, medicine: false, freeRoads: 0, freeWalls: 0, freePromotions: 0, fixedDice: null });
+    expect(k.turnFx).toEqual({ crane: false, fleet: null, medicine: false, freeWalls: 0, freePromotions: 0, fixedDice: null });
     for (const seat of [0, 1, 2]) {
       expect(k.commodities[seat]).toEqual({ paper: 0, cloth: 0, coin: 0 });
       expect(k.levels[seat]).toEqual({ trade: 0, politics: 0, science: 0 });

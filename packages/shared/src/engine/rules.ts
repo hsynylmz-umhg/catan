@@ -6,6 +6,7 @@ import {
   COSTS,
   type Commodity,
   type GameState,
+  KNIGHTS_COSTS,
   PIECE_LIMITS,
   type PlayerView,
   RESOURCES,
@@ -307,7 +308,7 @@ export function harborsOf(s: Situation, seat: Seat) {
 /** Whether seat holds the cost. For a PlayerView only meaningful for the viewer's own seat. */
 export function canAfford(s: Situation, seat: Seat, item: Buyable): boolean {
   const res = s.players[seat]?.resources;
-  const cost = COSTS[item];
+  const cost = item === 'keep' && s.knights?.turnFx.medicine ? KNIGHTS_COSTS.medicine : COSTS[item]; // knights: Medicine
   if (!res || !cost) return false;
   return hasBag(res, cost);
 }

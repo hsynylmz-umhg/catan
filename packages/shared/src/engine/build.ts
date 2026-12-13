@@ -13,6 +13,7 @@ import {
   DISCARD_OVER,
   type GameEvent,
   type GameState,
+  KNIGHTS_COSTS,
   MIN_RAIDERS_FOR_BONUS,
   MIN_ROUTE_FOR_BONUS,
   RESOURCES,
@@ -180,8 +181,11 @@ export function upgradeFor(st: GameState, seat: Seat, vertex: number, to: Buildi
   const b = Number.isInteger(vertex) ? st.buildings[vertex] : undefined;
   if (!b || b.owner !== seat || b.kind !== 'outpost') return 'invalidLocation';
   if (piecesLeft(st, seat)[to] <= 0) return 'noPiecesLeft';
-  if (!hasBag(me.resources, COSTS[to])) return 'cannotAfford';
-  pay(me.resources, COSTS[to]);
+  const medicine = st.knights?.turnFx.medicine === true; // knights: Medicine prices one city
+  const cost = medicine ? KNIGHTS_COSTS.medicine : COSTS[to];
+  if (!hasBag(me.resources, cost)) return 'cannotAfford';
+  pay(me.resources, cost);
+  if (medicine) st.knights!.turnFx.medicine = false;
   b.kind = to;
   ev.push({ type: 'built', seat, kind: to, vertex });
   return null;

@@ -94,7 +94,7 @@ export function continueTurn(st: GameState, ev: GameEvent[]): void {
 }
 
 export function freshTurnFx(): TurnFx {
-  return { crane: false, fleet: null, medicine: false, freeRoads: 0, freeWalls: 0, freePromotions: 0, fixedDice: null };
+  return { crane: false, fleet: null, medicine: false, freeWalls: 0, freePromotions: 0, fixedDice: null };
 }
 
 /** Knights checks and cleanup at `endTurn`: the hand must be down to the limit; turn effects end. */

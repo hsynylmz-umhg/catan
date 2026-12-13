@@ -160,7 +160,7 @@ export function checkInvariants(s: GameState): void {
   for (const k in s.buildings) {
     for (const n of s.board.vertices[Number(k)]!.adjacent) if (s.buildings[n]) bad(`distance rule at ${k}`);
   }
-  if (s.freeRoads < 0 || s.freeRoads > 2) bad('freeRoads');
+  if (s.freeRoads < 0 || s.freeRoads > (s.knights ? 4 : 2)) bad('freeRoads'); // knights: two Road Building cards
   if (s.bandit < 0 || s.bandit >= s.board.hexes.length) bad('bandit');
   if ((s.phase === 'finished') !== (s.winner !== null)) bad('winner/phase mismatch');
   if ((s.phase === 'setup') !== (s.setup !== null)) bad('setup/phase mismatch');

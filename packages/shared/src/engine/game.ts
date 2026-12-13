@@ -53,6 +53,7 @@ import {
   promoteKnightFor,
 } from './knights/knights';
 import { dropOwnProgress, resolveFor } from './knights/pending';
+import { playProgressFor } from './knights/progress';
 import { afterSeven, continueTurn, knightsEndTurn, knightsRollFor } from './knights/roll';
 import { generateSeaBoard } from './sea/maps';
 import {
@@ -107,6 +108,7 @@ const ACTION_TYPES: readonly string[] = [
   'moveKnight',
   'displaceKnight',
   'chaseBandit',
+  'playProgress',
 ];
 
 /** Actions that exist only in knights (`badAction` elsewhere). */
@@ -120,6 +122,7 @@ const KNIGHTS_ONLY: readonly string[] = [
   'moveKnight',
   'displaceKnight',
   'chaseBandit',
+  'playProgress',
 ];
 
 // ---------- createGame ----------
@@ -491,6 +494,9 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
     case 'chaseBandit':
       if (st.step !== 'actions') return 'wrongStep';
       return chaseBanditFor(st, seat, action.from, action.hex, ev);
+
+    case 'playProgress':
+      return playProgressFor(st, seat, action.card, action.args, ev);
 
     case 'resolve':
       // knights, nothing pending: the current seat drops a progress card while over the hand limit

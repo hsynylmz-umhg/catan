@@ -64,7 +64,10 @@ export type Pending =
   | { seat: Seat; kind: 'relocateKnight'; level: 1 | 2 | 3; from: number; active: boolean } // displaced knight (status kept)
   | { seat: Seat; kind: 'halveHand'; count: number }; // Saboteur
 
-/** Effects of progress cards that last until the end of the turn. Each is one-shot per card played. */
+/**
+ * Effects of progress cards that last until the end of the turn. Each is one-shot per card played.
+ * Road Building uses the turn's `GameState.freeRoads` (as the caravan decree does).
+ */
 export interface TurnFx {
   /** Crane: the next improvement costs one commodity less (two Cranes do not stack). */
   crane: boolean;
@@ -72,8 +75,6 @@ export interface TurnFx {
   fleet: (Resource | Commodity) | null;
   /** Medicine: the next city upgrade costs 2 ore + 1 grain (one city). */
   medicine: boolean;
-  /** Road Building: free roads left. */
-  freeRoads: number;
   /** Engineer: free walls left. */
   freeWalls: number;
   /** Smith: free knight promotions left (strong → mighty still needs politics 3). */
@@ -155,11 +156,13 @@ export const MAX_LEVEL = 5;
 export function saviourCap(players: number): number {
   return players >= 5 ? 8 : 6;
 }
-export const KNIGHTS_COSTS: Record<'knight' | 'promote' | 'activate' | 'wall', Partial<ResourceBag>> = {
+export const KNIGHTS_COSTS: Record<'knight' | 'promote' | 'activate' | 'wall' | 'medicine', Partial<ResourceBag>> = {
   knight: { fiber: 1, ore: 1 },
   promote: { fiber: 1, ore: 1 },
   activate: { grain: 1 },
   wall: { stone: 2 },
+  /** A village → city upgrade after Medicine. */
+  medicine: { grain: 1, ore: 2 },
 };
 
 /** The deck a progress card belongs to (played and discarded cards go back under it). */

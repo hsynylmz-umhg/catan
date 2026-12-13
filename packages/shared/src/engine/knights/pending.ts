@@ -59,7 +59,7 @@ export function drawProgress(st: GameState, seat: Seat, track: Track, ev: GameEv
   return true;
 }
 
-function isProgressCard(x: unknown): x is ProgressCard {
+export function isProgressCard(x: unknown): x is ProgressCard {
   return typeof x === 'string' && TRACKS.some((t) => Object.prototype.hasOwnProperty.call(PROGRESS_DECKS[t], x));
 }
 

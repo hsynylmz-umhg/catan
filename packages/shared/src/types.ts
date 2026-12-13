@@ -370,6 +370,10 @@ export type GameEvent =
   /** A card went back under its deck unplayed (hand over the limit). The card stays hidden. */
   | { type: 'progressDiscarded'; seat: Seat }
   | { type: 'progressPlayed'; seat: Seat; card: ProgressCard }
+  /** Irrigation / Mining: what the card gave. */
+  | { type: 'progressGained'; seat: Seat; resources: Partial<ResourceBag> }
+  /** Inventor: the number tokens of these two hexes changed places (`board` changed). */
+  | { type: 'numbersSwapped'; seat: Seat; hexes: [number, number] }
   | { type: 'merchantPlaced'; seat: Seat; hex: number };
 
 // ---------- Player view (what a client is allowed to see) ----------

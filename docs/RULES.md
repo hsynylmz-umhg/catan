@@ -145,3 +145,29 @@ Yayımlanmış deniz genişlemesi kurallarıyla (ikincil kaynaklar: ultraboardga
 - **Karar: korsan tahtanın dışında başlar, ilk 7'de ya da Akıncı kartıyla bir deniz peteğine taşınana dek etkisizdir** (kural kitabı); o ana dek hiçbir kenarı kapatmaz, kimseden kart çalmaz.
 - **Karar: hedef puan 14 kalır** (kaynaklar 13/14 arasında bölünüyor; sürüme ve senaryoya göre değişir); ev sahibi 10-16 arasında ayarlar.
 - Eklenen/doğrulanan ayrıntılar: yol ve gemi aynı kenarı paylaşamaz; mesafe kuralı gemiyle ulaşılan köşelerde de geçerli; ada ödülü yalnız köy kurarken verilir (şehre yükseltmede değil) ve kalıcıdır.
+
+## Muhafızlar (şövalye) modu — `variant: 'knights'` (taslak)
+Taslak: kurallar kural kitabıyla doğrulandı (aşağıdaki notlar); motor görevleri ilerledikçe ayrıntılar eklenir. Durum `GameState.knights` (`KnightsState`, `packages/shared/src/knights.ts`).
+
+- **Hedef** 13 (izinli 10–16). Ferman destesi, `levy` ve En Güçlü Muhafız yoktur; `buyCard`/`playCard` → `badAction`. Hızlı başlangıç kullanılmaz. RUSH ve Seferler ile birleştirilemez.
+- **Kurulum:** 1. tur köy + yol; 2. tur (ters) **şehir** + 1 yol; şehrin komşu üretken peteği başına 1 kaynak (mal yok). İlk turu son şehri koyan (koltuk 0) oynar.
+- **Mallar:** şehir ormanda 1 kereste + 1 kâğıt, yaylada 1 yün + 1 kumaş, madende 1 demir + 1 sikke; tarla ve taş ocağında 2 kaynak; köy hep 1 kaynak. Mallar el sınırına sayılır, çalınır, atılır. Takas: mal 4:1 (genel limanda 3:1) herhangi bir kaynak ya da mal karşılığı; özel 2:1 limanlar mallara uygulanmaz; kaynakla mal alınabilir; ticaret 3 → aynı türden mallarda 2:1.
+- **Zarlar:** kırmızı + sarı üretim zarı ve olay zarı (3 istila gemisi, 3 kapı: ticaret/siyaset/ilim). Önce olay zarı: gemi → istila 1 adım (7. adımda saldırı); kapı → o yolda seviyesi ≥ 1 ve kırmızı ≤ seviye + 1 olan herkes (sıradaki oyuncudan başlayarak) o desteden 1 kart çeker, 7'de de. Sonra üretim ya da 7 (kart atma sınırı 7 + 2 × sur; eşkıya ilk saldırıdan önce taşınmaz).
+- **İstila saldırısı:** güç = şehir + metropol; savunma = tüm etkin muhafızların seviye toplamı. Savunma ≥ güç: tek en büyük katkı Koruyucu (+1; en çok 6 kart, 5–6 oyuncuda 8); eşitlikte eşitler birer deste seçip çeker; kimsenin etkin muhafızı yoksa ödül yok. Güç > savunma: metropol dışı şehri olanlar arasında en düşük katkılılar birer şehrini (kendileri seçer) köye çevirir, suru gider. Sonra tüm muhafızlar etkisiz, gemi başa, `attacks += 1`.
+- **Gelişim:** ticaret (kumaş), siyaset (sikke), ilim (kâğıt); n. seviye n mal; seviye 1–3 için bir şehir, 4–5 için metropol olmayan bir şehir gerekir. Seviye 3: ticaret 2:1 mal, siyaset usta muhafız, ilim su kemeri. 4'e ilk çıkan metropol koyar (+2); 5'e çıkan, sahibi 5'te değilse metropolü alır.
+- **Sur:** 2 taş, kendi şehrinin altına, şehir başına 1, oyuncu başına 3; el sınırı +2.
+- **Muhafızlar:** temel/güçlü/usta, her seviyeden 2. Kurma 1 yün + 1 demir (kendi yoluna bağlı boş köşe), yükseltme 1 yün + 1 demir (usta için siyaset 3; turda bir kez), etkinleştirme 1 buğday. Etkin muhafız (bu tur etkinleşmediyse) bir eylem yapıp etkisizleşir: taşıma, yerinden etme, eşkıya kovma (ilk saldırıdan sonra). Rakip yollarını keser.
+- **Gelişim kartları:** 3 × 18 (spec F tablosu). Elde en çok 4 (puan kartları hariç). Başkasının turunda çekilen 5. kart hemen atılır; kendi turunda 5 tutulabilir ama tur ≤ 4 ile biter. Zardan sonra istenen sayıda oynanır (Simya zardan önce); oynanan kart destesinin altına gider; puan kartları çekildiği an açılır.
+
+### Doğrulama notları (Muhafızlar)
+Yayıncının şehir/şövalye genişlemesi kural kitabıyla ("Game Rules & Almanac", 2020 baskısı) ve 5–6 oyuncu ekiyle (2023) karşılaştırıldı; ikincil kaynak colonist.io. Ayrıntı: `docs/superpowers/plans/2026-12-11-knights-mode.md` → "Doğrulama notları". Kural kitabı esas alınarak verilen kararlar:
+- **Kadı** ilk saldırıdan önce (`attacks === 0`) oynanamaz; ilk saldırıya dek eşkıyayı hiçbir kart ya da muhafız taşıyamaz.
+- **5. gelişim kartı:** başkasının turunda çekilirse hemen atılır; kendi turunda tutulup oynanabilir, ama el ≤ 4 olmadan tur bitmez.
+- **Kaçak:** konan muhafız kaldırılanın seviyesini (usta için siyaset 3 gerekmez; o seviyeden parça yoksa temel) ve etkin/etkisiz durumunu alır; konduğu tur eylem yapamaz (kural kitabı sessiz; muhafazakâr karar).
+- **Demirci:** güçlü → usta için yine siyaset 3; etkisiz muhafızlar da yükseltilir.
+- **Vinç, Mühendis, Hekim** tek kullanımlıktır; iki Vinç birikmez.
+- **Koruyucu kartları** 6 (5–6 oyuncuda 8) ile sınırlıdır.
+- **Seviye 4–5** için metropol olmayan bir şehir gerekir.
+- **Yerinden etme:** yerinden eden etkisizleşir, yerinden edilen durumunu korur; kendi muhafızının durduğu köşeye köy kurulamaz.
+- **Mal takası:** 4:1 / genel liman 3:1; özel 2:1 limanlar mallara uygulanmaz; ticaret evi aynı türden mallarda 2:1; oyuncular arası serbest.
+- **İstila yolu 7 adım** (okunan metinde yazmıyor; doğrulanmamış kabul). 5–6 oyuncu için deste farkı yoktur.

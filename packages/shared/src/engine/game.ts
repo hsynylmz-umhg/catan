@@ -44,6 +44,14 @@ import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
 import { initialKnights, roundTwoKeep, setupKeep } from './knights/setup';
 import { buildWallFor, improveFor } from './knights/improve';
+import {
+  activateKnightFor,
+  buildKnightFor,
+  chaseBanditFor,
+  displaceKnightFor,
+  moveKnightFor,
+  promoteKnightFor,
+} from './knights/knights';
 import { dropOwnProgress, resolveFor } from './knights/pending';
 import { afterSeven, continueTurn, knightsEndTurn, knightsRollFor } from './knights/roll';
 import { generateSeaBoard } from './sea/maps';
@@ -93,6 +101,25 @@ const ACTION_TYPES: readonly string[] = [
   'resolve',
   'improve',
   'buildWall',
+  'buildKnight',
+  'promoteKnight',
+  'activateKnight',
+  'moveKnight',
+  'displaceKnight',
+  'chaseBandit',
+];
+
+/** Actions that exist only in knights (`badAction` elsewhere). */
+const KNIGHTS_ONLY: readonly string[] = [
+  'resolve',
+  'improve',
+  'buildWall',
+  'buildKnight',
+  'promoteKnight',
+  'activateKnight',
+  'moveKnight',
+  'displaceKnight',
+  'chaseBandit',
 ];
 
 // ---------- createGame ----------
@@ -441,6 +468,30 @@ function applyMain(st: GameState, seat: Seat, action: Action, ev: GameEvent[]): 
       if (st.step !== 'actions') return 'wrongStep';
       return buildWallFor(st, seat, action.vertex, ev);
 
+    case 'buildKnight':
+      if (st.step !== 'actions') return 'wrongStep';
+      return buildKnightFor(st, seat, action.vertex, ev);
+
+    case 'promoteKnight':
+      if (st.step !== 'actions') return 'wrongStep';
+      return promoteKnightFor(st, seat, action.vertex, ev);
+
+    case 'activateKnight':
+      if (st.step !== 'actions') return 'wrongStep';
+      return activateKnightFor(st, seat, action.vertex, ev);
+
+    case 'moveKnight':
+      if (st.step !== 'actions') return 'wrongStep';
+      return moveKnightFor(st, seat, action.from, action.to, ev);
+
+    case 'displaceKnight':
+      if (st.step !== 'actions') return 'wrongStep';
+      return displaceKnightFor(st, seat, action.from, action.target, ev);
+
+    case 'chaseBandit':
+      if (st.step !== 'actions') return 'wrongStep';
+      return chaseBanditFor(st, seat, action.from, action.hex, ev);
+
     case 'resolve':
       // knights, nothing pending: the current seat drops a progress card while over the hand limit
       if (st.step !== 'actions') return 'wrongStep';
@@ -485,7 +536,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   const t = (action as { type: string }).type;
   if ((t === 'buildShip' || t === 'moveShip' || t === 'pickGold') && !state.sea) return fail('badAction');
   if ((t === 'buyCard' || t === 'playCard') && state.knights) return fail('badAction'); // no decrees in knights
-  if ((t === 'resolve' || t === 'improve' || t === 'buildWall') && !state.knights) return fail('badAction');
+  if (KNIGHTS_ONLY.includes(t) && !state.knights) return fail('badAction');
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

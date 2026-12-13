@@ -96,9 +96,12 @@ function validEdge(s: Situation, e: number): boolean {
   return Number.isInteger(e) && e >= 0 && e < s.board.edges.length;
 }
 
-/** Distance rule: vertex is empty and so are all its neighbours. */
+/**
+ * Distance rule: vertex is empty and so are all its neighbours. Knights: a vertex holding a knight (own or rival)
+ * counts as taken; a knight on a neighbour does not matter.
+ */
 export function distanceOk(s: Situation, v: number): boolean {
-  if (!validVertex(s, v) || s.buildings[v]) return false;
+  if (!validVertex(s, v) || s.buildings[v] || s.knights?.knights[v]) return false;
   for (const n of s.board.vertices[v]!.adjacent) if (s.buildings[n]) return false;
   return true;
 }
@@ -123,8 +126,15 @@ export function outpostSpotOk(s: Situation, seat: Seat, v: number): boolean {
   return vertexOnLand(s.board, v) && (touchesOwnRoad(s, seat, v) || touchesOwnShip(s, seat, v));
 }
 
+/** Knights: a rival knight stands on `v` (it cuts `seat`'s roads and routes there like a rival building). */
+function rivalKnightAt(s: Situation, seat: Seat, v: number): boolean {
+  const k = s.knights?.knights[v];
+  return !!k && k.owner !== seat;
+}
+
 /**
- * Main-phase road spot: empty edge connected to own building / own road (not through an opponent building).
+ * Main-phase road spot: empty edge connected to own building / own road (not through an opponent building or,
+ * knights, an opponent knight).
  * Sea: not on a ship or an all-water edge; a ship never connects a road (only a building joins the two).
  */
 export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
@@ -136,6 +146,7 @@ export function roadSpotOk(s: Situation, seat: Seat, e: number): boolean {
       if (b.owner === seat) return true;
       continue; // opponent building blocks connection through this vertex
     }
+    if (rivalKnightAt(s, seat, v)) continue;
     if (touchesOwnRoad(s, seat, v)) return true;
   }
   return false;
@@ -302,7 +313,8 @@ export function canAfford(s: Situation, seat: Seat, item: Buyable): boolean {
 }
 
 /**
- * Length of seat's longest continuous route (no edge reused; opponent buildings cut the route at their vertex).
+ * Length of seat's longest continuous route (no edge reused; opponent buildings, and knights' opponent knights,
+ * cut the route at their vertex).
  * Sea: roads and ships form one route, but it changes between road and ship only at an own building.
  */
 export function routeLength(s: Situation, seat: Seat): number {
@@ -319,7 +331,7 @@ export function routeLength(s: Situation, seat: Seat): number {
   if (s.sea) for (const k in s.sea.ships) if (s.sea.ships[k] === seat) add(k, true);
   const blocked = (v: number) => {
     const b = s.buildings[v];
-    return !!b && b.owner !== seat;
+    return (!!b && b.owner !== seat) || rivalKnightAt(s, seat, v);
   };
   const used = new Set<number>();
   const walk = (v: number, cameByShip: boolean | null): number => {

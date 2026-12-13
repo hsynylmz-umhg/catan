@@ -13,6 +13,7 @@ import {
   type Resource,
   type ResourceBag,
   type Seat,
+  KNIGHTS_PER_LEVEL,
   MAX_LEVEL,
   TRACKS,
   WALL_LIMIT,
@@ -195,6 +196,19 @@ export function checkInvariants(s: GameState): void {
         const n = k.commodities[p.seat]![c];
         if (!Number.isInteger(n) || n < 0) bad(`seat ${p.seat} ${c}=${n}`);
       }
+      // knights: KNIGHTS_PER_LEVEL per level per seat
+      for (const level of [1, 2, 3]) {
+        const n = Object.values(k.knights).filter((kn) => kn.owner === p.seat && kn.level === level).length;
+        if (n > KNIGHTS_PER_LEVEL) bad(`seat ${p.seat} has ${n} level ${level} knights`);
+      }
+    }
+    // knights stand only on vertices without a building
+    for (const v in k.knights) {
+      const kn = k.knights[v]!;
+      if (!s.board.vertices[Number(v)]) bad(`knight off the board at ${v}`);
+      if (s.buildings[Number(v)]) bad(`knight on a building at ${v}`);
+      if (kn.owner < 0 || kn.owner >= s.players.length) bad(`knight owner ${kn.owner}`);
+      if (![1, 2, 3].includes(kn.level)) bad(`knight level ${kn.level}`);
     }
   }
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);

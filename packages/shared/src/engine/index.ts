@@ -19,6 +19,17 @@ export { createGame, applyAction } from './game';
 export { rushRoll, rushAutoBandit, rushPaused } from './rush';
 export { getView, totalPoints } from './view';
 export {
+  knightSpots,
+  promotableKnights,
+  activatableKnights,
+  knightMoves,
+  displaceTargets,
+  chaseHexes,
+  connectedFreeVertices,
+  knightCanAct,
+  knightCount,
+} from './knights/knights';
+export {
   validOutpostVertices,
   validRoadEdges,
   validUpgradeVertices,

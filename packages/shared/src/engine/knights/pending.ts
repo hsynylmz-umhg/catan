@@ -22,6 +22,7 @@ import {
 } from '../../types';
 import { isResource } from '../build';
 import { metropolisOwner, plainCities } from '../rules';
+import { relocateFor } from './knights';
 
 /** Seats in turn order, the current one first. */
 export function turnOrder(st: GameState): Seat[] {
@@ -122,6 +123,11 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
       const prev = metropolisOwner(st, head.track);
       k.metropolis[head.track] = v;
       ev.push({ type: 'metropolis', seat, track: head.track, vertex: v, from: prev });
+      break;
+    }
+    case 'relocateKnight': {
+      const e = relocateFor(st, seat, head, c.vertex, ev);
+      if (e) return e;
       break;
     }
     default:

@@ -61,7 +61,7 @@ export type Pending =
   | { seat: Seat; kind: 'giveCards'; to: Seat; count: number } // Wedding
   | { seat: Seat; kind: 'giveCommodity'; to: Seat } // Commercial Harbour
   | { seat: Seat; kind: 'removeKnight'; for: Seat } // Deserter
-  | { seat: Seat; kind: 'relocateKnight'; level: 1 | 2 | 3; from: number } // displaced knight
+  | { seat: Seat; kind: 'relocateKnight'; level: 1 | 2 | 3; from: number; active: boolean } // displaced knight (status kept)
   | { seat: Seat; kind: 'halveHand'; count: number }; // Saboteur
 
 /** Effects of progress cards that last until the end of the turn. Each is one-shot per card played. */

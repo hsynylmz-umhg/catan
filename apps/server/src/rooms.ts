@@ -1,6 +1,6 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RUSH, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
+import { DEFAULT_RUSH, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
 import type {
   Action,
   ChatMessage,
@@ -101,7 +101,9 @@ const THEMES: ThemeId[] = ['anatolia', 'archipelago', 'space'];
 const maxPlayers = (size: MapSize) => (size === 'large' ? 6 : 4);
 const CLASSIC_TARGETS = [8, 14] as const;
 const SEA_TARGETS = [10, 16] as const;
-const defaultTarget = (size: MapSize, variant: Variant = 'classic') => (variant === 'sea' ? 14 : size === 'large' ? 11 : 10);
+const defaultTarget = (size: MapSize, variant: Variant = 'classic') =>
+  variant === 'sea' ? 14 : variant === 'knights' ? KNIGHTS_TARGET : size === 'large' ? 11 : 10;
+const targetRange = (variant: Variant) => (variant === 'sea' ? SEA_TARGETS : variant === 'knights' ? KNIGHTS_TARGETS : CLASSIC_TARGETS);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export class RoomManager {
@@ -344,7 +346,7 @@ export class RoomManager {
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
     const { mapSize, targetPoints, theme, dice, quickStart, variant, rush } = patch;
-    if (variant !== undefined && variant !== 'classic' && variant !== 'rush' && variant !== 'sea') return this.err(client, 'badRequest');
+    if (variant !== undefined && variant !== 'classic' && variant !== 'rush' && variant !== 'sea' && variant !== 'knights') return this.err(client, 'badRequest');
     let nextRush: RushConfig | undefined;
     if (rush !== undefined) {
       if (!isObj(rush)) return this.err(client, 'badRequest');
@@ -360,9 +362,11 @@ export class RoomManager {
     }
     const nextVariant = (variant as Variant | undefined) ?? room.config.variant ?? 'classic';
     if (dice === 'tabletop' && nextVariant === 'rush') return this.err(client, 'badRequest');
-    if (rush !== undefined && nextVariant === 'sea') return this.err(client, 'badRequest'); // sea and rush are separate variants
-    const [minTarget, maxTarget] = nextVariant === 'sea' ? SEA_TARGETS : CLASSIC_TARGETS;
+    // sea and knights are separate variants from rush; knights uses its own setup (no quick start)
+    if (rush !== undefined && (nextVariant === 'sea' || nextVariant === 'knights')) return this.err(client, 'badRequest');
+    const [minTarget, maxTarget] = targetRange(nextVariant);
     if (quickStart !== undefined && typeof quickStart !== 'boolean') return this.err(client, 'badRequest');
+    if (quickStart === true && nextVariant === 'knights') return this.err(client, 'badRequest');
     if (dice !== undefined && dice !== 'digital' && dice !== 'tabletop') return this.err(client, 'badRequest');
     if (mapSize !== undefined && !MAP_SIZES.includes(mapSize as MapSize)) return this.err(client, 'badRequest');
     if (theme !== undefined && !THEMES.includes(theme as ThemeId)) return this.err(client, 'badRequest');
@@ -384,6 +388,7 @@ export class RoomManager {
     if (variant !== undefined) {
       next.variant = variant;
       if (variant === 'rush') next.dice = 'digital';
+      if (variant === 'knights') next.quickStart = false;
       if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, variant);
     }
     if (next.targetPoints < minTarget || next.targetPoints > maxTarget) {
@@ -422,7 +427,17 @@ export class RoomManager {
     let state: GameState;
     try {
       state = this.engine.createGame(
-        { mapSize: room.config.mapSize, targetPoints: room.config.targetPoints, quickStart: room.config.quickStart === true, ...(room.config.variant === 'rush' ? { variant: 'rush' as const, rush: room.config.rush } : room.config.variant === 'sea' ? { variant: 'sea' as const } : {}), seed: randomBytes(4).readUInt32BE(0) },
+        {
+          mapSize: room.config.mapSize,
+          targetPoints: room.config.targetPoints,
+          quickStart: room.config.quickStart === true && room.config.variant !== 'knights',
+          ...(room.config.variant === 'rush'
+            ? { variant: 'rush' as const, rush: room.config.rush }
+            : room.config.variant === 'sea' || room.config.variant === 'knights'
+              ? { variant: room.config.variant }
+              : {}),
+          seed: randomBytes(4).readUInt32BE(0),
+        },
         sorted.map((m) => ({ name: m.name, color: m.color })),
       );
     } catch (e) {

@@ -1,5 +1,8 @@
 // Kervan Yolu — shared game types. This file is the CONTRACT between engine, server and client.
 // Do not change shapes here without updating docs/RULES.md and all three consumers.
+import type { CommodityBag, EventFace, KnightsState, ProgressArgs, ProgressCard, ResolveChoice, Track } from './knights';
+
+export * from './knights';
 
 export type Resource = 'timber' | 'stone' | 'grain' | 'fiber' | 'ore';
 export const RESOURCES: readonly Resource[] = ['timber', 'stone', 'grain', 'fiber', 'ore'];
@@ -77,11 +80,11 @@ export interface Board {
 // ---------- Game state ----------
 export interface GameConfig {
   mapSize: MapSize;
-  /** Points needed to win. Allowed 8..14 (sea: 10..16). Default 10 (standard) / 11 (large); sea 14. */
+  /** Points needed to win. Allowed 8..14 (sea, knights: 10..16). Default 10 (standard) / 11 (large); sea 14; knights 13. */
   targetPoints: number;
   /** Seed for board generation, deck shuffle and dice. */
   seed: number;
-  /** Quick start: round 2 of setup places a keep and two roads instead of an outpost and one. Missing = false. */
+  /** Quick start: round 2 of setup places a keep and two roads instead of an outpost and one. Missing = false. Always false in knights. */
   quickStart?: boolean;
   /** Game variant. Missing = 'classic'. */
   variant?: Variant;
@@ -140,9 +143,10 @@ export type Phase = 'setup' | 'main' | 'finished';
  *  goldPick    -> sea: a gold field produced; every seat in `sea.goldPicks` sends `pickGold` (any order), then `actions`
  *  actions     -> free build / trade / card actions, then `endTurn`
  *  running     -> RUSH only: no turns; every seat builds / buys / trades whenever it likes
+ *  pending     -> knights only: `knights.pending` is not empty; only its head seat may act, with `resolve`
  * In RUSH `discard` locks everyone except the seats listed in `discards`.
  */
-export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'goldPick' | 'actions' | 'running';
+export type Step = 'roll' | 'discard' | 'moveBandit' | 'steal' | 'goldPick' | 'actions' | 'running' | 'pending';
 
 /** RUSH-only state (present only once a rush game left setup). `current`/`turn` are meaningless in rush. */
 export interface RushState {
@@ -229,6 +233,8 @@ export interface GameState {
   rush?: RushState;
   /** Sea variant only. */
   sea?: SeaState;
+  /** Knights (Wardens) variant only, from createGame on. */
+  knights?: KnightsState;
 }
 
 // ---------- Actions ----------
@@ -261,7 +267,20 @@ export type Action =
   | { type: 'respondTrade'; accept: boolean; from?: Seat }
   | { type: 'confirmTrade'; with: Seat } // current player picks an accepter
   | { type: 'cancelTrade' } // current player
-  | { type: 'endTurn' };
+  | { type: 'endTurn' }
+  // ---- knights (Wardens); engine support arrives task by task, until then `badAction` ----
+  /** Answer the head of `knights.pending` (only that seat). */
+  | { type: 'resolve'; choice: ResolveChoice }
+  | { type: 'improve'; track: Track }
+  | { type: 'buildWall'; vertex: number }
+  | { type: 'buildKnight'; vertex: number }
+  | { type: 'promoteKnight'; vertex: number }
+  | { type: 'activateKnight'; vertex: number }
+  | { type: 'moveKnight'; from: number; to: number }
+  /** The knight on `from` pushes the weaker rival knight on `target` away and takes its vertex. */
+  | { type: 'displaceKnight'; from: number; target: number }
+  | { type: 'chaseBandit'; from: number; hex: number }
+  | { type: 'playProgress'; card: ProgressCard; args?: ProgressArgs };
 
 /** Error codes returned by applyAction. The client maps them to localized messages. */
 export type ActionError =
@@ -314,7 +333,36 @@ export type GameEvent =
   | { type: 'discarded'; seat: Seat; count: number }
   | { type: 'bonusChanged'; bonus: 'longestRoute' | 'strongestGuard'; owner: Seat | null }
   | { type: 'turnStarted'; seat: Seat; turn: number }
-  | { type: 'gameWon'; seat: Seat; points: number };
+  | { type: 'gameWon'; seat: Seat; points: number }
+  // ---- knights (Wardens) ----
+  | { type: 'eventDie'; seat: Seat; face: EventFace }
+  /** The barbarian ship advanced to `position` (1..BARBARIAN_TRACK). */
+  | { type: 'barbarianMoved'; position: number }
+  /** `won`: the defenders held (defense >= strength). `losers` lose a city; `saviour` gets a saviour card (null: none). */
+  | { type: 'barbarianAttack'; strength: number; defense: number; won: boolean; losers: Seat[]; saviour: Seat | null }
+  /** A seat chose the city it loses to the barbarians (it becomes an outpost; its wall goes). */
+  | { type: 'cityLost'; seat: Seat; vertex: number }
+  | { type: 'commodityProduced'; gains: Record<Seat, Partial<CommodityBag>> }
+  | { type: 'aqueduct'; seat: Seat; resource: Resource }
+  | { type: 'improved'; seat: Seat; track: Track; level: number }
+  /** `from`: the seat it was taken from, null when newly placed. */
+  | { type: 'metropolis'; seat: Seat; track: Track; vertex: number; from: Seat | null }
+  | { type: 'wallBuilt'; seat: Seat; vertex: number }
+  | { type: 'knightBuilt'; seat: Seat; vertex: number }
+  | { type: 'knightPromoted'; seat: Seat; vertex: number; level: 1 | 2 | 3 }
+  | { type: 'knightActivated'; seat: Seat; vertex: number }
+  | { type: 'knightMoved'; seat: Seat; from: number; to: number }
+  /** `seat`'s knight moved from `from` to `to`, pushing away `victim`'s knight that stood on `to`. */
+  | { type: 'knightDisplaced'; seat: Seat; from: number; to: number; victim: Seat }
+  /** `seat` = the knight's owner. */
+  | { type: 'knightRemoved'; seat: Seat; vertex: number }
+  | { type: 'banditChased'; seat: Seat; from: number; hex: number }
+  /** `card` is shown only to the drawer (null for everyone else), except victory point cards, which are public. */
+  | { type: 'progressDrawn'; seat: Seat; track: Track; card: ProgressCard | null }
+  /** A card went back under its deck unplayed (hand over the limit). The card stays hidden. */
+  | { type: 'progressDiscarded'; seat: Seat }
+  | { type: 'progressPlayed'; seat: Seat; card: ProgressCard }
+  | { type: 'merchantPlaced'; seat: Seat; hex: number };
 
 // ---------- Player view (what a client is allowed to see) ----------
 export interface PublicPlayer {

@@ -5,6 +5,7 @@ import {
   type GameConfig,
   type GameEvent,
   type GameState,
+  KNIGHTS_TARGETS,
   type MapSize,
   RUSH_DISCARD_OVER,
   RUSH_INTERVALS,
@@ -41,6 +42,7 @@ import {
 import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
+import { initialKnights, roundTwoKeep, setupKeep } from './knights/setup';
 import { generateSeaBoard } from './sea/maps';
 import {
   buildShipFor,
@@ -95,8 +97,8 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   const { mapSize, targetPoints, seed } = config;
   if (mapSize !== 'standard' && mapSize !== 'large') throw new Error(`invalid map size: ${String(mapSize)}`);
   const variant = variantOf(config);
-  if (variant !== 'classic' && variant !== 'rush' && variant !== 'sea') throw new Error('unsupported variant');
-  const [minTarget, maxTarget] = variant === 'sea' ? [10, 16] : [8, 14];
+  if (variant !== 'classic' && variant !== 'rush' && variant !== 'sea' && variant !== 'knights') throw new Error('unsupported variant');
+  const [minTarget, maxTarget] = variant === 'sea' ? [10, 16] : variant === 'knights' ? KNIGHTS_TARGETS : [8, 14];
   if (!Number.isInteger(targetPoints) || targetPoints < minTarget || targetPoints > maxTarget) {
     throw new Error(`targetPoints must be an integer in ${minTarget}..${maxTarget}`);
   }
@@ -124,11 +126,15 @@ export function createGame(config: GameConfig, players: { name: string; color: s
   const board = variant === 'sea' ? generateSeaBoard(mapSize, seed) : generateBoard(mapSize, seed);
   // Separate stream from the board's so generateBoard(size, seed) alone reproduces state.board.
   const rng: Rng = { s: (seedToState(seed) ^ 0x9e3779b9) >>> 0 };
+  // knights: no decree deck (progress cards replace it)
   const pool: DecreeCard[] = [];
-  for (const card of Object.keys(DECK_COUNTS[mapSize]) as DecreeCard[]) {
-    for (let i = 0; i < DECK_COUNTS[mapSize][card]; i++) pool.push(card);
+  if (variant !== 'knights') {
+    for (const card of Object.keys(DECK_COUNTS[mapSize]) as DecreeCard[]) {
+      for (let i = 0; i < DECK_COUNTS[mapSize][card]; i++) pool.push(card);
+    }
   }
   const deck = shuffle(rng, pool);
+  const knights = variant === 'knights' ? initialKnights(players.length, rng) : undefined;
   const barren = board.hexes.find((h) => h.terrain === 'barren');
 
   return {
@@ -136,8 +142,9 @@ export function createGame(config: GameConfig, players: { name: string; color: s
       mapSize,
       targetPoints,
       seed,
-      quickStart: config.quickStart === true,
-      ...(variant === 'rush' ? { variant, rush } : variant === 'sea' ? { variant } : {}),
+      // knights uses its own (official) setup: quick start never applies
+      quickStart: config.quickStart === true && variant !== 'knights',
+      ...(variant === 'rush' ? { variant, rush } : variant === 'sea' || variant === 'knights' ? { variant } : {}),
     },
     board,
     players: players.map((p, seat) => ({
@@ -170,6 +177,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
     winner: null,
     rng: rng.s,
     ...(variant === 'sea' ? { sea: initialSea(players.length) } : {}),
+    ...(knights ? { knights } : {}),
   };
 }
 
@@ -197,7 +205,8 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     const v = action.vertex;
     if (!setupVertexOk(st, seat, v)) return 'invalidLocation';
     const kind = setup.expecting === 'keep' ? 'keep' : 'outpost';
-    const per = kind === 'keep' ? 2 : 1;
+    const keepPlan = setupKeep(st.config);
+    const per = kind === 'keep' ? keepPlan.per : 1;
     st.buildings[v] = { owner: seat, kind };
     ev.push({ type: 'built', seat, kind, vertex: v });
     if (setup.round === 2) {
@@ -213,7 +222,7 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     }
     setup.expecting = 'road';
     setup.lastVertex = v;
-    setup.roadsLeft = kind === 'keep' ? 2 : 1;
+    setup.roadsLeft = kind === 'keep' ? keepPlan.roads : 1;
     setup.lastRoad = null;
     return null;
   }
@@ -262,7 +271,7 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
     ev.push({ type: 'turnStarted', seat: 0, turn: 1 });
     return null;
   }
-  setup.expecting = setup.round === 2 && st.config.quickStart === true ? 'keep' : 'outpost';
+  setup.expecting = setup.round === 2 && roundTwoKeep(st.config) ? 'keep' : 'outpost';
   return null;
 }
 
@@ -437,6 +446,7 @@ function apply(state: GameState, seat: Seat, action: Action): ApplyResult {
   if (state.phase === 'finished') return fail('wrongPhase');
   const t = (action as { type: string }).type;
   if ((t === 'buildShip' || t === 'moveShip' || t === 'pickGold') && !state.sea) return fail('badAction');
+  if ((t === 'buyCard' || t === 'playCard') && state.knights) return fail('badAction'); // no decrees in knights
   const st = cloneState(state);
   const ev: GameEvent[] = [];
   const rush = st.phase === 'main' && st.rush !== undefined;

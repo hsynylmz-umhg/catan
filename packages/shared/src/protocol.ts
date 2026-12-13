@@ -5,7 +5,7 @@ export type RoomStatus = 'lobby' | 'playing' | 'paused' | 'finished';
 
 export interface LobbyConfig {
   mapSize: MapSize;
-  targetPoints: number; // 8..14
+  targetPoints: number; // 8..14 (sea, knights: 10..16)
   /** Room's default visual theme. Each client may override it locally. */
   theme: ThemeId;
   /**

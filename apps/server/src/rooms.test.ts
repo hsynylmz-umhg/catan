@@ -592,6 +592,53 @@ describe('variant and rush options', () => {
     expect(seen[0]).toMatchObject({ variant: 'sea', targetPoints: 14 });
     expect(seen[0]).not.toHaveProperty('rush');
   });
+  it('knights target defaults to 13', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'knights', targetPoints: 13 });
+    // a map-size change alone keeps the knights default
+    mgr.handle(host, { t: 'config', config: { mapSize: 'large' } });
+    expect(host.last('room').room.config).toMatchObject({ mapSize: 'large', targetPoints: 13 });
+    mgr.handle(host, { t: 'config', config: { targetPoints: 16 } });
+    expect(host.last('room').room.config.targetPoints).toBe(16);
+    mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { targetPoints: 17 } });
+    expect(host.lastError()).toBe('badRequest');
+    // leaving knights with a target classic rejects falls back to the default
+    mgr.handle(host, { t: 'config', config: { variant: 'classic' } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'classic', targetPoints: 11 });
+  });
+  it('knights cannot be combined with rush or sea', () => {
+    const { c: host } = create('A');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights', rush: { intervalSec: 15 } } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { quickStart: true } });
+    mgr.handle(host, { t: 'config', config: { variant: 'knights' } });
+    // knights uses its own setup: quick start is switched off and cannot be switched on
+    expect(host.last('room').room.config).toMatchObject({ variant: 'knights', quickStart: false });
+    mgr.handle(host, { t: 'config', config: { quickStart: true } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { rush: { intervalSec: 15 } } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights', quickStart: true } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { variant: 'sea' } });
+    expect(host.last('room').room.config.variant).toBe('sea');
+  });
+  it('onStart passes the knights variant without rush or quick start', () => {
+    const seen: unknown[] = [];
+    mgr = new RoomManager(store, {
+      engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
+      now: () => clock,
+    });
+    const { c: host, joined } = create('A');
+    join_(joined.code, 'B');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights' } });
+    mgr.handle(host, { t: 'start' });
+    expect(seen[0]).toMatchObject({ variant: 'knights', targetPoints: 13, quickStart: false });
+    expect(seen[0]).not.toHaveProperty('rush');
+  });
   it('an old stored room without variant loads as classic with default rush', () => {
     const { joined } = create('A');
     const stored = store.loadRoom(joined.code)!;

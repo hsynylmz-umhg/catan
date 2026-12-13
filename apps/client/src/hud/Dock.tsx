@@ -137,15 +137,15 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
           ? view.setup.lastRoad !== null && view.setup.lastRoad !== undefined
             ? t('setup.placeRoad2', { piece: sea ? `${names.piece('road')} / ${ship}` : names.piece('road') })
             : sea
-              ? t('exp.setupRoadSea', { road: names.piece('road'), ship, outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
-              : t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece(view.setup.round === 2 && view.config.quickStart ? 'keep' : 'outpost') })
+              ? t('exp.setupRoadSea', { road: names.piece('road'), ship, outpost: names.piece(view.setup.round === 2 && (view.config.quickStart || view.config.variant === 'knights') ? 'keep' : 'outpost') })
+              : t('exp.setupRoad', { piece: names.piece('road'), outpost: names.piece(view.setup.round === 2 && (view.config.quickStart || view.config.variant === 'knights') ? 'keep' : 'outpost') })
           : view.setup?.expecting === 'keep'
             ? t('setup.placeKeep', { piece: names.piece('keep') })
             : t('exp.setupOutpost', { piece: names.piece('outpost') }),
     };
   }
   if (!mine) {
-    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', goldPick: 'wait.actions', actions: 'wait.actions', running: 'wait.actions' } as const)[view.step];
+    const key = ({ roll: 'wait.roll', discard: 'wait.actions', moveBandit: 'wait.moveBandit', steal: 'wait.steal', goldPick: 'wait.actions', actions: 'wait.actions', running: 'wait.actions', pending: 'wait.actions' } as const)[view.step];
     return { mine, text: t(key, { name, bandit }) };
   }
   switch (view.step) {

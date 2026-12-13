@@ -1129,8 +1129,7 @@ describe('variant config', () => {
     expect(s.config).toMatchObject({ variant: 'rush', rush: { intervalSec: 20, discardOver: 11 } });
   });
   it('unsupported variants throw; classic has no rush', () => {
-    expect(() => createGame({ ...base, variant: 'knights' }, players)).toThrow('unsupported variant');
-    expect(() => createGame({ ...base, variant: 'bogus' as never }, players)).toThrow();
+    expect(() => createGame({ ...base, variant: 'bogus' as never }, players)).toThrow('unsupported variant');
     expect(createGame(base, players).config.rush).toBeUndefined();
     expect(createGame({ ...base, rush: DEFAULT_RUSH }, players).config.rush).toBeUndefined(); // classic ignores a stray rush field
     expect(variantOf(createGame(base, players).config)).toBe('classic');

@@ -12,6 +12,7 @@ import {
   type Seat,
   TERRAIN_RESOURCE,
 } from '../types';
+import { setupKeep } from './knights/setup';
 import { edgeKind, setupShipSpotOk, touchesOwnShip, vertexOnHome, vertexOnLand } from './sea/rules';
 
 /** Any object carrying the public board situation: works with both GameState and PlayerView. */
@@ -156,7 +157,7 @@ export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
     setup: { ...s.setup, lastVertex: v, lastRoad: null },
   };
   const first = sim.board.edges.filter((e) => setupPieceSpotOk(sim, e.id));
-  if (!keep) return first.length > 0;
+  if (!keep || setupKeep(s.config).roads === 1) return first.length > 0; // knights: a keep with one road
   return first.some((e) => {
     const setup = { ...sim.setup!, lastRoad: e.id };
     const asRoad: Situation = { ...sim, roads: { ...sim.roads, [e.id]: seat }, setup };

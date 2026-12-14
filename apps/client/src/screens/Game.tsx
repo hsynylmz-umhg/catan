@@ -72,9 +72,8 @@ export function Game() {
   const sea = !!view?.sea;
   const myGold = view && me && view.phase === 'main' && view.step === 'goldPick' ? view.sea?.goldPicks[me.seat] ?? 0 : 0;
   const kn = view?.knights;
-  // Wardens: the head decision of the pending queue, when it is ours
-  const head = view && me && view.step === 'pending' && !paused ? kn?.pending[0] : undefined;
-  const myHead = head && me && head.seat === me.seat ? head : undefined;
+  // Wardens: the head decision of the pending queue, when it is ours (never once the game is over)
+  const myHead = view && me && !finished && !paused ? eng.myPendingHead(view, me.seat) : undefined;
   const headSig = myHead ? JSON.stringify(myHead) : '';
   const [pendingClosed, setPendingClosed] = useState(false);
   useEffect(() => setPendingClosed(false), [headSig]);

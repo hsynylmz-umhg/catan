@@ -136,6 +136,22 @@ describe('barbarian attack', () => {
     checkInvariants(r2.state);
   });
 
+  it('a metropolis city counts once: two plain cities + one metropolis = strength 3 (rulebook example)', () => {
+    const [a, b, c, d] = verts(base(), 4) as [number, number, number, number];
+    const s0 = edit(base(), (s) => {
+      city(s, a, 0);
+      city(s, b, 1);
+      city(s, c, 1);
+      s.knights!.metropolis.politics = a;
+      s.knights!.levels[0]!.politics = 4;
+      knight(s, d, 2, 3); // defence 3 holds against strength 3
+    });
+    const r = attack(s0);
+    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 3, defense: 3, won: true, losers: [], saviour: 2 });
+    expect(r.state.knights!.pending).toEqual([]);
+    checkInvariants(r.state);
+  });
+
   it('a player with only metropolises is spared', () => {
     const [a, b, c] = verts(base(), 3) as [number, number, number];
     const s0 = edit(base(), (s) => {
@@ -146,8 +162,8 @@ describe('barbarian attack', () => {
       s.knights!.levels[0]!.trade = 4;
     });
     const r = attack(s0);
-    // strength: 3 cities + 1 metropolis; seat 0 has only a metropolis city, so only seat 1 is hit
-    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 4, defense: 0, won: false, losers: [1], saviour: null });
+    // strength: 3 cities (the metropolis city counts once); seat 0 has only a metropolis city, so only seat 1 is hit
+    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 3, defense: 0, won: false, losers: [1], saviour: null });
     expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'loseCity' }]);
     expect(err(r.state, 1, { type: 'resolve', choice: { vertex: a } })).toBe('invalidTarget');
     const r1 = must(r.state, 1, { type: 'resolve', choice: { vertex: b } });
@@ -215,7 +231,7 @@ describe('barbarian attack', () => {
       s.knights!.metropolis.science = b;
     });
     const r = attack(s0);
-    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 4, defense: 0, won: false, losers: [], saviour: null });
+    expect(r.events).toContainEqual({ type: 'barbarianAttack', strength: 2, defense: 0, won: false, losers: [], saviour: null });
     expect(r.state.knights!.pending).toEqual([]);
     expect(r.state.step).toBe('actions');
   });

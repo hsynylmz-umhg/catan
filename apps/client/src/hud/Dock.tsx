@@ -476,7 +476,7 @@ export function Dock({
   const moveFrom = useStore((s) => s.moveFrom);
   const kn = view.knights;
   const fx = kn?.turnFx;
-  const myHead = !!kn && !!me && view.step === 'pending' && kn.pending[0]?.seat === me.seat && !paused;
+  const myHead = !!me && !paused && eng.myPendingHead(view, me.seat) !== undefined; // never once the game is over
   const fxChips: string[] = [];
   if (kn && fx && status.mine && view.phase === 'main') {
     if (fx.crane) fxChips.push(t('fx.crane'));

@@ -1,4 +1,5 @@
-// Muhafızlar (Wardens): the barbarian attack. Strength = cities + metropolises (villages do not count);
+// Muhafızlar (Wardens): the barbarian attack. Strength = cities on the board, a metropolis city counted once
+// (villages do not count);
 // defence = the active knights of every player, even those without a city. Defenders win ties.
 import { type GameEvent, type GameState, type Seat, TRACKS, saviourCap } from '../../types';
 import { turnOrder } from './pending';
@@ -21,12 +22,12 @@ export function resolveAttack(st: GameState, ev: GameEvent[]): void {
   const mine = contributions(st);
   const order = turnOrder(st);
   const metroVertices = new Set(TRACKS.map((t) => k.metropolis[t]).filter((v): v is number => v !== null));
-  let strength = metroVertices.size;
+  let strength = 0;
   const spare: Record<Seat, number> = {}; // non-metropolis cities per seat
   for (const s of order) spare[s] = 0;
   for (const [v, b] of Object.entries(st.buildings)) {
     if (b.kind !== 'keep') continue;
-    strength += 1;
+    strength += 1; // every city once, metropolis or not (catan.com FAQ: b = s + m with s the plain cities)
     if (!metroVertices.has(Number(v))) spare[b.owner]! += 1;
   }
   const defense = Object.values(mine).reduce((a, b) => a + b, 0);

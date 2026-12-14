@@ -27,6 +27,7 @@ import {
   type Buyable,
   type Commodity,
   type KnightPiece,
+  type Pending,
   type PlayerView,
   type Resource,
   type Seat,
@@ -213,8 +214,16 @@ export function defenceOf(v: PlayerView, seat: Seat): number {
   return Object.values(v.knights?.knights ?? {}).reduce((n, k) => n + (k.owner === seat && k.active ? k.level : 0), 0);
 }
 
-/** Barbarian strength: every city on the map, plus one more for each metropolis (as the engine counts). */
+/** Barbarian strength: every city on the map, a metropolis city counted once (as the engine counts). */
 export function barbarianStrength(v: PlayerView): number {
-  const metros = TRACKS.filter((t) => v.knights?.metropolis[t] != null).length;
-  return Object.values(v.buildings).filter((b) => b.kind === 'keep').length + metros;
+  return Object.values(v.buildings).filter((b) => b.kind === 'keep').length;
+}
+
+/**
+ * Wardens: the head decision of the pending queue when it is `seat`'s to answer. Never once the game is over:
+ * a win during a roll can leave other seats' decisions queued, and the engine refuses every action then.
+ */
+export function myPendingHead(v: PlayerView, seat: Seat | null): Pending | undefined {
+  const head = v.phase === 'main' && v.step === 'pending' ? v.knights?.pending[0] : undefined;
+  return head && seat !== null && head.seat === seat ? head : undefined;
 }

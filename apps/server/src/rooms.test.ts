@@ -701,14 +701,21 @@ describe('knights', () => {
   it('the server rolls the event die and honours alchemy', () => {
     const { calls, host, room } = knightsRoom();
     const faces = new Set<string>();
+    let sixes = 0; // rolls whose dice equal the client's [6, 6]
+    let science = 0; // rolls whose event face equals the client's 'science'
     for (let i = 0; i < 200; i++) {
+      // the client always sends double six and a science gate: the server must ignore both
       mgr.handle(host, { t: 'action', action: { type: 'roll', dice: [6, 6], event: 'science' } });
       const a = calls[calls.length - 1]!.action;
       expect(a.dice).toHaveLength(2);
       for (const x of a.dice!) expect(Number.isInteger(x) && x >= 1 && x <= 6).toBe(true);
       expect(['barbarian', 'trade', 'politics', 'science']).toContain(a.event);
+      if (a.dice![0] === 6 && a.dice![1] === 6) sixes++;
+      if (a.event === 'science') science++;
       faces.add(a.event!);
     }
+    expect(sixes).toBeLessThan(200); // the production dice are the server's, not the client's
+    expect(science).toBeLessThan(200); // so is the event face
     expect(faces.size).toBe(4); // not stuck on the cheater's face
     // after Alchemy the production dice are the card's: only the event die is rolled
     room.state = { ...room.state, knights: { turnFx: { fixedDice: [2, 3] } } } as unknown as GameState;

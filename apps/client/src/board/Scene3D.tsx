@@ -979,10 +979,10 @@ const KG = {
   base: new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12),
   wall: new THREE.TorusGeometry(0.2, 0.035, 6, 18),
   crown: new THREE.CylinderGeometry(0.06, 0.05, 0.05, 6, 1, true),
-  buoy: new THREE.SphereGeometry(0.045, 8, 6),
+  buoy: new THREE.SphereGeometry(0.07, 10, 8),
   hull: new THREE.BoxGeometry(0.16, 0.08, 0.6),
 };
-const KNIGHT_SCALE = 1.05;
+const KNIGHT_SCALE = 1.6;
 const BARB_SCALE = 1.8;
 
 /** Fallback knight while the model loads (or if it fails): a cone and a helm, dimmed when inactive. */
@@ -996,12 +996,15 @@ function KnightFallback({ body, dark, level, active }: { body: THREE.Material; d
   );
 }
 
-/** Point on the barbarians' course for step `i` of the track: an arc of open water off the far side of the board. */
-function barbarianSpot(i: number, extent: number): { x: number; z: number; rot: number } {
-  const R = extent + 2.3;
-  // from the far left round to the far middle (−z is the far side of the board on screen)
-  const a0 = (-168 * Math.PI) / 180;
-  const a1 = (-100 * Math.PI) / 180;
+/**
+ * Point on the barbarians' course for step `i` of the track: an arc of open water just past the island's beach,
+ * kept inside the default camera's view: off the far-left side on a wide screen, along the far side in portrait.
+ */
+function barbarianSpot(i: number, extent: number, portrait: boolean): { x: number; z: number; rot: number } {
+  const R = extent + 1.6;
+  // −z is the far side of the board on screen, −x the left
+  const a0 = ((portrait ? -150 : -178) * Math.PI) / 180;
+  const a1 = ((portrait ? -82 : -122) * Math.PI) / 180;
   const a = a0 + ((a1 - a0) * i) / BARBARIAN_TRACK;
   const x = Math.cos(a) * R;
   const z = Math.sin(a) * R;
@@ -1012,7 +1015,9 @@ function barbarianSpot(i: number, extent: number): { x: number; z: number; rot: 
 /** The invading fleet on its course: buoys for the eight steps (the last one red) and the ship gliding along. */
 function Barbarians({ step, extent, L, theme }: { step: number; extent: number; L: Look3D; theme: ThemeDef }) {
   const ref = useRef<THREE.Group>(null);
-  const goal = barbarianSpot(step, extent);
+  const size = useThree((s) => s.size);
+  const portrait = size.width < size.height;
+  const goal = barbarianSpot(step, extent, portrait);
   const pos = useRef(new THREE.Vector3(goal.x, 0, goal.z));
   const mats = useMemo(
     () => ({
@@ -1034,7 +1039,7 @@ function Barbarians({ step, extent, L, theme }: { step: number; extent: number; 
   return (
     <>
       {Array.from({ length: BARBARIAN_TRACK + 1 }, (_, i) => {
-        const p = barbarianSpot(i, extent);
+        const p = barbarianSpot(i, extent, portrait);
         return <mesh key={i} geometry={KG.buoy} material={i === BARBARIAN_TRACK ? mats.goal : mats.buoy} position={[p.x, y + 0.03, p.z]} scale={i === BARBARIAN_TRACK ? 1.8 : 1} />;
       })}
       <group ref={ref} position={[goal.x, y, goal.z]} rotation={[0, goal.rot, 0]}>

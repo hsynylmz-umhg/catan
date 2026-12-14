@@ -21,6 +21,7 @@ import {
   applyAction,
   createGame,
   emptyBag,
+  eventsFor,
   getView,
   placeHarbors,
   validBanditHexes,
@@ -798,7 +799,8 @@ function makeKnightsDemo(params: URLSearchParams): DemoData {
     createdAt: now - 3600_000,
     updatedAt: now,
   };
-  const log: LogEntry[] = events.slice(-60).map((event, i, all) => ({ ts: now - (all.length - i) * 4_000, event }));
+  // as the server would send them to seat 0: other seats' drawn / spied card names hidden
+  const log: LogEntry[] = eventsFor(events.slice(-60), 0).map((event, i, all) => ({ ts: now - (all.length - i) * 4_000, event }));
   const chat: ChatMessage[] = [{ seat: 1, name: 'Kaan', text: 'Gemi yaklaşıyor, muhafızları uyandırın!', ts: now - 45_000 }];
   return { room, view, chat, log, clock: null };
 }
@@ -810,5 +812,5 @@ export function demoKnightsAct(action: Action): { ok: true; view: PlayerView; ev
   if (!r.ok) return { ok: false, error: r.error };
   const events = [...r.events];
   knightsGame = settleKnights(r.state, events);
-  return { ok: true, view: getView(knightsGame, 0), events };
+  return { ok: true, view: getView(knightsGame, 0), events: eventsFor(events, 0) };
 }

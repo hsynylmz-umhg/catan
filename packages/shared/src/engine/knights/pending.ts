@@ -8,6 +8,7 @@
 //    `resume` once the queue has drained. A resolution may push further pendings; they are handled first.
 import {
   type ActionError,
+  COMMODITIES,
   type GameEvent,
   type GameState,
   type KnightsResume,
@@ -18,12 +19,13 @@ import {
   type Seat,
   TRACKS,
   type Track,
+  type TradeBag,
   bagTotal,
   progressTrack,
 } from '../../types';
-import { holdsGoods, isCommodity, isResource, moveGoods, parseBag, parseCommodities } from '../build';
+import { holdsGoods, isCommodity, isResource, moveGoods, parseBag, parseCommodities, pay } from '../build';
 import { metropolisOwner, plainCities } from '../rules';
-import { relocateFor } from './knights';
+import { placeForDeserter, relocateFor, removeForDeserter } from './knights';
 
 /** Seats in turn order, the current one first. */
 export function turnOrder(st: GameState): Seat[] {
@@ -77,9 +79,19 @@ function dropProgress(st: GameState, seat: Seat, card: unknown, ev: GameEvent[])
   return null;
 }
 
+/** `{ resources, commodities }` of exactly `count` cards that `seat` holds; null if malformed, 'invalidTarget' if not. */
+function chosenGoods(st: GameState, seat: Seat, c: Record<string, unknown>, count: number): TradeBag | ActionError {
+  const res = parseBag(c.resources);
+  const com = parseCommodities(c.commodities);
+  if (!res || !com) return 'badAction';
+  const goods = { ...res, ...com };
+  if (bagTotal(res) + com.paper + com.cloth + com.coin !== count || !holdsGoods(st, seat, goods)) return 'invalidTarget';
+  return goods;
+}
+
 /**
- * `seat` (the caller checked it is the head's) answers the head of `pending`, which is then removed.
- * Kinds without a handler yet answer `badAction`.
+ * `seat` (the caller checked it is the head's) answers the head of `pending`, which is then removed. An answer
+ * may queue further pendings (Deserter: `removeKnight` → `placeKnight`), handled after the rest of the queue.
  */
 export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameEvent[]): ActionError | null {
   const k = st.knights!;
@@ -138,17 +150,52 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
     }
     case 'takeFromHand': {
       // Master Merchant: exactly `count` cards the rival holds (resources and commodities)
-      const res = parseBag(c.resources);
-      const com = parseCommodities(c.commodities);
-      if (!res || !com) return 'badAction';
-      const goods = { ...res, ...com };
-      if (bagTotal(res) + com.paper + com.cloth + com.coin !== head.count || !holdsGoods(st, head.from, goods)) return 'invalidTarget';
+      const goods = chosenGoods(st, head.from, c, head.count);
+      if (typeof goods === 'string') return goods;
       moveGoods(st, head.from, seat, goods);
       ev.push({ type: 'cardsMoved', from: head.from, to: seat, count: head.count });
       break;
     }
+    case 'giveCards': {
+      // Wedding: `count` cards of the giver's choice
+      const goods = chosenGoods(st, seat, c, head.count);
+      if (typeof goods === 'string') return goods;
+      moveGoods(st, seat, head.to, goods);
+      ev.push({ type: 'cardsMoved', from: seat, to: head.to, count: head.count });
+      break;
+    }
+    case 'halveHand': {
+      // Saboteur: `count` cards of the discarder's choice go back to the bank
+      const goods = chosenGoods(st, seat, c, head.count);
+      if (typeof goods === 'string') return goods;
+      pay(st.players[seat]!.resources, goods);
+      for (const x of COMMODITIES) k.commodities[seat]![x] -= goods[x] ?? 0;
+      ev.push({ type: 'discarded', seat, count: head.count });
+      break;
+    }
+    case 'takeProgress': {
+      // Spy: any card of the rival's hand (victory point cards never sit there)
+      if (!isProgressCard(c.card)) return 'badAction';
+      const from = k.hands[head.from]!;
+      const i = from.indexOf(c.card);
+      if (i < 0) return 'invalidTarget';
+      from.splice(i, 1);
+      k.hands[seat]!.push(c.card);
+      ev.push({ type: 'progressTaken', seat, from: head.from, card: c.card });
+      break;
+    }
     case 'relocateKnight': {
       const e = relocateFor(st, seat, head, c.vertex, ev);
+      if (e) return e;
+      break;
+    }
+    case 'removeKnight': {
+      const e = removeForDeserter(st, seat, head.for, c.vertex, ev);
+      if (e) return e;
+      break;
+    }
+    case 'placeKnight': {
+      const e = placeForDeserter(st, seat, head, c.vertex, ev);
       if (e) return e;
       break;
     }

@@ -1,10 +1,10 @@
-// Muhafızlar (Wardens): playing progress cards, and the science and trade decks.
+// Muhafızlar (Wardens): playing progress cards, and the science, trade and politics decks.
 //
 // Framework: only the current seat plays, a card from its own hand, in `actions` (Alchemy only in `roll`, before
 // rolling); any number per turn, also the turn it was drawn. The played card goes under its own deck. Victory
 // point cards (`printing`, `constitution`) never reach a hand: pending.ts `drawProgress` reveals and scores them.
 //
-// Card contract (trade and politics decks follow): a handler checks everything before it changes anything and
+// Card contract: a handler checks everything before it changes anything and
 // returns the error, or applies the card and returns null. The framework then takes the card from the hand, puts it
 // under its deck and logs `progressPlayed` ahead of the handler's events. A handler that queues pendings parks the
 // turn with `waitFor(st, 'actions')`; the framework then cancels any open trade offer (the hands are about to change
@@ -22,8 +22,9 @@ import {
   emptyBag,
   progressTrack,
 } from '../../types';
-import { commodityCount, handSize, isCommodity, isResource, isSeat } from '../build';
-import { hasBag, piecesLeft, publicPoints } from '../rules';
+import { commodityCount, handSize, isCommodity, isResource, isSeat, moveBanditFor, stealFrom, updateLongestRoute } from '../build';
+import { hasBag, piecesLeft, publicPoints, roadSpotOk, touchesOwnRoad } from '../rules';
+import { pushAway } from './knights';
 import { isProgressCard, turnOrder, waitFor } from './pending';
 
 type Play = (st: GameState, seat: Seat, args: ProgressArgs, ev: GameEvent[]) => ActionError | null;
@@ -140,7 +141,10 @@ const SCIENCE: Partial<Record<ProgressCard, Play>> = {
 
 // ---------- trade ----------
 
-/** Resource Monopoly takes up to this many from each rival, Trade Monopoly up to COMMODITY_MONOPOLY. */
+/**
+ * `resourceMonopoly` (Resource Monopoly) takes up to this many of the named resource from each rival;
+ * `commodityMonopoly` (the rulebook's Trade Monopoly, a commodity card) up to COMMODITY_MONOPOLY of the named commodity.
+ */
 const RESOURCE_MONOPOLY = 2;
 const COMMODITY_MONOPOLY = 1;
 
@@ -245,5 +249,141 @@ const TRADE: Partial<Record<ProgressCard, Play>> = {
     isCommodity(a.commodity) ? monopoly(st, seat, a.commodity, COMMODITY_MONOPOLY, ev) : 'badAction',
 };
 
-/** Handlers per card; politics cards are added with their deck. */
-const PLAYS: Partial<Record<ProgressCard, Play>> = { ...SCIENCE, ...TRADE };
+// ---------- politics ----------
+
+const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+
+/** The rival named by `a.seat`, or the error. */
+function rival(st: GameState, seat: Seat, a: ProgressArgs): Seat | ActionError {
+  const t = a.seat as unknown;
+  if (!isInt(t)) return 'badAction';
+  return isSeat(st, t) && t !== seat ? t : 'invalidTarget';
+}
+
+/**
+ * Envoy: a road is open when at one of its ends its owner has no other road, building or knight. (Rival pieces at
+ * that end do not close it.)
+ */
+function openRoad(st: GameState, e: number): boolean {
+  const owner = st.roads[e]!;
+  const edge = st.board.edges[e]!;
+  return [edge.a, edge.b].some(
+    (v) =>
+      st.buildings[v]?.owner !== owner &&
+      st.knights!.knights[v]?.owner !== owner &&
+      !st.board.vertices[v]!.edges.some((x) => x !== e && st.roads[x] === owner),
+  );
+}
+
+/** Rivals in turn order whose points pass `test` against the player's. */
+function rivalsBy(st: GameState, seat: Seat, test: (theirs: number, mine: number) => boolean): Seat[] {
+  const mine = publicPoints(st, seat);
+  return turnOrder(st).filter((s) => s !== seat && test(publicPoints(st, s), mine));
+}
+
+const POLITICS: Partial<Record<ProgressCard, Play>> = {
+  /**
+   * Judge (Bishop): the bandit goes to `hex` and every rival with a building there loses one random card (resources
+   * and commodities). Not before the first barbarian attack: the card stays in the hand.
+   */
+  judge(st, seat, a, ev) {
+    if (st.knights!.attacks === 0) return 'wrongStep';
+    if (!isInt(a.hex)) return 'badAction';
+    const e = moveBanditFor(st, seat, a.hex, ev); // checks the hex; robs at once if only one rival has cards
+    if (e) return e;
+    for (const victim of st.stealCandidates) stealFrom(st, seat, victim, ev);
+    st.stealCandidates = [];
+    handsChanged(st);
+    return null;
+  },
+
+  /** Deserter: the rival `seat` removes a knight of its choice (`removeKnight`); then the player places its own. */
+  deserter(st, seat, a) {
+    const t = rival(st, seat, a);
+    if (typeof t === 'string') return t;
+    if (!Object.values(st.knights!.knights).some((k) => k.owner === t)) return 'invalidTarget';
+    st.knights!.pending.push({ seat: t, kind: 'removeKnight', for: seat });
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /** Envoy (Diplomat): remove any player's open road on `edge`; an own one may go again at once to `to`, for free. */
+  envoy(st, seat, a, ev) {
+    const { edge, to } = a as { edge?: unknown; to?: unknown };
+    if (!isInt(edge) || (to !== undefined && !isInt(to))) return 'badAction';
+    if (edge < 0 || edge >= st.board.edges.length || st.roads[edge] === undefined || !openRoad(st, edge)) return 'invalidTarget';
+    const owner = st.roads[edge]!;
+    if (to !== undefined && owner !== seat) return 'invalidTarget';
+    delete st.roads[edge];
+    if (to !== undefined && (to === edge || !roadSpotOk(st, seat, to))) {
+      st.roads[edge] = owner; // nothing changes
+      return 'invalidLocation';
+    }
+    ev.push({ type: 'roadRemoved', seat, owner, edge });
+    if (to !== undefined) {
+      st.roads[to] = seat;
+      ev.push({ type: 'built', seat, kind: 'road', edge: to });
+    }
+    updateLongestRoute(st, ev);
+    return null;
+  },
+
+  /** Intrigue: the rival knight on `vertex`, which touches an own road, is pushed away; no own knight is needed. */
+  intrigue(st, seat, a, ev) {
+    const v = a.vertex as unknown;
+    if (!isInt(v)) return 'badAction';
+    if (v < 0 || v >= st.board.vertices.length) return 'invalidTarget';
+    const k = st.knights!.knights[v];
+    if (!k || k.owner === seat || !touchesOwnRoad(st, seat, v)) return 'invalidTarget';
+    pushAway(st, v, ev);
+    updateLongestRoute(st, ev);
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /** Saboteur: every rival with at least as many points discards half its cards (rounded down) of its choice. */
+  saboteur(st, seat) {
+    const k = st.knights!;
+    for (const s of rivalsBy(st, seat, (theirs, mine) => theirs >= mine)) {
+      const count = Math.floor(handSize(st, s) / 2);
+      if (count > 0) k.pending.push({ seat: s, kind: 'halveHand', count });
+    }
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /** Spy: the player sees the rival's progress cards and takes one (`takeProgress`); nothing if it has none. */
+  spy(st, seat, a) {
+    const t = rival(st, seat, a);
+    if (typeof t === 'string') return t;
+    if (st.knights!.hands[t]!.length === 0) return null;
+    st.knights!.pending.push({ seat, kind: 'takeProgress', from: t });
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /** Commander (Warlord): every own inactive knight becomes active for free; like any activation, it acts next turn. */
+  commander(st, seat, _a, ev) {
+    for (const [v, k] of Object.entries(st.knights!.knights)) {
+      if (k.owner !== seat || k.active) continue;
+      k.active = true;
+      k.activatedTurn = st.turn;
+      ev.push({ type: 'knightActivated', seat, vertex: Number(v) });
+    }
+    return null;
+  },
+
+  /** Wedding: every rival with more points gives the player 2 cards of its choice (all, if fewer). */
+  wedding(st, seat) {
+    const k = st.knights!;
+    for (const s of rivalsBy(st, seat, (theirs, mine) => theirs > mine)) {
+      const count = Math.min(2, handSize(st, s));
+      if (count > 0) k.pending.push({ seat: s, kind: 'giveCards', to: seat, count });
+    }
+    waitFor(st, 'actions');
+    return null;
+  },
+};
+
+/** Handlers per card (victory point cards have none: they are never in a hand). */
+const PLAYS: Partial<Record<ProgressCard, Play>> = { ...SCIENCE, ...TRADE, ...POLITICS };

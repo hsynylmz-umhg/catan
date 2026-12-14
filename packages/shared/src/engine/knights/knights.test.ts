@@ -212,14 +212,21 @@ describe('knights', () => {
     expect(kn(r.state, P[2]!)).toEqual({ owner: 0, level: 2, active: false, activatedTurn: 1, promotedTurn: null });
     expect(r.events).toContainEqual({ type: 'knightDisplaced', seat: 0, from: P[0]!, to: P[2]!, victim: 1 });
     expect(r.state.step).toBe('pending');
-    expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'relocateKnight', level: 1, from: P[2]!, active: true }]);
+    expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'relocateKnight', level: 1, from: P[2]!, active: true, activatedTurn: 4 }]);
     expect(err(r.state, 0, { type: 'endTurn' })).toBe('notYourTurn');
+    // malformed answers
+    expect(err(r.state, 1, { type: 'resolve', choice: 'P4' })).toBe('badAction');
+    expect(err(r.state, 1, { type: 'resolve', choice: null })).toBe('badAction');
+    expect(err(r.state, 1, { type: 'resolve', choice: [P[4]!] })).toBe('badAction');
+    expect(err(r.state, 1, { type: 'resolve', choice: {} })).toBe('badAction');
+    expect(err(r.state, 1, { type: 'resolve', choice: { vertex: 'x' } })).toBe('invalidLocation');
     // only a free vertex connected to the old one by its owner's roads
     expect(err(r.state, 1, { type: 'resolve', choice: { vertex: P[1]! } })).toBe('invalidLocation');
     expect(err(r.state, 1, { type: 'resolve', choice: { vertex: P[2]! } })).toBe('invalidLocation');
     expect(err(r.state, 1, { type: 'resolve', choice: { card: 'spy' } })).toBe('badAction');
     const r1 = must(r.state, 1, { type: 'resolve', choice: { vertex: P[4]! } });
-    expect(kn(r1.state, P[4]!)).toEqual({ owner: 1, level: 1, active: true, activatedTurn: null, promotedTurn: null });
+    // same level and status; the activation turn is carried along too
+    expect(kn(r1.state, P[4]!)).toEqual({ owner: 1, level: 1, active: true, activatedTurn: 4, promotedTurn: null });
     expect(r1.events).toContainEqual({ type: 'knightMoved', seat: 1, from: P[2]!, to: P[4]! });
     expect(r1.state.step).toBe('actions');
     expect(r1.state.knights!.pending).toEqual([]);

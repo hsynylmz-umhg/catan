@@ -265,7 +265,7 @@ export function produce(st: GameState, sum: number, ev: GameEvent[]): Set<Seat> 
 // ---------- bandit / steal ----------
 
 /** Takes one random card from `victim` (knights: resources and commodities alike). */
-function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): void {
+export function stealFrom(st: GameState, thief: Seat, victim: Seat, ev: GameEvent[]): void {
   const from = st.players[victim]!.resources;
   const total = handSize(st, victim);
   if (total > 0) {

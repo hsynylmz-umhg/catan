@@ -60,9 +60,12 @@ export type Pending =
   | { seat: Seat; kind: 'takeFromHand'; from: Seat; count: number } // Master Merchant
   | { seat: Seat; kind: 'giveCards'; to: Seat; count: number } // Wedding
   | { seat: Seat; kind: 'giveCommodity'; to: Seat } // Commercial Harbour
-  | { seat: Seat; kind: 'removeKnight'; for: Seat } // Deserter
-  | { seat: Seat; kind: 'relocateKnight'; level: 1 | 2 | 3; from: number; active: boolean } // displaced knight (status kept)
-  | { seat: Seat; kind: 'halveHand'; count: number }; // Saboteur
+  | { seat: Seat; kind: 'removeKnight'; for: Seat } // Deserter: the rival removes a knight of its choice
+  | { seat: Seat; kind: 'placeKnight'; level: 1 | 2 | 3; active: boolean } // Deserter: the player places its free knight
+  // displaced knight (status and activation turn kept)
+  | { seat: Seat; kind: 'relocateKnight'; level: 1 | 2 | 3; from: number; active: boolean; activatedTurn: number | null }
+  | { seat: Seat; kind: 'halveHand'; count: number } // Saboteur
+  | { seat: Seat; kind: 'takeProgress'; from: Seat }; // Spy: `seat` sees `from`'s progress hand and takes one
 
 /**
  * Effects of progress cards that last until the end of the turn. Each is one-shot per card played.
@@ -136,6 +139,8 @@ export interface ProgressArgs {
   seat?: Seat;
   hex?: number;
   edge?: number;
+  /** Envoy: where an own removed road goes again (optional). */
+  to?: number;
   vertex?: number;
   track?: Track;
   give?: Partial<Record<Seat, Resource>>;

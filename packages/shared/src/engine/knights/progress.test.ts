@@ -12,6 +12,7 @@ import { createGame } from '../game';
 import { bankRate, canAfford, publicPoints } from '../rules';
 import { getView } from '../view';
 import { bag, checkInvariants, edgeBetween, edit, err, findPath, must } from '../testkit';
+import { knightMoves } from './knights';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
 
@@ -651,5 +652,378 @@ describe('knights: players trade commodities', () => {
     expect(err(classic, 0, { type: 'offerTrade', give: { paper: 1 }, want: { grain: 1 } })).toBe('invalidTrade');
     const o = must(classic, 0, { type: 'offerTrade', give: { ...bag({ ore: 1 }), paper: 1 } as never, want: bag({ grain: 1 }) }).state;
     expect(o.trade!.give).toEqual(bag({ ore: 1 }));
+  });
+});
+
+// ---------- politics ----------
+
+/** A path of 6 edges p[0]..p[6], and a second one well away from it (for points buildings, rival knights). */
+const P = findPath(base().board, 6).vertices;
+const Q = findPath(base().board, 8, new Set(P.flatMap((v) => [v, ...base().board.vertices[v]!.adjacent]))).vertices;
+const road = (s: GameState, a: number, b: number, owner: Seat) => void (s.roads[edgeBetween(s.board, a, b)] = owner);
+/** Roads for `owner` along P from index i to index j. */
+const roads = (s: GameState, i: number, j: number, owner: Seat) => {
+  for (let x = i; x < j; x++) road(s, P[x]!, P[x + 1]!, owner);
+};
+const knight = (s: GameState, v: number, owner: Seat, level: 1 | 2 | 3 = 1, active = false) =>
+  void (s.knights!.knights[v] = { owner, level, active, activatedTurn: active ? 1 : null, promotedTurn: null });
+const resolve = (choice: unknown): Action => ({ type: 'resolve', choice }) as Action;
+const goods = (resources: Parameters<typeof bag>[0], commodities: Partial<Record<'paper' | 'cloth' | 'coin', number>> = {}) =>
+  resolve({ resources: bag(resources), commodities: { paper: 0, cloth: 0, coin: 0, ...commodities } });
+
+describe('progress cards: politics', () => {
+  it('politics: judge cannot be played before the first attack', () => {
+    const s0 = holding(['judge']);
+    expect(s0.knights!.attacks).toBe(0);
+    const hex = s0.board.hexes.find((h) => h.id !== s0.bandit && h.terrain !== 'sea')!.id;
+    expect(err(s0, 0, play('judge', { hex }))).toBe('wrongStep');
+    expect(s0.knights!.hands[0]).toEqual(['judge']);
+  });
+
+  it('politics: judge moves the bandit and takes a random card from every rival next to it', () => {
+    const s = base();
+    const H = s.board.hexes.find((h) => h.id !== s.bandit && h.terrain !== 'sea')!;
+    const s0 = holding(
+      ['judge'],
+      (x) => {
+        x.knights!.attacks = 1;
+        x.buildings[H.vertices[0]!] = { owner: 1, kind: 'outpost' };
+        x.buildings[H.vertices[2]!] = { owner: 2, kind: 'keep' };
+        x.buildings[H.vertices[4]!] = { owner: 0, kind: 'outpost' }; // never robs itself
+        x.players[0]!.resources = bag({ grain: 1 });
+        x.players[1]!.resources = bag({ ore: 1 });
+        x.knights!.commodities[2] = { paper: 0, cloth: 0, coin: 1 };
+      },
+      4,
+    );
+    expect(err(s0, 0, play('judge'))).toBe('badAction');
+    expect(err(s0, 0, play('judge', { hex: s0.bandit }))).toBe('invalidLocation');
+    expect(err(s0, 0, play('judge', { hex: 999 }))).toBe('invalidLocation');
+    const r = must(s0, 0, play('judge', { hex: H.id }));
+    expect(r.state.bandit).toBe(H.id);
+    expect(r.state.players[0]!.resources).toEqual(bag({ grain: 1, ore: 1 }));
+    expect(r.state.knights!.commodities[0]).toEqual({ paper: 0, cloth: 0, coin: 1 });
+    expect(r.state.players[1]!.resources).toEqual(bag({}));
+    expect(r.state.knights!.commodities[2]).toEqual({ paper: 0, cloth: 0, coin: 0 });
+    expect(r.events.filter((e) => e.type === 'stole')).toEqual([
+      { type: 'stole', seat: 0, victim: 1 },
+      { type: 'stole', seat: 0, victim: 2 },
+    ]);
+    expect(r.events).toContainEqual({ type: 'banditMoved', seat: 0, hex: H.id });
+    expect(r.state.step).toBe('actions');
+    expect(r.state.stealCandidates).toEqual([]);
+    expect(r.state.knights!.hands[0]).toEqual([]);
+    checkInvariants(r.state);
+    // a rival with nothing to take is skipped
+    const poor = edit(s0, (x) => (x.buildings[H.vertices[2]!] = { owner: 3, kind: 'keep' }));
+    const rp = must(poor, 0, play('judge', { hex: H.id }));
+    expect(rp.events.filter((e) => e.type === 'stole')).toEqual([{ type: 'stole', seat: 0, victim: 1 }]);
+    expect(rp.state.stealCandidates).toEqual([]);
+  });
+
+  it('politics: deserter copies level and status, falls back to a basic knight, and the new knight cannot act this turn', () => {
+    const s0 = holding(['deserter'], (s) => {
+      roads(s, 0, 3, 0);
+      knight(s, Q[0]!, 1, 2, true);
+      knight(s, Q[2]!, 1, 1, false);
+    });
+    expect(err(s0, 0, play('deserter'))).toBe('badAction');
+    expect(err(s0, 0, play('deserter', { seat: 2 }))).toBe('invalidTarget'); // no knights
+    expect(err(s0, 0, play('deserter', { seat: 0 }))).toBe('invalidTarget');
+    const r = must(s0, 0, play('deserter', { seat: 1 }));
+    expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'removeKnight', for: 0 }]);
+    expect(r.state.step).toBe('pending');
+    // the rival picks one of its own knights
+    expect(err(r.state, 0, resolve({ vertex: Q[0]! }))).toBe('notYourTurn');
+    expect(err(r.state, 1, resolve({ vertex: P[1]! }))).toBe('invalidTarget');
+    expect(err(r.state, 1, resolve({ card: 'spy' }))).toBe('badAction');
+    const r1 = must(r.state, 1, resolve({ vertex: Q[0]! }));
+    expect(r1.state.knights!.knights[Q[0]!]).toBeUndefined();
+    expect(r1.events).toContainEqual({ type: 'knightRemoved', seat: 1, vertex: Q[0]! });
+    expect(r1.state.knights!.pending).toEqual([{ seat: 0, kind: 'placeKnight', level: 2, active: true }]);
+    // the player puts it on an empty vertex touching an own road
+    expect(err(r1.state, 0, resolve({ vertex: P[5]! }))).toBe('invalidLocation');
+    expect(err(r1.state, 0, resolve({ vertex: Q[2]! }))).toBe('invalidLocation');
+    const r2 = must(r1.state, 0, resolve({ vertex: P[1]! }));
+    expect(r2.state.knights!.knights[P[1]!]).toEqual({ owner: 0, level: 2, active: true, activatedTurn: 5, promotedTurn: null });
+    expect(r2.events).toContainEqual({ type: 'knightBuilt', seat: 0, vertex: P[1]! });
+    expect(r2.state.step).toBe('actions');
+    expect(r2.state.knights!.pending).toEqual([]);
+    expect(knightMoves(r2.state, 0, P[1]!)).toEqual([]);
+    expect(err(r2.state, 0, { type: 'moveKnight', from: P[1]!, to: P[2]! })).toBe('invalidTarget');
+    checkInvariants(r2.state);
+
+    // an inactive knight comes inactive
+    const ri = must(must(s0, 0, play('deserter', { seat: 1 })).state, 1, resolve({ vertex: Q[2]! }));
+    expect(ri.state.knights!.pending).toEqual([{ seat: 0, kind: 'placeKnight', level: 1, active: false }]);
+
+    // mighty without politics 3
+    const mighty = edit(s0, (s) => (s.knights!.knights[Q[0]!]!.level = 3));
+    expect(mighty.knights!.levels[0]!.politics).toBe(0);
+    const rm = must(must(mighty, 0, play('deserter', { seat: 1 })).state, 1, resolve({ vertex: Q[0]! }));
+    expect(rm.state.knights!.pending).toEqual([{ seat: 0, kind: 'placeKnight', level: 3, active: true }]);
+
+    // no strong knight left: a basic one
+    const full = edit(s0, (s) => {
+      knight(s, P[4]!, 0, 2);
+      knight(s, P[5]!, 0, 2);
+    });
+    const rf = must(must(full, 0, play('deserter', { seat: 1 })).state, 1, resolve({ vertex: Q[0]! }));
+    expect(rf.state.knights!.pending).toEqual([{ seat: 0, kind: 'placeKnight', level: 1, active: true }]);
+
+    // no piece of that level nor basic: nothing placed, but the rival still loses its knight
+    const none = edit(full, (s) => {
+      knight(s, P[6]!, 0, 1);
+      knight(s, Q[4]!, 0, 1);
+    });
+    const rn = must(must(none, 0, play('deserter', { seat: 1 })).state, 1, resolve({ vertex: Q[0]! }));
+    expect(rn.state.knights!.knights[Q[0]!]).toBeUndefined();
+    expect(rn.state.knights!.pending).toEqual([]);
+    expect(rn.state.step).toBe('actions');
+
+    // no free vertex on own roads: likewise
+    const nowhere = edit(s0, (s) => {
+      for (const e of Object.keys(s.roads)) delete s.roads[Number(e)];
+    });
+    const rw = must(must(nowhere, 0, play('deserter', { seat: 1 })).state, 1, resolve({ vertex: Q[0]! }));
+    expect(rw.state.knights!.knights[Q[0]!]).toBeUndefined();
+    expect(rw.state.knights!.pending).toEqual([]);
+  });
+
+  it('politics: envoy removes an open road; an own one may be placed again at once', () => {
+    const s0 = holding(['envoy', 'envoy'], (s) => {
+      // seat 1: P0-P1-P2, its outpost on P0: only P1-P2 is open (at P2)
+      roads(s, 0, 2, 1);
+      s.buildings[P[0]!] = { owner: 1, kind: 'outpost' };
+      // seat 0: P3-P4-P5, its outpost on P5: P3-P4 is open (at P3)
+      roads(s, 3, 5, 0);
+      s.buildings[P[5]!] = { owner: 0, kind: 'outpost' };
+    });
+    const e = (a: number, b: number) => edgeBetween(s0.board, P[a]!, P[b]!);
+    expect(err(s0, 0, play('envoy'))).toBe('badAction');
+    expect(err(s0, 0, play('envoy', { edge: e(0, 1) }))).toBe('invalidTarget'); // closed at both ends
+    expect(err(s0, 0, play('envoy', { edge: e(2, 3) }))).toBe('invalidTarget'); // no road
+    expect(err(s0, 0, play('envoy', { edge: e(4, 5) }))).toBe('invalidTarget'); // outpost at P5, road at P4
+    expect(err(s0, 0, play('envoy', { edge: e(1, 2), to: e(5, 6) }))).toBe('invalidTarget'); // not ours to place
+
+    const r = must(s0, 0, play('envoy', { edge: e(1, 2) }));
+    expect(r.state.roads[e(1, 2)]).toBeUndefined();
+    expect(r.events).toContainEqual({ type: 'roadRemoved', seat: 0, owner: 1, edge: e(1, 2) });
+    checkInvariants(r.state);
+
+    // own road: to a legal spot, or not at all
+    expect(err(s0, 0, play('envoy', { edge: e(3, 4), to: e(3, 4) }))).toBe('invalidLocation');
+    expect(err(s0, 0, play('envoy', { edge: e(3, 4), to: e(1, 2) }))).toBe('invalidLocation'); // taken
+    expect(err(s0, 0, play('envoy', { edge: e(3, 4), to: e(2, 3) }))).toBe('invalidLocation'); // nothing left to join
+    expect(err(s0, 0, play('envoy', { edge: e(3, 4), to: 'x' as never }))).toBe('badAction');
+    const own = must(s0, 0, play('envoy', { edge: e(3, 4), to: e(5, 6) }));
+    expect(own.state.roads[e(3, 4)]).toBeUndefined();
+    expect(own.state.roads[e(5, 6)]).toBe(0);
+    expect(own.events).toContainEqual({ type: 'roadRemoved', seat: 0, owner: 0, edge: e(3, 4) });
+    expect(own.events).toContainEqual({ type: 'built', seat: 0, kind: 'road', edge: e(5, 6) });
+    const gone = must(s0, 0, play('envoy', { edge: e(3, 4) }));
+    expect(gone.state.roads[e(3, 4)]).toBeUndefined();
+    expect(Object.values(gone.state.roads).filter((o) => o === 0)).toHaveLength(1);
+
+    // a lost road can cost the longest route
+    const long = edit(s0, (s) => {
+      for (const x of Object.keys(s.roads)) delete s.roads[Number(x)];
+      delete s.buildings[P[0]!];
+      delete s.buildings[P[5]!];
+      roads(s, 0, 5, 1);
+      s.longestRoute = { owner: 1, length: 5 };
+    });
+    const rl = must(long, 0, play('envoy', { edge: e(4, 5) }));
+    expect(rl.state.longestRoute).toEqual({ owner: null, length: 0 });
+    expect(rl.events).toContainEqual({ type: 'bonusChanged', bonus: 'longestRoute', owner: null });
+  });
+
+  it('politics: intrigue pushes a rival knight off a vertex on own roads, without a knight of its own', () => {
+    const s0 = holding(['intrigue'], (s) => {
+      roads(s, 0, 1, 0);
+      roads(s, 1, 2, 1);
+      knight(s, P[1]!, 1, 3, true);
+      knight(s, P[0]!, 0, 1, false);
+      knight(s, P[4]!, 1, 1, false); // off our roads
+    });
+    expect(err(s0, 0, play('intrigue'))).toBe('badAction');
+    expect(err(s0, 0, play('intrigue', { vertex: P[2]! }))).toBe('invalidTarget'); // no knight
+    expect(err(s0, 0, play('intrigue', { vertex: P[0]! }))).toBe('invalidTarget'); // own knight
+    expect(err(s0, 0, play('intrigue', { vertex: P[4]! }))).toBe('invalidTarget');
+    const r = must(s0, 0, play('intrigue', { vertex: P[1]! }));
+    expect(r.state.knights!.knights[P[1]!]).toBeUndefined();
+    expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'relocateKnight', level: 3, from: P[1]!, active: true, activatedTurn: 1 }]);
+    expect(r.state.step).toBe('pending');
+    const r1 = must(r.state, 1, resolve({ vertex: P[2]! }));
+    expect(r1.state.knights!.knights[P[2]!]).toEqual({ owner: 1, level: 3, active: true, activatedTurn: 1, promotedTurn: null });
+    expect(r1.state.step).toBe('actions');
+    // nowhere to go: removed at once
+    const stuck = edit(s0, (s) => delete s.roads[edgeBetween(s.board, P[1]!, P[2]!)]);
+    const rs = must(stuck, 0, play('intrigue', { vertex: P[1]! }));
+    expect(rs.events).toContainEqual({ type: 'knightRemoved', seat: 1, vertex: P[1]! });
+    expect(rs.state.knights!.pending).toEqual([]);
+    expect(rs.state.step).toBe('actions');
+  });
+
+  it('politics: saboteur makes every rival with at least as many points discard half its hand', () => {
+    const s0 = holding(
+      ['saboteur'],
+      (s) => {
+        const k = s.knights!;
+        s.buildings[Q[0]!] = { owner: 0, kind: 'outpost' }; // 1 point
+        s.buildings[Q[2]!] = { owner: 1, kind: 'outpost' }; // 1 point: equal
+        s.buildings[Q[6]!] = { owner: 3, kind: 'keep' }; // 2 points
+        s.players[1]!.resources = bag({ ore: 3, grain: 2 }); // 5 -> 2
+        s.players[2]!.resources = bag({ ore: 6 }); // 0 points: spared
+        s.players[3]!.resources = bag({ timber: 2 });
+        k.commodities[3] = { paper: 1, cloth: 0, coin: 0 }; // 3 -> 1
+      },
+      4,
+    );
+    const r = must(s0, 0, play('saboteur'));
+    expect(r.state.knights!.pending).toEqual([
+      { seat: 1, kind: 'halveHand', count: 2 },
+      { seat: 3, kind: 'halveHand', count: 1 },
+    ]);
+    expect(r.state.step).toBe('pending');
+    expect(err(r.state, 1, goods({ ore: 1 }))).toBe('invalidTarget');
+    expect(err(r.state, 1, goods({ grain: 3 }))).toBe('invalidTarget');
+    expect(err(r.state, 1, resolve({ resources: { ore: -1 } }))).toBe('badAction');
+    const a = must(r.state, 1, goods({ ore: 1, grain: 1 }));
+    expect(a.state.players[1]!.resources).toEqual(bag({ ore: 2, grain: 1 }));
+    expect(a.events).toContainEqual({ type: 'discarded', seat: 1, count: 2 });
+    const b = must(a.state, 3, goods({}, { paper: 1 }));
+    expect(b.state.knights!.commodities[3]).toEqual({ paper: 0, cloth: 0, coin: 0 });
+    expect(b.state.players[3]!.resources).toEqual(bag({ timber: 2 }));
+    expect(b.state.players[2]!.resources).toEqual(bag({ ore: 6 }));
+    expect(b.state.step).toBe('actions');
+    checkInvariants(b.state);
+    // a single card halves to nothing
+    const one = edit(s0, (s) => {
+      s.players[1]!.resources = bag({ ore: 1 });
+      s.players[3]!.resources = bag({});
+      s.knights!.commodities[3] = { paper: 0, cloth: 0, coin: 0 };
+    });
+    expect(must(one, 0, play('saboteur')).state.step).toBe('actions');
+  });
+
+  it('politics: spy takes a progress card of choice from a rival', () => {
+    const s0 = holding(['spy', 'crane', 'smith', 'mining', 'engineer'], (s) => (s.knights!.hands[1] = ['medicine', 'spy']));
+    expect(err(s0, 0, play('spy'))).toBe('badAction');
+    expect(err(s0, 0, play('spy', { seat: 0 }))).toBe('invalidTarget');
+    expect(err(s0, 0, play('spy', { seat: 5 }))).toBe('invalidTarget');
+    const r = must(s0, 0, play('spy', { seat: 1 }));
+    expect(r.state.knights!.pending).toEqual([{ seat: 0, kind: 'takeProgress', from: 1 }]);
+    expect(r.state.step).toBe('pending');
+    expect(err(r.state, 1, resolve({ card: 'spy' }))).toBe('notYourTurn');
+    expect(err(r.state, 0, resolve({ card: 'crane' }))).toBe('invalidTarget');
+    expect(err(r.state, 0, resolve({ card: 'dragon' }))).toBe('badAction');
+    const t = must(r.state, 0, resolve({ card: 'spy' }));
+    expect(t.state.knights!.hands[0]).toEqual(['crane', 'smith', 'mining', 'engineer', 'spy']);
+    expect(t.state.knights!.hands[1]).toEqual(['medicine']);
+    expect(t.events).toContainEqual({ type: 'progressTaken', seat: 0, from: 1, card: 'spy' });
+    expect(t.state.step).toBe('actions');
+    // five cards on the own turn: fine until the turn ends
+    expect(err(t.state, 0, { type: 'endTurn' })).toBe('wrongStep');
+    // an empty hand: nothing to take
+    const empty = edit(s0, (s) => (s.knights!.hands[1] = []));
+    const re = must(empty, 0, play('spy', { seat: 1 }));
+    expect(re.state.knights!.pending).toEqual([]);
+    expect(re.state.step).toBe('actions');
+  });
+
+  it('politics: commander activates every own knight for free; they cannot act this turn', () => {
+    const s0 = holding(['commander'], (s) => {
+      roads(s, 0, 3, 0);
+      knight(s, P[1]!, 0, 1, false);
+      knight(s, P[2]!, 0, 2, true);
+      knight(s, Q[0]!, 1, 1, false);
+      s.players[0]!.resources = bag({});
+    });
+    const r = must(s0, 0, play('commander'));
+    const k = r.state.knights!.knights;
+    expect(k[P[1]!]).toEqual({ owner: 0, level: 1, active: true, activatedTurn: 5, promotedTurn: null });
+    expect(k[P[2]!]).toEqual({ owner: 0, level: 2, active: true, activatedTurn: 1, promotedTurn: null });
+    expect(k[Q[0]!]!.active).toBe(false);
+    expect(r.events.filter((e) => e.type === 'knightActivated')).toEqual([{ type: 'knightActivated', seat: 0, vertex: P[1]! }]);
+    expect(knightMoves(r.state, 0, P[1]!)).toEqual([]);
+    expect(knightMoves(r.state, 0, P[2]!).length).toBeGreaterThan(0);
+  });
+
+  it('politics: wedding makes every rival with more points give 2 cards of its choice', () => {
+    const s0 = holding(
+      ['wedding'],
+      (s) => {
+        s.buildings[Q[0]!] = { owner: 0, kind: 'outpost' }; // 1
+        s.buildings[Q[2]!] = { owner: 1, kind: 'keep' }; // 2
+        s.buildings[Q[4]!] = { owner: 2, kind: 'keep' }; // 3
+        s.buildings[Q[6]!] = { owner: 2, kind: 'outpost' };
+        s.buildings[Q[8]!] = { owner: 3, kind: 'outpost' }; // 1: equal, spared
+        s.players[1]!.resources = bag({ ore: 1, grain: 1 });
+        s.knights!.commodities[1] = { paper: 0, cloth: 0, coin: 1 };
+        s.players[2]!.resources = bag({ fiber: 1 }); // gives all it has
+        s.players[3]!.resources = bag({ ore: 5 });
+      },
+      4,
+    );
+    const r = must(s0, 0, play('wedding'));
+    expect(r.state.knights!.pending).toEqual([
+      { seat: 1, kind: 'giveCards', to: 0, count: 2 },
+      { seat: 2, kind: 'giveCards', to: 0, count: 1 },
+    ]);
+    expect(err(r.state, 1, goods({ ore: 1 }))).toBe('invalidTarget');
+    expect(err(r.state, 1, goods({ ore: 2 }))).toBe('invalidTarget');
+    const a = must(r.state, 1, goods({ ore: 1 }, { coin: 1 }));
+    expect(a.state.players[0]!.resources).toEqual(bag({ ore: 1 }));
+    expect(a.state.knights!.commodities[0]!.coin).toBe(1);
+    expect(a.events).toContainEqual({ type: 'cardsMoved', from: 1, to: 0, count: 2 });
+    const b = must(a.state, 2, goods({ fiber: 1 }));
+    expect(b.state.players[0]!.resources).toEqual(bag({ ore: 1, fiber: 1 }));
+    expect(b.state.players[3]!.resources).toEqual(bag({ ore: 5 }));
+    expect(b.state.step).toBe('actions');
+    checkInvariants(b.state);
+  });
+
+  it('pending decisions block every other action until resolved', () => {
+    const s0 = holding(['wedding', 'crane'], (s) => {
+      s.buildings[Q[2]!] = { owner: 1, kind: 'keep' };
+      s.players[0]!.resources = bag({ timber: 5, stone: 5 });
+      s.players[1]!.resources = bag({ ore: 2, timber: 1, stone: 1 });
+      roads(s, 0, 1, 0);
+    });
+    const r = must(s0, 0, play('wedding'));
+    const st = r.state;
+    const buildRoad: Action = { type: 'buildRoad', edge: edgeBetween(st.board, P[1]!, P[2]!) };
+    // the current seat waits
+    for (const a of [{ type: 'endTurn' }, buildRoad, play('crane'), { type: 'bankTrade', give: 'timber', want: 'ore' }] as Action[]) {
+      expect(err(st, 0, a)).toBe('notYourTurn');
+    }
+    // the deciding seat may only resolve
+    for (const a of [{ type: 'endTurn' }, { type: 'respondTrade', accept: true }, buildRoad] as Action[]) {
+      expect(err(st, 1, a)).toBe('wrongStep');
+    }
+    const done = must(st, 1, goods({ ore: 2 }));
+    expect(done.state.step).toBe('actions');
+    must(done.state, 0, buildRoad);
+    must(done.state, 0, play('crane'));
+  });
+
+  it('only the pending seat may resolve', () => {
+    const s0 = holding(
+      ['saboteur'],
+      (s) => {
+        s.players[1]!.resources = bag({ ore: 2 });
+        s.players[2]!.resources = bag({ ore: 2 });
+      },
+      4,
+    );
+    const r = must(s0, 0, play('saboteur'));
+    expect(r.state.knights!.pending.map((p) => p.seat)).toEqual([1, 2]);
+    expect(err(r.state, 0, goods({ ore: 1 }))).toBe('notYourTurn');
+    expect(err(r.state, 2, goods({ ore: 1 }))).toBe('notYourTurn');
+    expect(err(r.state, 3, goods({}))).toBe('notYourTurn');
+    const a = must(r.state, 1, goods({ ore: 1 }));
+    expect(err(a.state, 1, goods({ ore: 1 }))).toBe('notYourTurn');
+    expect(must(a.state, 2, goods({ ore: 1 })).state.step).toBe('actions');
   });
 });

@@ -379,8 +379,12 @@ export type GameEvent =
   /** Inventor: the number tokens of these two hexes changed places (`board` changed). */
   | { type: 'numbersSwapped'; seat: Seat; hexes: [number, number] }
   | { type: 'merchantPlaced'; seat: Seat; hex: number }
-  /** `count` cards (resources / commodities, which ones stays hidden) went from `from` to `to` (Commercial Harbour, Master Merchant). */
+  /** `count` cards (resources / commodities, which ones stays hidden) went from `from` to `to` (Commercial Harbour, Master Merchant, Wedding). */
   | { type: 'cardsMoved'; from: Seat; to: Seat; count: number }
+  /** Envoy: `seat` removed `owner`'s road on `edge` (an own road placed again follows as `built`). */
+  | { type: 'roadRemoved'; seat: Seat; owner: Seat; edge: number }
+  /** Spy: `seat` took `card` from `from`'s hand. `card` is for those two seats only (null for everyone else). */
+  | { type: 'progressTaken'; seat: Seat; from: Seat; card: ProgressCard | null }
   /** Resource / Trade Monopoly: `seat` named `good` and got `from[s]` of it from each giving seat. */
   | { type: 'monopolized'; seat: Seat; good: Resource | Commodity; total: number; from: Record<Seat, number> };
 

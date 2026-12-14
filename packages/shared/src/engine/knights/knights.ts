@@ -206,7 +206,14 @@ export function pushAway(st: GameState, vertex: number, ev: GameEvent[], taker?:
   delete k.knights[vertex];
   if (taker) k.knights[vertex] = taker;
   if (reach(st, victim.owner, vertex).free.length > 0) {
-    k.pending.push({ seat: victim.owner, kind: 'relocateKnight', level: victim.level, from: vertex, active: victim.active });
+    k.pending.push({
+      seat: victim.owner,
+      kind: 'relocateKnight',
+      level: victim.level,
+      from: vertex,
+      active: victim.active,
+      activatedTurn: victim.activatedTurn,
+    });
   } else {
     ev.push({ type: 'knightRemoved', seat: victim.owner, vertex });
   }
@@ -232,14 +239,50 @@ export function displaceKnightFor(st: GameState, seat: Seat, from: unknown, targ
 export function relocateFor(
   st: GameState,
   seat: Seat,
-  head: { level: Level; from: number; active: boolean },
+  head: { level: Level; from: number; active: boolean; activatedTurn: number | null },
   vertex: unknown,
   ev: GameEvent[],
 ): ActionError | null {
   if (vertex === undefined) return 'badAction';
   if (!isVertex(st, vertex) || !reach(st, seat, head.from).free.includes(vertex)) return 'invalidLocation';
-  st.knights!.knights[vertex] = { owner: seat, level: head.level, active: head.active, activatedTurn: null, promotedTurn: null };
+  st.knights!.knights[vertex] = { owner: seat, level: head.level, active: head.active, activatedTurn: head.activatedTurn, promotedTurn: null };
   ev.push({ type: 'knightMoved', seat, from: head.from, to: vertex });
+  updateLongestRoute(st, ev);
+  return null;
+}
+
+// ---------- Deserter ----------
+
+/**
+ * `removeKnight` answer: `seat` takes its own knight on `vertex` off the board. The Deserter's player (`to`) then
+ * gets a `placeKnight` pending for a knight of the same level and status — a basic one when it has no piece of that
+ * level left (a mighty one needs no politics 3 here) — unless it has no such piece or no free spot on its roads.
+ */
+export function removeForDeserter(st: GameState, seat: Seat, to: Seat, vertex: unknown, ev: GameEvent[]): ActionError | null {
+  if (vertex === undefined) return 'badAction';
+  const gone = ownKnight(st, seat, vertex);
+  if (!gone) return 'invalidTarget';
+  const k = st.knights!;
+  delete k.knights[vertex as number];
+  ev.push({ type: 'knightRemoved', seat, vertex: vertex as number });
+  updateLongestRoute(st, ev); // the knight no longer cuts routes
+  const level = ([gone.level, 1] as Level[]).find((l) => knightCount(st, to, l) < KNIGHTS_PER_LEVEL);
+  if (level !== undefined && knightSpots(st, to).length > 0) k.pending.push({ seat: to, kind: 'placeKnight', level, active: gone.active });
+  return null;
+}
+
+/** `placeKnight` answer: the free knight goes to an empty vertex touching an own road; it cannot act this turn. */
+export function placeForDeserter(
+  st: GameState,
+  seat: Seat,
+  head: { level: Level; active: boolean },
+  vertex: unknown,
+  ev: GameEvent[],
+): ActionError | null {
+  if (vertex === undefined) return 'badAction';
+  if (!isVertex(st, vertex) || !vertexFree(st, vertex) || !touchesOwnRoad(st, seat, vertex)) return 'invalidLocation';
+  st.knights!.knights[vertex] = { owner: seat, level: head.level, active: head.active, activatedTurn: st.turn, promotedTurn: null };
+  ev.push({ type: 'knightBuilt', seat, vertex });
   updateLongestRoute(st, ev);
   return null;
 }

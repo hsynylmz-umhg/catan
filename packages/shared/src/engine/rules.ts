@@ -274,13 +274,13 @@ export function validBanditHexes(s: Situation, seat?: Seat): number[] {
 /**
  * How many `give` the bank asks for one card: 4, 3 or 2 (see RULES.md).
  * Knights: `give` may be a commodity (4:1, generic harbour 3:1, special harbours never; trade level 3: 2:1 for
- * every commodity); Merchant Fleet makes its chosen card 2:1 and the merchant its hex's resource for its owner.
+ * every commodity); Merchant Fleet makes each chosen card 2:1 and the merchant its hex's resource for its owner.
  */
 export function bankRate(s: Situation, seat: Seat, give: Resource | Commodity): number {
   if (s.rush ? s.rush.bargain.includes(seat) : s.bargainActive && s.current === seat) return 2;
   const k = s.knights;
   if (k) {
-    if (k.turnFx.fleet === give && s.current === seat) return 2;
+    if (k.turnFx.fleet.includes(give) && s.current === seat) return 2;
     if (k.merchant?.owner === seat && TERRAIN_RESOURCE[s.board.hexes[k.merchant.hex]?.terrain ?? 'sea'] === give) return 2;
   }
   const commodity = (COMMODITIES as readonly string[]).includes(give);

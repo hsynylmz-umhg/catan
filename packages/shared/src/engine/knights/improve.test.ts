@@ -263,10 +263,10 @@ describe('commodity trade', () => {
     expect(bankRate(hb, 0, special.kind as 'timber')).toBe(2);
 
     // merchant fleet: one chosen resource or commodity at 2:1
-    const fleet = edit(s0, (s) => void (s.knights!.turnFx.fleet = 'coin'));
+    const fleet = edit(s0, (s) => void (s.knights!.turnFx.fleet = ['coin']));
     expect(bankRate(fleet, 0, 'coin')).toBe(2);
     expect(bankRate(fleet, 0, 'cloth')).toBe(4);
-    const fleetRes = edit(s0, (s) => void (s.knights!.turnFx.fleet = 'grain'));
+    const fleetRes = edit(s0, (s) => void (s.knights!.turnFx.fleet = ['grain']));
     expect(bankRate(fleetRes, 0, 'grain')).toBe(2);
 
     // merchant: 2:1 for the resource of its hex, for its owner only

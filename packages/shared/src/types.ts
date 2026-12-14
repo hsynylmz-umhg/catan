@@ -125,10 +125,13 @@ export interface Building {
   kind: BuildingKind;
 }
 
+/** Goods of a player trade: resources, plus (knights only, always all three keys there) commodities. */
+export type TradeBag = ResourceBag & Partial<CommodityBag>;
+
 export interface TradeOffer {
   from: Seat;
-  give: ResourceBag; // what `from` gives
-  want: ResourceBag; // what `from` receives
+  give: TradeBag; // what `from` gives
+  want: TradeBag; // what `from` receives
   /** Responses from the other seats. Missing = not answered yet. */
   responses: Record<Seat, 'accept' | 'decline'>;
 }
@@ -267,7 +270,8 @@ export type Action =
   | { type: 'playCard'; card: 'levy'; resource: Resource } // takes ALL of `resource` from every other player
   /** Gives bankRate(give) of `give` for 1 `want`. Commodities only in knights (either side). */
   | { type: 'bankTrade'; give: Resource | Commodity; want: Resource | Commodity }
-  | { type: 'offerTrade'; give: ResourceBag; want: ResourceBag } // current player only; replaces any open offer
+  /** Current player only; replaces any open offer. Knights: the bags may hold commodities too. */
+  | { type: 'offerTrade'; give: TradeBag; want: TradeBag }
   /** Classic: any NON-current player answers the open trade. RUSH: `from` names whose offer is answered (required). */
   | { type: 'respondTrade'; accept: boolean; from?: Seat }
   | { type: 'confirmTrade'; with: Seat } // current player picks an accepter
@@ -336,7 +340,7 @@ export type GameEvent =
   | { type: 'levied'; seat: Seat; resource: Resource; total: number; from: Record<Seat, number> }
   | { type: 'bankTraded'; seat: Seat; give: Resource | Commodity; giveCount: number; want: Resource | Commodity }
   | { type: 'tradeOffered'; seat: Seat }
-  | { type: 'tradeCompleted'; seat: Seat; with: Seat; give: ResourceBag; want: ResourceBag }
+  | { type: 'tradeCompleted'; seat: Seat; with: Seat; give: TradeBag; want: TradeBag }
   | { type: 'tradeCancelled'; seat: Seat }
   | { type: 'discarded'; seat: Seat; count: number }
   | { type: 'bonusChanged'; bonus: 'longestRoute' | 'strongestGuard'; owner: Seat | null }
@@ -374,7 +378,11 @@ export type GameEvent =
   | { type: 'progressGained'; seat: Seat; resources: Partial<ResourceBag> }
   /** Inventor: the number tokens of these two hexes changed places (`board` changed). */
   | { type: 'numbersSwapped'; seat: Seat; hexes: [number, number] }
-  | { type: 'merchantPlaced'; seat: Seat; hex: number };
+  | { type: 'merchantPlaced'; seat: Seat; hex: number }
+  /** `count` cards (resources / commodities, which ones stays hidden) went from `from` to `to` (Commercial Harbour, Master Merchant). */
+  | { type: 'cardsMoved'; from: Seat; to: Seat; count: number }
+  /** Resource / Trade Monopoly: `seat` named `good` and got `from[s]` of it from each giving seat. */
+  | { type: 'monopolized'; seat: Seat; good: Resource | Commodity; total: number; from: Record<Seat, number> };
 
 // ---------- Player view (what a client is allowed to see) ----------
 export interface PublicPlayer {

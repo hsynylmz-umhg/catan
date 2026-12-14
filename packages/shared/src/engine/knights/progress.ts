@@ -1,4 +1,4 @@
-// Muhafızlar (Wardens): playing progress cards, and the science deck.
+// Muhafızlar (Wardens): playing progress cards, and the science and trade decks.
 //
 // Framework: only the current seat plays, a card from its own hand, in `actions` (Alchemy only in `roll`, before
 // rolling); any number per turn, also the turn it was drawn. The played card goes under its own deck. Victory
@@ -7,9 +7,11 @@
 // Card contract (trade and politics decks follow): a handler checks everything before it changes anything and
 // returns the error, or applies the card and returns null. The framework then takes the card from the hand, puts it
 // under its deck and logs `progressPlayed` ahead of the handler's events. A handler that queues pendings parks the
-// turn with `waitFor(st, 'actions')`.
+// turn with `waitFor(st, 'actions')`; the framework then cancels any open trade offer (the hands are about to change
+// while the offerer's turn is parked).
 import {
   type ActionError,
+  type Commodity,
   type GameEvent,
   type GameState,
   type ProgressArgs,
@@ -17,10 +19,12 @@ import {
   type Resource,
   type Seat,
   type Terrain,
+  emptyBag,
   progressTrack,
 } from '../../types';
-import { piecesLeft } from '../rules';
-import { isProgressCard } from './pending';
+import { commodityCount, handSize, isCommodity, isResource, isSeat } from '../build';
+import { hasBag, piecesLeft, publicPoints } from '../rules';
+import { isProgressCard, turnOrder, waitFor } from './pending';
 
 type Play = (st: GameState, seat: Seat, args: ProgressArgs, ev: GameEvent[]) => ActionError | null;
 
@@ -41,6 +45,11 @@ export function playProgressFor(st: GameState, seat: Seat, card: unknown, args: 
   hand.splice(i, 1);
   k.decks[progressTrack(card)].unshift(card); // top = last element, so the bottom is index 0
   ev.splice(at, 0, { type: 'progressPlayed', seat, card });
+  // rivals must answer first: an open offer would wait on hands that are about to change
+  if (k.pending.length > 0 && st.trade) {
+    st.trade = null;
+    ev.push({ type: 'tradeCancelled', seat });
+  }
   return null;
 }
 
@@ -54,6 +63,7 @@ const FIXED_NUMBERS: readonly number[] = [2, 12, 6, 8];
 function harvest(st: GameState, seat: Seat, terrain: Terrain, resource: Resource, ev: GameEvent[]): null {
   const hexes = st.board.hexes.filter((h) => h.terrain === terrain && h.vertices.some((v) => st.buildings[v]?.owner === seat));
   const n = 2 * hexes.length;
+  if (n === 0) return null;
   st.players[seat]!.resources[resource] += n;
   ev.push({ type: 'progressGained', seat, resources: { [resource]: n } });
   return null;
@@ -128,5 +138,112 @@ const SCIENCE: Partial<Record<ProgressCard, Play>> = {
   },
 };
 
-/** Handlers per card; trade and politics cards are added with their decks. */
-const PLAYS: Partial<Record<ProgressCard, Play>> = { ...SCIENCE };
+// ---------- trade ----------
+
+/** Resource Monopoly takes up to this many from each rival, Trade Monopoly up to COMMODITY_MONOPOLY. */
+const RESOURCE_MONOPOLY = 2;
+const COMMODITY_MONOPOLY = 1;
+
+/** Answers to the open offer were given against hands that just changed (as with the levy decree). */
+function handsChanged(st: GameState): void {
+  if (st.trade) st.trade.responses = {};
+}
+
+/** Every rival gives `seat` up to `most` of `good` (what it has, if less). */
+function monopoly(st: GameState, seat: Seat, good: Resource | Commodity, most: number, ev: GameEvent[]): null {
+  const k = st.knights!;
+  const held = (s: Seat): Record<string, number> => (isResource(good) ? st.players[s]!.resources : k.commodities[s]!);
+  const from: Record<Seat, number> = {};
+  let total = 0;
+  for (const s of turnOrder(st)) {
+    const n = s === seat ? 0 : Math.min(most, held(s)[good]!);
+    if (n <= 0) continue;
+    held(s)[good]! -= n;
+    from[s] = n;
+    total += n;
+  }
+  held(seat)[good]! += total;
+  handsChanged(st);
+  ev.push({ type: 'monopolized', seat, good, total, from });
+  return null;
+}
+
+const TRADE: Partial<Record<ProgressCard, Play>> = {
+  /**
+   * Commercial Harbour: `give` names, per rival, the resource offered to it. A rival holding a commodity takes the
+   * resource and gives back a commodity of its choice (`giveCommodity`, in turn order); one without keeps nothing.
+   */
+  harborTrade(st, seat, a, ev) {
+    const g = a.give as unknown;
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return 'badAction';
+    const offers = new Map<Seat, Resource>();
+    for (const [key, r] of Object.entries(g as Record<string, unknown>)) {
+      const s = Number(key);
+      if (!Number.isInteger(s) || String(s) !== key || !isResource(r)) return 'badAction';
+      if (!isSeat(st, s) || s === seat) return 'invalidTarget';
+      offers.set(s, r);
+    }
+    if (offers.size === 0) return 'invalidTarget';
+    const trading = turnOrder(st).filter((s) => offers.has(s) && commodityCount(st, s) > 0);
+    const need = emptyBag();
+    for (const s of trading) need[offers.get(s)!] += 1;
+    if (!hasBag(st.players[seat]!.resources, need)) return 'cannotAfford';
+    const k = st.knights!;
+    for (const s of trading) {
+      const r = offers.get(s)!;
+      st.players[seat]!.resources[r] -= 1;
+      st.players[s]!.resources[r] += 1;
+      ev.push({ type: 'cardsMoved', from: seat, to: s, count: 1 });
+      k.pending.push({ seat: s, kind: 'giveCommodity', to: seat });
+    }
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /** Master Merchant: a rival with more points shows its hand; the player takes 2 cards of it (all, if fewer). */
+  masterMerchant(st, seat, a) {
+    const t = a.seat as unknown;
+    if (typeof t !== 'number' || !Number.isInteger(t)) return 'badAction';
+    if (!isSeat(st, t) || t === seat || publicPoints(st, t) <= publicPoints(st, seat)) return 'invalidTarget';
+    const count = Math.min(2, handSize(st, t));
+    if (count === 0) return null;
+    st.knights!.pending.push({ seat, kind: 'takeFromHand', from: t, count });
+    waitFor(st, 'actions');
+    return null;
+  },
+
+  /**
+   * Merchant: onto a land hex next to an own building (the bandit's hex too). Its holder trades that hex's
+   * resource 2:1 and has +1 point (rules.ts); the next Merchant played takes it, from anyone.
+   */
+  merchant(st, seat, a, ev) {
+    const h = a.hex as unknown;
+    if (typeof h !== 'number' || !Number.isInteger(h) || h < 0 || h >= st.board.hexes.length) return 'badAction';
+    const hex = st.board.hexes[h]!;
+    if (hex.terrain === 'sea' || !hex.vertices.some((v) => st.buildings[v]?.owner === seat)) return 'invalidTarget';
+    st.knights!.merchant = { hex: h, owner: seat };
+    ev.push({ type: 'merchantPlaced', seat, hex: h });
+    return null;
+  },
+
+  /** Merchant Fleet: one named resource OR commodity trades 2:1 with the bank for the rest of the turn. */
+  merchantFleet(st, _seat, a) {
+    const { resource, commodity } = a as { resource?: unknown; commodity?: unknown };
+    let pick: Resource | Commodity;
+    if (resource !== undefined && commodity === undefined && isResource(resource)) pick = resource;
+    else if (resource === undefined && isCommodity(commodity)) pick = commodity;
+    else return 'badAction';
+    const fleet = st.knights!.turnFx.fleet;
+    if (!fleet.includes(pick)) fleet.push(pick);
+    return null;
+  },
+
+  resourceMonopoly: (st, seat, a, ev) =>
+    isResource(a.resource) ? monopoly(st, seat, a.resource, RESOURCE_MONOPOLY, ev) : 'badAction',
+
+  commodityMonopoly: (st, seat, a, ev) =>
+    isCommodity(a.commodity) ? monopoly(st, seat, a.commodity, COMMODITY_MONOPOLY, ev) : 'badAction',
+};
+
+/** Handlers per card; politics cards are added with their deck. */
+const PLAYS: Partial<Record<ProgressCard, Play>> = { ...SCIENCE, ...TRADE };

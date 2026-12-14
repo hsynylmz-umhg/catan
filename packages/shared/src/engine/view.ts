@@ -14,13 +14,16 @@ export function getView(state: GameState, seat: Seat | null): PlayerView {
   const { players, deck, rng: _rng, board, ...rest } = state;
   const you = seat !== null && Number.isInteger(seat) && seat >= 0 && seat < players.length ? seat : null;
   const finished = state.phase === 'finished';
+  // knights Master Merchant: the player choosing cards sees the rival's hand (commodities: `knights.commodities`)
+  const head = state.knights?.pending[0];
+  const shown = head?.kind === 'takeFromHand' && head.seat === you ? head.from : null;
   const pub = (p: PlayerState): PublicPlayer => {
     const own = p.seat === you;
     return {
       seat: p.seat,
       name: p.name,
       color: p.color,
-      resources: own ? { ...p.resources } : null,
+      resources: own || p.seat === shown ? { ...p.resources } : null,
       resourceCount: bagTotal(p.resources),
       cards: own ? p.cards.slice() : null,
       newCards: own ? p.newCards.slice() : null,

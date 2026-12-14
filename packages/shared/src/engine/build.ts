@@ -22,6 +22,7 @@ import {
   type Seat,
   TERRAIN_COMMODITY,
   TERRAIN_RESOURCE,
+  type TradeBag,
   type TradeOffer,
   WALL_HAND_BONUS,
   bagTotal,
@@ -422,20 +423,50 @@ export function playCardFor(st: GameState, seat: Seat, action: Extract<Action, {
 
 // ---------- player trades ----------
 
-/** Validate a new offer by `seat`; the caller stores it. */
+/** Untrusted trade goods: resources, plus (knights only) all three commodities. Null if malformed. */
+function parseTradeBag(st: GameState, x: unknown): TradeBag | null {
+  const bag = parseBag(x);
+  if (!bag || !st.knights) return bag;
+  const com = parseCommodities(x);
+  return com ? { ...bag, ...com } : null;
+}
+
+const GOODS: readonly (Resource | Commodity)[] = [...RESOURCES, ...COMMODITIES];
+
+/** Whether `seat` holds `goods` (knights: commodities included). */
+export function holdsGoods(st: GameState, seat: Seat, goods: TradeBag): boolean {
+  if (!hasBag(st.players[seat]!.resources, goods)) return false;
+  const have = st.knights?.commodities[seat] ?? emptyCommodities();
+  return COMMODITIES.every((c) => (goods[c] ?? 0) <= have[c]);
+}
+
+/** Moves `goods` from `from` to `to` (the caller checked `from` holds them). */
+export function moveGoods(st: GameState, from: Seat, to: Seat, goods: TradeBag): void {
+  pay(st.players[from]!.resources, goods);
+  gain(st.players[to]!.resources, goods);
+  const k = st.knights;
+  if (!k) return;
+  for (const c of COMMODITIES) {
+    k.commodities[from]![c] -= goods[c] ?? 0;
+    k.commodities[to]![c] += goods[c] ?? 0;
+  }
+}
+
+/** Validate a new offer by `seat`; the caller stores it. Knights: commodities may be offered and asked for. */
 export function makeOffer(st: GameState, seat: Seat, give: unknown, want: unknown): TradeOffer | ActionError {
-  const g = parseBag(give);
-  const w = parseBag(want);
-  if (!g || !w || bagTotal(g) === 0 || bagTotal(w) === 0) return 'invalidTrade';
-  if (RESOURCES.some((r) => g[r] > 0 && w[r] > 0)) return 'invalidTrade';
-  if (!hasBag(st.players[seat]!.resources, g)) return 'cannotAfford';
+  const g = parseTradeBag(st, give);
+  const w = parseTradeBag(st, want);
+  const total = (b: TradeBag) => GOODS.reduce((n, x) => n + (b[x] ?? 0), 0);
+  if (!g || !w || total(g) === 0 || total(w) === 0) return 'invalidTrade';
+  if (GOODS.some((x) => (g[x] ?? 0) > 0 && (w[x] ?? 0) > 0)) return 'invalidTrade';
+  if (!holdsGoods(st, seat, g)) return 'cannotAfford';
   return { from: seat, give: g, want: w, responses: {} };
 }
 
 /** `seat` answers `trade` (not its own: the caller checks). Accepting needs the goods asked for. */
 export function respondFor(st: GameState, seat: Seat, trade: TradeOffer, accept: unknown): ActionError | null {
   if (typeof accept !== 'boolean') return 'badAction';
-  if (accept && !hasBag(st.players[seat]!.resources, trade.want)) return 'cannotAfford';
+  if (accept && !holdsGoods(st, seat, trade.want)) return 'cannotAfford';
   trade.responses[seat] = accept ? 'accept' : 'decline';
   return null;
 }
@@ -444,13 +475,9 @@ export function respondFor(st: GameState, seat: Seat, trade: TradeOffer, accept:
 export function confirmFor(st: GameState, trade: TradeOffer, other: unknown, ev: GameEvent[]): ActionError | null {
   const seat = trade.from;
   if (!isSeat(st, other) || other === seat || trade.responses[other] !== 'accept') return 'invalidTarget';
-  const me = st.players[seat]!;
-  const them = st.players[other]!;
-  if (!hasBag(me.resources, trade.give) || !hasBag(them.resources, trade.want)) return 'cannotAfford';
-  pay(me.resources, trade.give);
-  gain(them.resources, trade.give);
-  pay(them.resources, trade.want);
-  gain(me.resources, trade.want);
+  if (!holdsGoods(st, seat, trade.give) || !holdsGoods(st, other, trade.want)) return 'cannotAfford';
+  moveGoods(st, seat, other, trade.give);
+  moveGoods(st, other, seat, trade.want);
   ev.push({ type: 'tradeCompleted', seat, with: other, give: trade.give, want: trade.want });
   return null;
 }

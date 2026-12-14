@@ -9,7 +9,8 @@ import {
   type Terrain,
 } from '../../types';
 import { createGame } from '../game';
-import { canAfford, publicPoints } from '../rules';
+import { bankRate, canAfford, publicPoints } from '../rules';
+import { getView } from '../view';
 import { bag, checkInvariants, edgeBetween, edit, err, findPath, must } from '../testkit';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
@@ -27,8 +28,8 @@ function base(n = 3): GameState {
 }
 
 /** `base` with `cards` in seat 0's hand. */
-const holding = (cards: ProgressCard[], fn: (s: GameState) => void = () => {}) =>
-  edit(base(), (s) => {
+const holding = (cards: ProgressCard[], fn: (s: GameState) => void = () => {}, n = 3) =>
+  edit(base(n), (s) => {
     s.knights!.hands[0] = [...cards];
     fn(s);
   });
@@ -308,5 +309,347 @@ describe('progress cards: science', () => {
     const paid = edit(b.state, (s) => (s.players[0]!.resources = bag({ fiber: 1, ore: 1 })));
     expect(must(paid, 0, { type: 'promoteKnight', vertex: p[2]! }).state.knights!.knights[p[2]!]).toMatchObject({ level: 2, active: true });
     checkInvariants(b.state);
+  });
+});
+
+describe('progress cards: science (review follow-ups)', () => {
+  it("alchemy's chosen red die decides the gates, not the dice sent with the roll", () => {
+    const pre = holding(['alchemy'], (s) => {
+      const k = s.knights!;
+      s.step = 'roll';
+      s.dice = null;
+      k.levels[1]!.science = 1; // reaches red 1..2
+      k.levels[2]!.science = 4; // reaches red 1..5
+      k.decks.science = ['crane', 'smith', 'mining'];
+    });
+    const fixed = must(pre, 0, play('alchemy', { dice: [5, 1] })).state;
+    const r = must(fixed, 0, { type: 'roll', dice: [1, 1], event: 'science' });
+    expect(r.state.dice).toEqual([5, 1]);
+    expect(r.state.knights!.hands[1]).toEqual([]);
+    expect(r.state.knights!.hands[2]).toHaveLength(1);
+    // and a low chosen red die lets the low level draw although the sent dice would not
+    const low = must(pre, 0, play('alchemy', { dice: [1, 5] })).state;
+    const r2 = must(low, 0, { type: 'roll', dice: [6, 6], event: 'science' });
+    expect(r2.state.knights!.hands[1]).toHaveLength(1);
+    expect(r2.state.knights!.hands[2]).toHaveLength(1);
+  });
+
+  it('a harvest that gives nothing logs no gain', () => {
+    const r = must(holding(['irrigation']), 0, play('irrigation'));
+    expect(r.state.players[0]!.resources).toEqual(bag({}));
+    expect(r.events.some((e) => e.type === 'progressGained')).toBe(false);
+    expect(r.events).toContainEqual({ type: 'progressPlayed', seat: 0, card: 'irrigation' });
+  });
+});
+
+describe('progress cards: trade', () => {
+  it('trade: harborTrade gives each chosen rival a resource for a commodity of their choice', () => {
+    const s0 = holding(
+      ['harborTrade'],
+      (s) => {
+        const k = s.knights!;
+        s.players[0]!.resources = bag({ grain: 1, ore: 1, timber: 1 });
+        k.commodities[1] = { paper: 0, cloth: 1, coin: 1 };
+        k.commodities[2] = { paper: 1, cloth: 0, coin: 0 };
+        // seat 3 has no commodity: it is skipped and keeps nothing
+      },
+      4,
+    );
+    const r = must(s0, 0, play('harborTrade', { give: { 1: 'grain', 2: 'ore', 3: 'timber' } }));
+    const k = r.state.knights!;
+    expect(r.state.players[0]!.resources).toEqual(bag({ timber: 1 }));
+    expect(r.state.players[1]!.resources).toEqual(bag({ grain: 1 }));
+    expect(r.state.players[2]!.resources).toEqual(bag({ ore: 1 }));
+    expect(r.state.players[3]!.resources).toEqual(bag({}));
+    expect(k.pending).toEqual([
+      { seat: 1, kind: 'giveCommodity', to: 0 },
+      { seat: 2, kind: 'giveCommodity', to: 0 },
+    ]);
+    expect(r.state.step).toBe('pending');
+    expect(k.hands[0]).toEqual([]);
+    expect(r.events[0]).toEqual({ type: 'progressPlayed', seat: 0, card: 'harborTrade' });
+    checkInvariants(r.state);
+    // the rivals answer in turn order, each with a commodity it holds
+    expect(err(r.state, 2, { type: 'resolve', choice: { commodity: 'paper' } })).toBe('notYourTurn');
+    expect(err(r.state, 1, { type: 'resolve', choice: { commodity: 'paper' } })).toBe('invalidTarget');
+    expect(err(r.state, 1, { type: 'resolve', choice: { commodity: 'gold' } as never })).toBe('badAction');
+    const a = must(r.state, 1, { type: 'resolve', choice: { commodity: 'coin' } });
+    expect(a.state.knights!.commodities[1]).toEqual({ paper: 0, cloth: 1, coin: 0 });
+    expect(a.state.step).toBe('pending');
+    const b = must(a.state, 2, { type: 'resolve', choice: { commodity: 'paper' } });
+    expect(b.state.knights!.commodities[0]).toEqual({ paper: 1, cloth: 0, coin: 1 });
+    expect(b.state.knights!.commodities[2]).toEqual({ paper: 0, cloth: 0, coin: 0 });
+    expect(b.state.knights!.pending).toEqual([]);
+    expect(b.state.step).toBe('actions');
+    checkInvariants(b.state);
+  });
+
+  it('trade: harborTrade checks its offers before anything changes', () => {
+    const s0 = holding(['harborTrade'], (s) => {
+      s.players[0]!.resources = bag({ grain: 1 });
+      s.knights!.commodities[1] = { paper: 1, cloth: 0, coin: 0 };
+      s.knights!.commodities[2] = { paper: 1, cloth: 0, coin: 0 };
+    });
+    const bad = (give: unknown) => err(s0, 0, { type: 'playProgress', card: 'harborTrade', args: { give } });
+    expect(bad(undefined)).toBe('badAction');
+    expect(bad([1])).toBe('badAction');
+    expect(bad({ 1: 'paper' })).toBe('badAction'); // a resource, not a commodity
+    expect(bad({ x: 'grain' })).toBe('badAction');
+    expect(bad({})).toBe('invalidTarget');
+    expect(bad({ 0: 'grain' })).toBe('invalidTarget'); // not to oneself
+    expect(bad({ 7: 'grain' })).toBe('invalidTarget');
+    expect(bad({ 1: 'grain', 2: 'grain' })).toBe('cannotAfford');
+    expect(bad({ 1: 'ore' })).toBe('cannotAfford');
+    // nothing was taken: the card is still in the hand
+    expect(s0.knights!.hands[0]).toEqual(['harborTrade']);
+  });
+
+  it('trade: harborTrade cancels the open trade offer when rivals must answer', () => {
+    const s0 = holding(['harborTrade', 'harborTrade'], (s) => {
+      s.players[0]!.resources = bag({ grain: 2, ore: 1 });
+      s.knights!.commodities[1] = { paper: 1, cloth: 0, coin: 0 };
+    });
+    const offered = must(s0, 0, { type: 'offerTrade', give: bag({ ore: 1 }), want: bag({ fiber: 1 }) }).state;
+    expect(offered.trade).not.toBeNull();
+    // only a rival without commodities: nobody answers, the offer stays
+    const quiet = must(offered, 0, play('harborTrade', { give: { 2: 'grain' } }));
+    expect(quiet.state.trade).not.toBeNull();
+    expect(quiet.state.step).toBe('actions');
+    expect(quiet.state.players[0]!.resources).toEqual(bag({ grain: 2, ore: 1 }));
+    const r = must(offered, 0, play('harborTrade', { give: { 1: 'grain' } }));
+    expect(r.state.trade).toBeNull();
+    expect(r.events).toContainEqual({ type: 'tradeCancelled', seat: 0 });
+  });
+
+  it('trade: masterMerchant takes 2 cards of choice from a rival with more points', () => {
+    const p = findPath(base().board, 4).vertices;
+    const s0 = holding(['masterMerchant', 'masterMerchant'], (s) => {
+      const k = s.knights!;
+      s.buildings[p[0]!] = { owner: 0, kind: 'outpost' };
+      s.buildings[p[2]!] = { owner: 1, kind: 'keep' };
+      s.buildings[p[4]!] = { owner: 2, kind: 'outpost' };
+      s.players[1]!.resources = bag({ ore: 2, grain: 1 });
+      k.commodities[1] = { paper: 0, cloth: 0, coin: 1 };
+      s.players[2]!.resources = bag({ timber: 3 });
+    });
+    expect(publicPoints(s0, 1)).toBeGreaterThan(publicPoints(s0, 0));
+    expect(err(s0, 0, play('masterMerchant', { seat: 2 }))).toBe('invalidTarget'); // equal points
+    expect(err(s0, 0, play('masterMerchant', { seat: 0 }))).toBe('invalidTarget');
+    expect(err(s0, 0, play('masterMerchant', { seat: 9 }))).toBe('invalidTarget');
+    expect(err(s0, 0, play('masterMerchant'))).toBe('badAction');
+    const r = must(s0, 0, play('masterMerchant', { seat: 1 }));
+    expect(r.state.knights!.pending).toEqual([{ seat: 0, kind: 'takeFromHand', from: 1, count: 2 }]);
+    expect(r.state.step).toBe('pending');
+    // the rival's hand is shown to the player only
+    expect(getView(r.state, 0).players[1]!.resources).toEqual(bag({ ore: 2, grain: 1 }));
+    expect(getView(r.state, 2).players[1]!.resources).toBeNull();
+    expect(getView(r.state, null).players[1]!.resources).toBeNull();
+    expect(getView(s0, 0).players[1]!.resources).toBeNull();
+    // exactly 2 cards the rival holds
+    const take = (resources: Partial<ReturnType<typeof bag>>, commodities = {}) => ({
+      type: 'resolve' as const,
+      choice: { resources: bag(resources), commodities: { paper: 0, cloth: 0, coin: 0, ...commodities } },
+    });
+    expect(err(r.state, 1, take({ ore: 2 }))).toBe('notYourTurn');
+    expect(err(r.state, 0, take({ ore: 1 }))).toBe('invalidTarget');
+    expect(err(r.state, 0, take({ ore: 2, grain: 1 }))).toBe('invalidTarget');
+    expect(err(r.state, 0, take({ grain: 2 }))).toBe('invalidTarget');
+    expect(err(r.state, 0, take({}, { paper: 1, coin: 1 }))).toBe('invalidTarget');
+    expect(err(r.state, 0, { type: 'resolve', choice: { resources: { ore: -1 } } as never })).toBe('badAction');
+    const t = must(r.state, 0, take({ ore: 1 }, { coin: 1 }));
+    expect(t.state.players[0]!.resources).toEqual(bag({ ore: 1 }));
+    expect(t.state.knights!.commodities[0]!.coin).toBe(1);
+    expect(t.state.players[1]!.resources).toEqual(bag({ ore: 1, grain: 1 }));
+    expect(t.state.knights!.commodities[1]!.coin).toBe(0);
+    expect(t.state.step).toBe('actions');
+    expect(getView(t.state, 0).players[1]!.resources).toBeNull();
+    checkInvariants(t.state);
+    // a rival holding one card gives that one; with none there is nothing to take
+    const one = edit(s0, (s) => {
+      s.players[1]!.resources = bag({ grain: 1 });
+      s.knights!.commodities[1]!.coin = 0;
+    });
+    expect(must(one, 0, play('masterMerchant', { seat: 1 })).state.knights!.pending).toEqual([
+      { seat: 0, kind: 'takeFromHand', from: 1, count: 1 },
+    ]);
+    const none = edit(one, (s) => (s.players[1]!.resources = bag({})));
+    const rn = must(none, 0, play('masterMerchant', { seat: 1 }));
+    expect(rn.state.knights!.pending).toEqual([]);
+    expect(rn.state.step).toBe('actions');
+  });
+
+  it('trade: merchant goes next to an own building: 2:1 on that hex and +1 point', () => {
+    const { vertex: v, hex } = lonelyVertex(base(), 'field');
+    const s0 = holding(['merchant'], (s) => (s.buildings[v] = { owner: 0, kind: 'outpost' }));
+    const far = s0.board.hexes.find((h) => h.terrain !== 'sea' && !h.vertices.includes(v))!;
+    expect(err(s0, 0, play('merchant', { hex: far.id }))).toBe('invalidTarget');
+    expect(err(s0, 0, play('merchant', { hex: 999 }))).toBe('badAction');
+    expect(err(s0, 0, play('merchant'))).toBe('badAction');
+    const sea = edit(s0, (s) => {
+      const hexes = s.board.hexes.slice();
+      hexes[hex] = { ...hexes[hex]!, terrain: 'sea', number: null };
+      s.board = { ...s.board, hexes };
+    });
+    expect(err(sea, 0, play('merchant', { hex }))).toBe('invalidTarget');
+    const before = publicPoints(s0, 0);
+    const r = must(s0, 0, play('merchant', { hex }));
+    expect(r.state.knights!.merchant).toEqual({ hex, owner: 0 });
+    expect(publicPoints(r.state, 0)).toBe(before + 1);
+    expect(bankRate(r.state, 0, 'grain')).toBe(2);
+    expect(r.events).toContainEqual({ type: 'merchantPlaced', seat: 0, hex });
+    // the bandit's hex is fine
+    const banditThere = edit(s0, (s) => (s.bandit = hex));
+    expect(must(banditThere, 0, play('merchant', { hex })).state.knights!.merchant).toEqual({ hex, owner: 0 });
+  });
+
+  it('the merchant moves to whoever plays the next merchant', () => {
+    const { vertex: v, hex } = lonelyVertex(base(), 'field');
+    const { vertex: w, hex: mine } = lonelyVertex(base(), 'mine');
+    const s0 = holding(['merchant'], (s) => {
+      s.buildings[v] = { owner: 0, kind: 'outpost' };
+      s.buildings[w] = { owner: 1, kind: 'outpost' };
+      s.knights!.hands[1] = ['merchant'];
+    });
+    const placed = must(s0, 0, play('merchant', { hex })).state;
+    const p0 = publicPoints(placed, 0);
+    const p1 = publicPoints(placed, 1);
+    const ended = must(placed, 0, { type: 'endTurn' }).state;
+    const s1 = edit(ended, (s) => {
+      s.step = 'actions';
+      s.dice = [1, 2];
+    });
+    const r = must(s1, 1, play('merchant', { hex: mine }));
+    expect(r.state.knights!.merchant).toEqual({ hex: mine, owner: 1 });
+    expect(publicPoints(r.state, 0)).toBe(p0 - 1);
+    expect(publicPoints(r.state, 1)).toBe(p1 + 1);
+    expect(bankRate(r.state, 0, 'grain')).toBe(4);
+    expect(bankRate(r.state, 1, 'ore')).toBe(2);
+  });
+
+  it('trade: merchantFleet makes one resource or commodity 2:1 for the rest of the turn', () => {
+    const s0 = holding(['merchantFleet', 'merchantFleet'], (s) => {
+      s.players[0]!.resources = bag({ ore: 4 });
+      s.knights!.commodities[0] = { paper: 0, cloth: 0, coin: 2 };
+    });
+    const bad = (args: unknown) => err(s0, 0, { type: 'playProgress', card: 'merchantFleet', args });
+    expect(bad(undefined)).toBe('badAction');
+    expect(bad({ resource: 'paper' })).toBe('badAction');
+    expect(bad({ commodity: 'ore' })).toBe('badAction');
+    expect(bad({ resource: 'ore', commodity: 'coin' })).toBe('badAction');
+    const r = must(s0, 0, play('merchantFleet', { resource: 'ore' }));
+    expect(bankRate(r.state, 0, 'ore')).toBe(2);
+    expect(bankRate(r.state, 0, 'coin')).toBe(4);
+    // any number of trades, either way between resources and commodities
+    const t1 = must(r.state, 0, { type: 'bankTrade', give: 'ore', want: 'cloth' });
+    const t2 = must(t1.state, 0, { type: 'bankTrade', give: 'ore', want: 'grain' });
+    expect(t2.state.players[0]!.resources).toEqual(bag({ grain: 1 }));
+    expect(t2.state.knights!.commodities[0]!.cloth).toBe(1);
+    // a second fleet adds its own kind
+    const r2 = must(r.state, 0, play('merchantFleet', { commodity: 'coin' }));
+    expect(bankRate(r2.state, 0, 'coin')).toBe(2);
+    expect(bankRate(r2.state, 0, 'ore')).toBe(2);
+    // only for the player, only this turn
+    expect(bankRate(r2.state, 1, 'ore')).toBe(4);
+    const ended = must(r2.state, 0, { type: 'endTurn' }).state;
+    expect(bankRate(ended, 0, 'ore')).toBe(4);
+  });
+
+  it('trade: resourceMonopoly takes up to 2 of a resource from each rival', () => {
+    const s0 = holding(
+      ['resourceMonopoly'],
+      (s) => {
+        s.players[0]!.resources = bag({ ore: 1 });
+        s.players[1]!.resources = bag({ ore: 3, grain: 1 });
+        s.players[2]!.resources = bag({ ore: 1 });
+        s.players[3]!.resources = bag({ grain: 2 });
+      },
+      4,
+    );
+    expect(err(s0, 0, play('resourceMonopoly', { resource: 'coin' as never }))).toBe('badAction');
+    expect(err(s0, 0, play('resourceMonopoly'))).toBe('badAction');
+    const r = must(s0, 0, play('resourceMonopoly', { resource: 'ore' }));
+    expect(r.state.players.map((p) => p.resources.ore)).toEqual([4, 1, 0, 0]);
+    expect(r.state.players[3]!.resources).toEqual(bag({ grain: 2 }));
+    expect(r.events).toContainEqual({ type: 'monopolized', seat: 0, good: 'ore', total: 3, from: { 1: 2, 2: 1 } });
+    expect(r.state.step).toBe('actions');
+  });
+
+  it('trade: commodityMonopoly takes up to 1 of a commodity from each rival', () => {
+    const s0 = holding(['commodityMonopoly'], (s) => {
+      s.knights!.commodities[1] = { paper: 0, cloth: 3, coin: 0 };
+      s.knights!.commodities[2] = { paper: 2, cloth: 0, coin: 0 };
+    });
+    expect(err(s0, 0, play('commodityMonopoly', { commodity: 'ore' as never }))).toBe('badAction');
+    expect(err(s0, 0, play('commodityMonopoly'))).toBe('badAction');
+    const r = must(s0, 0, play('commodityMonopoly', { commodity: 'cloth' }));
+    expect(r.state.knights!.commodities[0]).toEqual({ paper: 0, cloth: 1, coin: 0 });
+    expect(r.state.knights!.commodities[1]).toEqual({ paper: 0, cloth: 2, coin: 0 });
+    expect(r.state.knights!.commodities[2]).toEqual({ paper: 2, cloth: 0, coin: 0 });
+    expect(r.events).toContainEqual({ type: 'monopolized', seat: 0, good: 'cloth', total: 1, from: { 1: 1 } });
+  });
+
+  it('trade: a monopoly voids earlier answers to the open offer', () => {
+    const s0 = holding(['resourceMonopoly'], (s) => {
+      s.players[0]!.resources = bag({ grain: 1 });
+      s.players[1]!.resources = bag({ ore: 2 });
+    });
+    const offered = must(s0, 0, { type: 'offerTrade', give: bag({ grain: 1 }), want: bag({ ore: 1 }) }).state;
+    const accepted = must(offered, 1, { type: 'respondTrade', accept: true }).state;
+    const r = must(accepted, 0, play('resourceMonopoly', { resource: 'ore' }));
+    expect(r.state.trade!.responses).toEqual({});
+  });
+});
+
+describe('knights: players trade commodities', () => {
+  it('offers, answers and trades carry commodities alongside resources', () => {
+    const s0 = edit(base(), (s) => {
+      s.players[0]!.resources = bag({ ore: 1 });
+      s.knights!.commodities[0] = { paper: 2, cloth: 0, coin: 0 };
+      s.players[1]!.resources = bag({ grain: 2 });
+      s.knights!.commodities[1] = { paper: 0, cloth: 1, coin: 0 };
+      s.players[2]!.resources = bag({ grain: 2 });
+    });
+    const offer = (give: unknown, want: unknown) => ({ type: 'offerTrade', give, want });
+    expect(err(s0, 0, offer({ paper: 1 }, { paper: 1, grain: 1 }))).toBe('invalidTrade');
+    expect(err(s0, 0, offer({ coin: 1 }, { grain: 1 }))).toBe('cannotAfford');
+    expect(err(s0, 0, offer({ paper: -1, ore: 1 }, { grain: 1 }))).toBe('invalidTrade');
+    expect(err(s0, 0, offer({ paper: 1.5 }, { grain: 1 }))).toBe('invalidTrade');
+    const o = must(s0, 0, offer({ paper: 1, ore: 1 }, { grain: 1, cloth: 1 }) as never).state;
+    expect(o.trade!.give).toEqual({ ...bag({ ore: 1 }), paper: 1, cloth: 0, coin: 0 });
+    expect(o.trade!.want).toEqual({ ...bag({ grain: 1 }), paper: 0, cloth: 1, coin: 0 });
+    // answering needs the commodities asked for too
+    expect(err(o, 2, { type: 'respondTrade', accept: true })).toBe('cannotAfford');
+    const a = must(o, 1, { type: 'respondTrade', accept: true }).state;
+    // a commodity-only offer is fine
+    expect(must(s0, 0, offer({ paper: 2 }, { cloth: 1 }) as never).state.trade).not.toBeNull();
+    const c = must(a, 0, { type: 'confirmTrade', with: 1 });
+    expect(c.state.players[0]!.resources).toEqual(bag({ grain: 1 }));
+    expect(c.state.knights!.commodities[0]).toEqual({ paper: 1, cloth: 1, coin: 0 });
+    expect(c.state.players[1]!.resources).toEqual(bag({ grain: 1, ore: 1 }));
+    expect(c.state.knights!.commodities[1]).toEqual({ paper: 1, cloth: 0, coin: 0 });
+    expect(c.events).toContainEqual({
+      type: 'tradeCompleted',
+      seat: 0,
+      with: 1,
+      give: { ...bag({ ore: 1 }), paper: 1, cloth: 0, coin: 0 },
+      want: { ...bag({ grain: 1 }), paper: 0, cloth: 1, coin: 0 },
+    });
+    // the commodities must still be there when the trade is confirmed
+    const spent = edit(a, (s) => (s.knights!.commodities[1]!.cloth = 0));
+    expect(err(spent, 0, { type: 'confirmTrade', with: 1 })).toBe('cannotAfford');
+    checkInvariants(c.state);
+  });
+
+  it('outside knights offers stay resource-only', () => {
+    const classic = edit(createGame({ mapSize: 'standard', seed: 1, targetPoints: 10 }, players(3)), (s) => {
+      s.phase = 'main';
+      s.setup = null;
+      s.turn = 1;
+      s.step = 'actions';
+      s.players[0]!.resources = bag({ ore: 1 });
+    });
+    expect(err(classic, 0, { type: 'offerTrade', give: { paper: 1 }, want: { grain: 1 } })).toBe('invalidTrade');
+    const o = must(classic, 0, { type: 'offerTrade', give: { ...bag({ ore: 1 }), paper: 1 } as never, want: bag({ grain: 1 }) }).state;
+    expect(o.trade!.give).toEqual(bag({ ore: 1 }));
   });
 });

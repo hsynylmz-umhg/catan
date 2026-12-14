@@ -18,9 +18,10 @@ import {
   type Seat,
   TRACKS,
   type Track,
+  bagTotal,
   progressTrack,
 } from '../../types';
-import { isResource } from '../build';
+import { holdsGoods, isCommodity, isResource, moveGoods, parseBag, parseCommodities } from '../build';
 import { metropolisOwner, plainCities } from '../rules';
 import { relocateFor } from './knights';
 
@@ -123,6 +124,27 @@ export function resolveFor(st: GameState, seat: Seat, choice: unknown, ev: GameE
       const prev = metropolisOwner(st, head.track);
       k.metropolis[head.track] = v;
       ev.push({ type: 'metropolis', seat, track: head.track, vertex: v, from: prev });
+      break;
+    }
+    case 'giveCommodity': {
+      // Commercial Harbour: the rival hands over one commodity of its choice
+      const com = c.commodity;
+      if (!isCommodity(com)) return 'badAction';
+      if (k.commodities[seat]![com] <= 0) return 'invalidTarget';
+      k.commodities[seat]![com] -= 1;
+      k.commodities[head.to]![com] += 1;
+      ev.push({ type: 'cardsMoved', from: seat, to: head.to, count: 1 });
+      break;
+    }
+    case 'takeFromHand': {
+      // Master Merchant: exactly `count` cards the rival holds (resources and commodities)
+      const res = parseBag(c.resources);
+      const com = parseCommodities(c.commodities);
+      if (!res || !com) return 'badAction';
+      const goods = { ...res, ...com };
+      if (bagTotal(res) + com.paper + com.cloth + com.coin !== head.count || !holdsGoods(st, head.from, goods)) return 'invalidTarget';
+      moveGoods(st, head.from, seat, goods);
+      ev.push({ type: 'cardsMoved', from: head.from, to: seat, count: head.count });
       break;
     }
     case 'relocateKnight': {

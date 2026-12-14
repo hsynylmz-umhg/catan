@@ -71,8 +71,8 @@ export type Pending =
 export interface TurnFx {
   /** Crane: the next improvement costs one commodity less (two Cranes do not stack). */
   crane: boolean;
-  /** Merchant Fleet: this resource or commodity trades 2:1 with the bank. */
-  fleet: (Resource | Commodity) | null;
+  /** Merchant Fleet: these resources / commodities trade 2:1 with the bank (one per card played). */
+  fleet: (Resource | Commodity)[];
   /** Medicine: the next city upgrade costs 2 ore + 1 grain (one city). */
   medicine: boolean;
   /** Engineer: free walls left. */

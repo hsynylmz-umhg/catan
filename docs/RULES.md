@@ -127,6 +127,9 @@ Puan = köy×1 + şehir×2 + bonuslar + glory kartları. Bir oyuncu **kendi sır
 - Rakiplerin kaynak dağılımı ve ferman kartları gizli; yalnızca sayıları görünür. Deste ve `rng` gönderilmez.
 - `totalPoints` yalnızca kişinin kendisine; oyun bitince herkese açık.
 - `stole` olayında çalınan kaynak yazmaz.
+- Knights (`PlayerView.knights: KnightsView`): `decks` gönderilmez, yalnız `deckCounts`; `hands` / `commodities` yalnız kişinin kendisine (başkalarında `null`), sayıları `handCounts` / `commodityCounts`. Casus (`takeProgress`) kuyruğun başındayken seçen oyuncu rakibin kartlarını, Usta Tüccar (`takeFromHand`) iken rakibin kaynak ve mallarını görür.
+- Olaylar koltuk başına süzülür (`eventsFor`; sunucu canlı olaylarda ve `joined` günlüğünde uygular): `progressDrawn.card` yalnız çekene (puan kartları herkese), `progressTaken.card` yalnız iki tarafa; diğerlerinde `null`.
+- Tahta (`board`) her görünümde yeniden gelir; Mucit onu değiştirebilir, istemci eskisini saklamamalı.
 
 ## Seferler (deniz) modu — `variant: 'sea'`
 Harita (`engine/sea/maps.ts`): bir ana ada + küçük adalar, aralarında deniz; dış halka deniz. Yeni araziler `sea` (üretmez) ve `gold` (Altın Ocağı, yalnız küçük adalarda). `board.islands` küçük adaların petek listesidir. Kurulum yalnız ana adada; liman ana ada kıyısındadır. Hedef puan varsayılan 14 (10-16).
@@ -173,4 +176,6 @@ Yayıncının şehir/şövalye genişlemesi kural kitabıyla ("Game Rules & Alma
 - **Zar** yalnız sanal: yüz yüze zar knights'ta reddedilir.
 - **Yerinden etme:** yerinden eden etkisizleşir, yerinden edilen durumunu korur; kendi muhafızının durduğu köşeye köy kurulamaz.
 - **Mal takası:** 4:1 / genel liman 3:1; özel 2:1 limanlar mallara uygulanmaz; ticaret evi aynı türden mallarda 2:1; oyuncular arası serbest.
+- **Sunucu zarı (knights):** sunucu iki üretim zarını ve olay zarını `crypto.randomInt` ile atar; Simya'dan sonra yalnız olay zarı atılır.
+- **Köy kalmamışken şehir kaybı** (kural kitabı sessiz): şehir yine köye döner (6. köy, parça sınırının üstünde); `piecesLeft.outpost` 0'ın altına inmez, yeni köy kurulamaz, şehir yeniden kurulabilir. colonist.io'nun "önce o şehri yeniden kur" kısıtı alınmadı.
 - **İstila yolu 7 adım** (okunan metinde yazmıyor; doğrulanmamış kabul). 5–6 oyuncu için deste farkı yoktur.

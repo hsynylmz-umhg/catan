@@ -1,6 +1,6 @@
 // Kervan Yolu — shared game types. This file is the CONTRACT between engine, server and client.
 // Do not change shapes here without updating docs/RULES.md and all three consumers.
-import type { Commodity, CommodityBag, EventFace, KnightsState, ProgressArgs, ProgressCard, ResolveChoice, Track } from './knights';
+import type { Commodity, CommodityBag, EventFace, KnightsState, KnightsView, ProgressArgs, ProgressCard, ResolveChoice, Track } from './knights';
 
 export * from './knights';
 
@@ -410,8 +410,10 @@ export interface PublicPlayer {
   piecesLeft: { road: number; outpost: number; keep: number };
 }
 
-export interface PlayerView extends Omit<GameState, 'players' | 'deck' | 'rng'> {
+export interface PlayerView extends Omit<GameState, 'players' | 'deck' | 'rng' | 'knights'> {
   players: PublicPlayer[];
+  /** Knights only: hidden parts redacted (see KnightsView). */
+  knights?: KnightsView;
   /** Viewer's seat, or null for a spectator. */
   you: Seat | null;
   deckCount: number;

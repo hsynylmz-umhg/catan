@@ -1,6 +1,6 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RUSH, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
+import { DEFAULT_RUSH, EVENT_FACES, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, eventsFor, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
 import type {
   Action,
   ChatMessage,
@@ -493,6 +493,10 @@ export class RoomManager {
         if (seat !== room.hostSeat) return this.err(client, 'notHost');
         if (!Array.isArray(act.dice)) return this.err(client, 'badAction');
         actor = room.state.current;
+      } else if (room.state.knights) {
+        // knights: the event die too; after Alchemy the production dice are the card's, so only the event die rolls
+        const event = EVENT_FACES[randomInt(0, EVENT_FACES.length)]!;
+        act = room.state.knights.turnFx.fixedDice ? { type: 'roll', event } : { type: 'roll', dice: [randomInt(1, 7), randomInt(1, 7)], event };
       } else {
         act = { type: 'roll', dice: [randomInt(1, 7), randomInt(1, 7)] };
       }
@@ -521,7 +525,8 @@ export class RoomManager {
       if (finished) this.store.addFinished(this.finishedRecord(room, state, ts));
       this.touch(room);
     });
-    for (const [s, c] of room.clients) c.send({ t: 'state', view: this.engine.getView(state, s), events });
+    // hidden card names (knights progress cards) only reach the seats allowed to see them
+    for (const [s, c] of room.clients) c.send({ t: 'state', view: this.engine.getView(state, s), events: eventsFor(events, s) });
     if (finished) {
       this.log(`room ${room.code} finished (winner seat ${state.winner}, turn ${state.turn})`);
       this.broadcastRoom(room);
@@ -677,7 +682,7 @@ export class RoomManager {
       token: member.token,
       room: this.info(room),
       chat: this.store.chat(room.code, 100),
-      log: this.store.log(room.code, 200),
+      log: this.store.log(room.code, 200).map((e) => ({ ts: e.ts, event: eventsFor([e.event], seat)[0]! })),
       view: room.state ? this.engine.getView(room.state, seat) : null,
     });
     if (room.clock) room.clients.get(seat)?.send(this.clockMsg(room.clock));

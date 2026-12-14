@@ -662,3 +662,90 @@ describe('variant and rush options', () => {
     expect(h2.last('room').room.config).toMatchObject({ variant: 'classic', rush: DEFAULT_RUSH });
   });
 });
+
+describe('knights', () => {
+  type Recorded = { seat: number; action: { type: string; dice?: number[]; event?: string } };
+  /** A knights room on a fake engine whose `roll` records the action and reports a hidden draw. */
+  function knightsRoom() {
+    const calls: Recorded[] = [];
+    const engine: Engine = {
+      ...fakeEngine,
+      createGame: (config, players) =>
+        ({ ...(fakeEngine.createGame(config, players) as object), knights: { turnFx: { fixedDice: null } } }) as unknown as GameState,
+      applyAction: (state, seat, action) => {
+        calls.push({ seat, action: action as Recorded['action'] });
+        if (action.type !== 'roll') return fakeEngine.applyAction(state, seat, action);
+        return {
+          ok: true,
+          state: { ...state, turn: state.turn + 1 },
+          events: [
+            { type: 'rolled', seat, dice: [1, 2] },
+            { type: 'progressDrawn', seat: 1, track: 'science', card: 'smith' },
+            { type: 'progressDrawn', seat: 0, track: 'politics', card: 'constitution' },
+            { type: 'progressTaken', seat: 0, from: 1, card: 'spy' },
+          ],
+        };
+      },
+    };
+    mgr = new RoomManager(store, { engine, now: () => clock });
+    const { c: host, joined } = create('A');
+    const b = join_(joined.code, 'B');
+    const c = join_(joined.code, 'C');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights' } });
+    mgr.handle(host, { t: 'start' });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const room = (mgr as any).rooms.get(joined.code) as { state: GameState };
+    return { calls, host, b, c, room, joined };
+  }
+
+  it('the server rolls the event die and honours alchemy', () => {
+    const { calls, host, room } = knightsRoom();
+    const faces = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      mgr.handle(host, { t: 'action', action: { type: 'roll', dice: [6, 6], event: 'science' } });
+      const a = calls[calls.length - 1]!.action;
+      expect(a.dice).toHaveLength(2);
+      for (const x of a.dice!) expect(Number.isInteger(x) && x >= 1 && x <= 6).toBe(true);
+      expect(['barbarian', 'trade', 'politics', 'science']).toContain(a.event);
+      faces.add(a.event!);
+    }
+    expect(faces.size).toBe(4); // not stuck on the cheater's face
+    // after Alchemy the production dice are the card's: only the event die is rolled
+    room.state = { ...room.state, knights: { turnFx: { fixedDice: [2, 3] } } } as unknown as GameState;
+    mgr.handle(host, { t: 'action', action: { type: 'roll', dice: [6, 6], event: 'science' } });
+    const a = calls[calls.length - 1]!.action;
+    expect(a.dice).toBeUndefined();
+    expect(['barbarian', 'trade', 'politics', 'science']).toContain(a.event);
+  });
+
+  it('progress card names reach only the seats allowed to see them, live and in the log', () => {
+    const { host, b, c, joined } = knightsRoom();
+    mgr.handle(host, { t: 'action', action: { type: 'roll' } });
+    const drawn = (cl: FakeClient) => cl.last('state').events.filter((e) => e.type === 'progressDrawn' || e.type === 'progressTaken');
+    expect(drawn(b)).toEqual([
+      { type: 'progressDrawn', seat: 1, track: 'science', card: 'smith' },
+      { type: 'progressDrawn', seat: 0, track: 'politics', card: 'constitution' },
+      { type: 'progressTaken', seat: 0, from: 1, card: 'spy' },
+    ]);
+    expect(drawn(host)).toEqual([
+      { type: 'progressDrawn', seat: 1, track: 'science', card: null },
+      { type: 'progressDrawn', seat: 0, track: 'politics', card: 'constitution' },
+      { type: 'progressTaken', seat: 0, from: 1, card: 'spy' },
+    ]);
+    expect(drawn(c)).toEqual([
+      { type: 'progressDrawn', seat: 1, track: 'science', card: null },
+      { type: 'progressDrawn', seat: 0, track: 'politics', card: 'constitution' },
+      { type: 'progressTaken', seat: 0, from: 1, card: null },
+    ]);
+    // the stored log keeps everything; a seat that comes back gets its own reading of it
+    expect(store.log(joined.code).map((e) => e.event)).toContainEqual({ type: 'progressDrawn', seat: 1, track: 'science', card: 'smith' });
+    const tokenC = c.last('joined').token;
+    mgr.disconnect(c);
+    const back = new FakeClient();
+    mgr.handle(back, { t: 'resume', code: joined.code, token: tokenC });
+    const log = back.last('joined').log.map((e) => e.event);
+    expect(log).toContainEqual({ type: 'progressDrawn', seat: 1, track: 'science', card: null });
+    expect(log).toContainEqual({ type: 'progressTaken', seat: 0, from: 1, card: null });
+    expect(JSON.stringify(back.sent)).not.toMatch(/smith|"spy"/);
+  });
+});

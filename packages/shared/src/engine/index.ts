@@ -17,7 +17,7 @@ export { generateSeaBoard } from './sea/maps';
 export { validShipEdges, movableShips, shipTargets, shipsLeft, edgeKind, hexEdges } from './sea/rules';
 export { createGame, applyAction } from './game';
 export { rushRoll, rushAutoBandit, rushPaused } from './rush';
-export { getView, totalPoints } from './view';
+export { eventsFor, getView, totalPoints } from './view';
 export {
   knightSpots,
   promotableKnights,
@@ -29,6 +29,7 @@ export {
   knightCanAct,
   knightCount,
 } from './knights/knights';
+export { openRoad } from './knights/progress';
 export {
   validOutpostVertices,
   validRoadEdges,

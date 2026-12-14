@@ -3,6 +3,15 @@ import {
   type Action,
   type Board,
   COMMODITIES,
+  type Commodity,
+  type CommodityBag,
+  KNIGHTS_COSTS,
+  PROGRESS_DECKS,
+  PROGRESS_HAND_LIMIT,
+  PROGRESS_VP_CARDS,
+  type ProgressArgs,
+  type ProgressCard,
+  TRACK_COMMODITY,
   type GameEvent,
   type GameState,
   type MapSize,
@@ -24,11 +33,28 @@ import { type ApplyResult, applyAction, createGame } from './game';
 import { type Rng, nextDie, nextFloat, nextInt } from './rng';
 import { rushAutoBandit, rushRoll } from './rush';
 import { movableShips, shipTargets, validShipEdges } from './sea/rules';
+import { commodityCount } from './build';
+import {
+  activatableKnights,
+  chaseHexes,
+  connectedFreeVertices,
+  displaceTargets,
+  knightCount,
+  knightMoves,
+  knightSpots,
+  promotableKnights,
+} from './knights/knights';
+import { openRoad } from './knights/progress';
 import {
   bankRate,
   canAfford,
+  hasBag,
+  metropolisOwner,
   pieceCounts,
   piecesLeft,
+  plainCities,
+  publicPoints,
+  touchesOwnRoad,
   validBanditHexes,
   validOutpostVertices,
   validRoadEdges,
@@ -153,7 +179,9 @@ export function checkInvariants(s: GameState): void {
     }
     const c = pieceCounts(s, p.seat);
     for (const k of ['road', 'outpost', 'keep'] as const) {
-      if (c[k] > PIECE_LIMITS[k]) bad(`seat ${p.seat} has ${c[k]} ${k}`);
+      // knights: a city lost to the barbarians becomes a village even with every village out (rulebook silent)
+      const over = k === 'outpost' && s.knights ? PIECE_LIMITS.keep - c.keep : 0;
+      if (c[k] > PIECE_LIMITS[k] + over) bad(`seat ${p.seat} has ${c[k]} ${k}`);
     }
     if (p.raidersPlayed < 0) bad('raidersPlayed');
   }
@@ -216,6 +244,46 @@ export function checkInvariants(s: GameState): void {
   if (total > max) bad('too many cards in play');
 }
 
+/**
+ * Knights bookkeeping that only holds in games played from the start (hand-built test states break it): every
+ * progress card is in a deck or a hand exactly as often as the box holds it (victory point cards leave on draw),
+ * hands are within the limit except the current seat's and a seat about to drop one, and `step`, `pending` and
+ * `resume` agree.
+ */
+export function checkKnightsTotals(s: GameState): void {
+  const bad = (msg: string): never => {
+    throw new Error(`knights invariant violated: ${msg}`);
+  };
+  const k = s.knights;
+  if (!k) return;
+  const seen = new Map<ProgressCard, number>();
+  for (const t of TRACKS) for (const c of k.decks[t]) seen.set(c, (seen.get(c) ?? 0) + 1);
+  for (const p of s.players) for (const c of k.hands[p.seat]!) seen.set(c, (seen.get(c) ?? 0) + 1);
+  let vpLeft = 0;
+  for (const t of TRACKS) {
+    for (const [card, n] of Object.entries(PROGRESS_DECKS[t]) as [ProgressCard, number][]) {
+      const have = seen.get(card) ?? 0;
+      if (PROGRESS_VP_CARDS.includes(card)) {
+        if (have > n) bad(`${have} ${card}`);
+        vpLeft += have;
+      } else if (have !== n) bad(`${have} ${card} instead of ${n}`);
+    }
+  }
+  for (const p of s.players) if (k.hands[p.seat]!.some((c) => PROGRESS_VP_CARDS.includes(c))) bad(`VP card in seat ${p.seat}'s hand`);
+  const vpTotal = PROGRESS_VP_CARDS.reduce((n, c) => n + (PROGRESS_DECKS[TRACKS.find((t) => PROGRESS_DECKS[t][c])!][c] ?? 0), 0);
+  const vpDrawn = s.players.reduce((n, p) => n + k.vp[p.seat]!.cards, 0);
+  if (vpLeft + vpDrawn !== vpTotal) bad(`VP cards: ${vpLeft} left + ${vpDrawn} drawn`);
+  for (const p of s.players) {
+    if (p.seat === s.current && s.phase === 'main') continue;
+    const drops = k.pending.filter((x) => x.kind === 'discardProgress' && x.seat === p.seat).length;
+    if (k.hands[p.seat]!.length > PROGRESS_HAND_LIMIT + drops) bad(`seat ${p.seat} holds ${k.hands[p.seat]!.length} progress cards`);
+  }
+  if (s.phase === 'main') {
+    if ((s.step === 'pending') !== k.pending.length > 0) bad(`step ${s.step} with ${k.pending.length} pending`);
+    if ((k.resume === null) !== (k.pending.length === 0)) bad(`resume ${k.resume} with ${k.pending.length} pending`);
+  }
+}
+
 const pick = <T>(rng: Rng, items: readonly T[]): T => items[nextInt(rng, items.length)]!;
 
 /** Decree cards `seat` may play right now (empty once it played one this turn / since the last roll). */
@@ -233,17 +301,203 @@ function cardPlaysFor(s: GameState, seat: Seat, rng: Rng): Action[] {
   return plays;
 }
 
-/** Someone who still owes cards after a 7 throws away random ones. */
+/** `count` random cards out of `resources` and `commodities` (knights; commodities empty otherwise). */
+function randomGoods(rng: Rng, resources: ResourceBag, commodities: CommodityBag | undefined, count: number): { resources: ResourceBag; commodities: CommodityBag } {
+  const have: Record<string, number> = { ...resources, ...(commodities ?? {}) };
+  const out = { resources: emptyBag(), commodities: { paper: 0, cloth: 0, coin: 0 } as CommodityBag };
+  for (let n = count; n > 0; n--) {
+    const x = pick(rng, Object.keys(have).filter((g) => have[g]! > 0));
+    have[x]! -= 1;
+    if ((RESOURCES as readonly string[]).includes(x)) out.resources[x as Resource] += 1;
+    else out.commodities[x as Commodity] += 1;
+  }
+  return out;
+}
+
+/** Someone who still owes cards after a 7 throws away random ones (knights: commodities too). */
 function discardMove(s: GameState, rng: Rng): { seat: Seat; action: Action } {
   const who = Number(Object.keys(s.discards)[0]);
-  const hand = { ...s.players[who]!.resources };
-  const out = emptyBag();
-  for (let n = s.discards[who]!; n > 0; n--) {
-    const r = pick(rng, RESOURCES.filter((x) => hand[x] > 0));
-    hand[r] -= 1;
-    out[r] += 1;
+  const g = randomGoods(rng, s.players[who]!.resources, s.knights?.commodities[who], s.discards[who]!);
+  return { seat: who, action: s.knights ? { type: 'discard', ...g } : { type: 'discard', resources: g.resources } };
+}
+
+// ---------- knights bots ----------
+
+/** Answer to the head of `knights.pending`, always legal. */
+function knightsPendingMove(s: GameState, rng: Rng): { seat: Seat; action: Action } {
+  const k = s.knights!;
+  const head = k.pending[0]!;
+  const seat = head.seat;
+  const answer = (choice: unknown) => ({ seat, action: { type: 'resolve', choice } as Action });
+  const fail = (): never => {
+    throw new Error(`bot cannot answer ${JSON.stringify(head)}`);
+  };
+  const some = <T>(xs: readonly T[]): T => (xs.length > 0 ? pick(rng, xs) : fail());
+  switch (head.kind) {
+    case 'discardProgress':
+      return answer({ card: some(k.hands[seat]!) });
+    case 'pickDeck': {
+      const full = TRACKS.filter((t) => k.decks[t].length > 0);
+      return answer({ track: pick(rng, full.length > 0 ? full : TRACKS) });
+    }
+    case 'aqueduct':
+      return answer({ resource: pick(rng, RESOURCES) });
+    case 'loseCity':
+      return answer({ vertex: some(plainCities(s, seat)) });
+    case 'placeMetropolis':
+      return answer({ vertex: some(plainCities(s, seat)) });
+    case 'takeFromHand':
+      return answer(randomGoods(rng, s.players[head.from]!.resources, k.commodities[head.from], head.count));
+    case 'giveCards':
+    case 'halveHand':
+      return answer(randomGoods(rng, s.players[seat]!.resources, k.commodities[seat], head.count));
+    case 'giveCommodity':
+      return answer({ commodity: some(COMMODITIES.filter((c) => k.commodities[seat]![c] > 0)) });
+    case 'removeKnight':
+      return answer({ vertex: some(Object.keys(k.knights).map(Number).filter((v) => k.knights[v]!.owner === seat)) });
+    case 'placeKnight':
+      return answer({ vertex: some(knightSpots(s, seat)) });
+    case 'relocateKnight':
+      return answer({ vertex: some(connectedFreeVertices(s, seat, head.from)) });
+    case 'takeProgress':
+      return answer({ card: some(k.hands[head.from]!) });
   }
-  return { seat: who, action: { type: 'discard', resources: out } };
+}
+
+const others = (s: GameState, seat: Seat): Seat[] => s.players.map((p) => p.seat).filter((x) => x !== seat);
+
+/** Legal arguments for playing `card` now (step `actions`), or null when it would be refused. */
+function progressArgs(s: GameState, seat: Seat, card: ProgressCard, rng: Rng): ProgressArgs | null {
+  const k = s.knights!;
+  const fx = k.turnFx;
+  const land = s.board.hexes.filter((h) => h.terrain !== 'sea');
+  switch (card) {
+    case 'inventor': {
+      const movable = s.board.hexes.filter((h) => h.number !== null && ![2, 12, 6, 8].includes(h.number)).map((h) => h.id);
+      if (movable.length < 2) return null;
+      const a = pick(rng, movable);
+      return { hexes: [a, pick(rng, movable.filter((h) => h !== a))] };
+    }
+    case 'crane':
+      return fx.crane ? null : {};
+    case 'medicine':
+      return fx.medicine ? null : {};
+    case 'engineer':
+    case 'irrigation':
+    case 'mining':
+    case 'roadwork':
+    case 'smith':
+    case 'saboteur':
+    case 'commander':
+    case 'wedding':
+      return {};
+    case 'harborTrade': {
+      const avail = { ...s.players[seat]!.resources };
+      const give: Partial<Record<Seat, Resource>> = {};
+      for (const r of others(s, seat)) {
+        if (commodityCount(s, r) === 0) {
+          give[r] = pick(rng, RESOURCES);
+          continue;
+        }
+        const held = RESOURCES.filter((x) => avail[x] > 0);
+        if (held.length === 0) continue;
+        const x = pick(rng, held);
+        avail[x] -= 1;
+        give[r] = x;
+      }
+      return Object.keys(give).length > 0 ? { give } : null;
+    }
+    case 'masterMerchant': {
+      const richer = others(s, seat).filter((r) => publicPoints(s, r) > publicPoints(s, seat));
+      return richer.length > 0 ? { seat: pick(rng, richer) } : null;
+    }
+    case 'merchant': {
+      const near = land.filter((h) => h.vertices.some((v) => s.buildings[v]?.owner === seat)).map((h) => h.id);
+      return near.length > 0 ? { hex: pick(rng, near) } : null;
+    }
+    case 'merchantFleet':
+      return nextFloat(rng) < 0.5 ? { resource: pick(rng, RESOURCES) } : { commodity: pick(rng, COMMODITIES) };
+    case 'resourceMonopoly':
+      return { resource: pick(rng, RESOURCES) };
+    case 'commodityMonopoly':
+      return { commodity: pick(rng, COMMODITIES) };
+    case 'judge': {
+      if (k.attacks === 0) return null;
+      return { hex: pick(rng, land.filter((h) => h.id !== s.bandit).map((h) => h.id)) };
+    }
+    case 'deserter': {
+      const owners = others(s, seat).filter((r) => Object.values(k.knights).some((kn) => kn.owner === r));
+      return owners.length > 0 ? { seat: pick(rng, owners) } : null;
+    }
+    case 'envoy': {
+      const open = Object.keys(s.roads).map(Number).filter((e) => openRoad(s, e));
+      return open.length > 0 ? { edge: pick(rng, open) } : null;
+    }
+    case 'intrigue': {
+      const targets = Object.keys(k.knights)
+        .map(Number)
+        .filter((v) => k.knights[v]!.owner !== seat && touchesOwnRoad(s, seat, v));
+      return targets.length > 0 ? { vertex: pick(rng, targets) } : null;
+    }
+    case 'spy':
+      return { seat: pick(rng, others(s, seat)) };
+    default:
+      return null; // alchemy (only before rolling); victory point cards never sit in a hand
+  }
+}
+
+/** A random legal knights action for the current `seat` in `actions` (knights, improvements, walls, cards); null if none. */
+function knightsAction(s: GameState, seat: Seat, rng: Rng): Action | null {
+  const k = s.knights!;
+  const me = s.players[seat]!;
+  const fx = k.turnFx;
+  const out: Action[] = [];
+  if (knightCount(s, seat, 1) < KNIGHTS_PER_LEVEL && hasBag(me.resources, KNIGHTS_COSTS.knight)) {
+    const spots = knightSpots(s, seat);
+    if (spots.length) out.push({ type: 'buildKnight', vertex: pick(rng, spots) });
+  }
+  if (fx.freePromotions > 0 || hasBag(me.resources, KNIGHTS_COSTS.promote)) {
+    const up = promotableKnights(s, seat);
+    if (up.length) out.push({ type: 'promoteKnight', vertex: pick(rng, up) });
+  }
+  if (hasBag(me.resources, KNIGHTS_COSTS.activate)) {
+    const sleepy = activatableKnights(s, seat);
+    if (sleepy.length) out.push({ type: 'activateKnight', vertex: pick(rng, sleepy) });
+  }
+  for (const v of Object.keys(k.knights).map(Number)) {
+    if (k.knights[v]!.owner !== seat) continue;
+    const moves = knightMoves(s, seat, v);
+    if (moves.length && nextFloat(rng) < 0.3) out.push({ type: 'moveKnight', from: v, to: pick(rng, moves) });
+    const targets = displaceTargets(s, seat, v);
+    if (targets.length) out.push({ type: 'displaceKnight', from: v, target: pick(rng, targets) });
+    const hexes = chaseHexes(s, seat, v);
+    if (hexes.length) out.push({ type: 'chaseBandit', from: v, hex: pick(rng, hexes) });
+  }
+  const anyCity = Object.values(s.buildings).some((b) => b.owner === seat && b.kind === 'keep');
+  for (const t of TRACKS) {
+    const level = k.levels[seat]![t] + 1;
+    const cost = Math.max(0, level - (fx.crane ? 1 : 0));
+    const cityOk = level <= 3 ? anyCity : metropolisOwner(s, t) === seat || plainCities(s, seat).length > 0;
+    if (level <= MAX_LEVEL && cityOk && k.commodities[seat]![TRACK_COMMODITY[t]] >= cost) out.push({ type: 'improve', track: t });
+  }
+  const myWalls = k.walls.filter((w) => s.buildings[w]?.owner === seat).length;
+  if (myWalls < WALL_LIMIT && (fx.freeWalls > 0 || hasBag(me.resources, KNIGHTS_COSTS.wall))) {
+    const bare = Object.keys(s.buildings)
+      .map(Number)
+      .filter((v) => s.buildings[v]!.owner === seat && s.buildings[v]!.kind === 'keep' && !k.walls.includes(v));
+    if (bare.length) out.push({ type: 'buildWall', vertex: pick(rng, bare) });
+  }
+  for (const card of new Set(k.hands[seat]!)) {
+    if (nextFloat(rng) < 0.5) continue;
+    const args = progressArgs(s, seat, card, rng);
+    if (args) out.push({ type: 'playProgress', card, args });
+  }
+  for (const c of COMMODITIES) {
+    if (k.commodities[seat]![c] >= bankRate(s, seat, c) + 1 && nextFloat(rng) < 0.3) {
+      out.push({ type: 'bankTrade', give: c, want: pick(rng, RESOURCES) });
+    }
+  }
+  return out.length ? pick(rng, out) : null;
 }
 
 /** A random legal build / buy / trade / card action for `seat` (turn and step checks are the caller's); null when it has none. */
@@ -368,7 +622,13 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
   }
 
   switch (s.step) {
+    case 'pending':
+      return knightsPendingMove(s, rng);
     case 'roll': {
+      const k = s.knights;
+      if (k && !k.turnFx.fixedDice && k.hands[seat]!.includes('alchemy') && nextFloat(rng) < 0.3) {
+        return { seat, action: { type: 'playProgress', card: 'alchemy', args: { dice: [nextDie(rng), nextDie(rng)] } } };
+      }
       const plays = cardPlaysFor(s, seat, rng);
       if (plays.length && nextFloat(rng) < 0.3) return { seat, action: pick(rng, plays) };
       return { seat, action: { type: 'roll' } };
@@ -404,5 +664,16 @@ export function botMove(s: GameState, rng: Rng): { seat: Seat; action: Action } 
     return { seat, action: { type: 'cancelTrade' } };
   }
 
+  if (s.knights) {
+    const hand = s.knights.hands[seat]!;
+    // over the progress card limit the turn cannot end: drop one now and then, and always before ending
+    if (hand.length > PROGRESS_HAND_LIMIT && nextFloat(rng) < 0.2) return { seat, action: { type: 'resolve', choice: { card: pick(rng, hand) } } };
+    const act = nextFloat(rng) < 0.5 ? knightsAction(s, seat, rng) : null;
+    if (act) return { seat, action: act };
+    const main = mainAction(s, seat, rng);
+    if (main) return { seat, action: main };
+    if (hand.length > PROGRESS_HAND_LIMIT) return { seat, action: { type: 'resolve', choice: { card: pick(rng, hand) } } };
+    return { seat, action: { type: 'endTurn' } };
+  }
   return { seat, action: mainAction(s, seat, rng) ?? { type: 'endTurn' } };
 }

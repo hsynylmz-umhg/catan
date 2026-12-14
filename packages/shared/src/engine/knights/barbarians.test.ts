@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type GameState, PLAYER_COLORS, type Seat } from '../../types';
 import { createGame } from '../game';
 import { checkInvariants, edit, err, must } from '../testkit';
+import { piecesLeft } from '../rules';
 import { waitFor } from './pending';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
@@ -164,6 +165,28 @@ describe('barbarian attack', () => {
     const r1 = must(r.state, 0, { type: 'resolve', choice: { vertex: a } });
     expect(r1.state.knights!.walls).toEqual([]);
     expect(r1.state.buildings[a]!.kind).toBe('outpost');
+  });
+
+  it('a city lost with every village already on the board still becomes a village (rulebook silent)', () => {
+    const vs = verts(base(), 7);
+    const [a, ...rest] = vs as [number, ...number[]];
+    const s0 = edit(base(), (s) => {
+      city(s, a, 0);
+      for (const v of rest.slice(0, 5)) s.buildings[v] = { owner: 0, kind: 'outpost' };
+      s.players[0]!.resources = { timber: 9, stone: 9, grain: 9, fiber: 9, ore: 9 };
+    });
+    const r = must(attack(s0).state, 0, { type: 'resolve', choice: { vertex: a } });
+    expect(r.state.buildings[a]!.kind).toBe('outpost');
+    checkInvariants(r.state); // six villages are allowed only because a city became one
+    expect(piecesLeft(r.state, 0)).toMatchObject({ outpost: 0, keep: 4 });
+    const v = r.state.board.vertices.find((x) => x.id === rest[5]!)!;
+    expect(r.state.players[0]!.resources.timber).toBe(9);
+    // no village piece left: none can be built (and none is shown as left), but a city can be rebuilt
+    const main = edit(r.state, (s) => {
+      s.roads[v.edges[0]!] = 0;
+    });
+    expect(err(main, 0, { type: 'buildOutpost', vertex: v.id })).toBe('noPiecesLeft');
+    expect(must(main, 0, { type: 'upgrade', vertex: rest[0]!, to: 'keep' }).state.buildings[rest[0]!]!.kind).toBe('keep');
   });
 
   it('all knights go inactive and the bandit wakes after the first attack', () => {

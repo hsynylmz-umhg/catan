@@ -1,5 +1,5 @@
-import type { GameState, PlayerState, PlayerView, PublicPlayer, Seat } from '../types';
-import { bagTotal } from '../types';
+import type { GameEvent, GameState, KnightsState, KnightsView, PlayerState, PlayerView, PublicPlayer, Seat } from '../types';
+import { PROGRESS_VP_CARDS, TRACKS, bagTotal } from '../types';
 import { piecesLeft, publicPoints } from './rules';
 
 /** publicPoints + glory cards held (playable or bought this turn). */
@@ -9,14 +9,38 @@ export function totalPoints(state: GameState, seat: Seat): number {
   return publicPoints(state, seat) + glory;
 }
 
+/** The seat whose hidden goods / progress cards the head of a pending of `kind` shows to `you` (null: none). */
+function revealedTo(state: GameState, you: Seat | null, kind: 'takeFromHand' | 'takeProgress'): Seat | null {
+  const head = state.knights?.pending[0];
+  return state.phase === 'main' && you !== null && head?.kind === kind && head.seat === you ? head.from : null;
+}
+
+/** Knights state as `you` may see it: counts for decks, other hands and other commodities (see KnightsView). */
+function knightsView(state: GameState, k: KnightsState, you: Seat | null): KnightsView {
+  const { decks, hands, commodities, ...rest } = k;
+  const spied = revealedTo(state, you, 'takeProgress'); // Spy: the player choosing sees the rival's cards
+  const shown = revealedTo(state, you, 'takeFromHand'); // Master Merchant: … and the rival's commodities
+  const view: KnightsView = { ...structuredClone(rest), deckCounts: {} as KnightsView['deckCounts'], hands: {}, handCounts: {}, commodities: {}, commodityCounts: {} };
+  for (const t of TRACKS) view.deckCounts[t] = decks[t].length;
+  for (const p of state.players) {
+    const s = p.seat;
+    const hand = hands[s]!;
+    const goods = commodities[s]!;
+    view.hands[s] = s === you || s === spied ? hand.slice() : null;
+    view.handCounts[s] = hand.length;
+    view.commodities[s] = s === you || s === shown ? { ...goods } : null;
+    view.commodityCounts[s] = goods.paper + goods.cloth + goods.coin;
+  }
+  return view;
+}
+
 /** Redacted view for a seat (null = spectator). */
 export function getView(state: GameState, seat: Seat | null): PlayerView {
-  const { players, deck, rng: _rng, board, ...rest } = state;
+  const { players, deck, rng: _rng, board, knights, ...rest } = state;
   const you = seat !== null && Number.isInteger(seat) && seat >= 0 && seat < players.length ? seat : null;
   const finished = state.phase === 'finished';
-  // knights Master Merchant: the player choosing cards sees the rival's hand (commodities: `knights.commodities`)
-  const head = state.knights?.pending[0];
-  const shown = head?.kind === 'takeFromHand' && head.seat === you ? head.from : null;
+  // knights Master Merchant: the player choosing cards sees the rival's resources (commodities: knightsView)
+  const shown = revealedTo(state, you, 'takeFromHand');
   const pub = (p: PlayerState): PublicPlayer => {
     const own = p.seat === you;
     return {
@@ -35,6 +59,26 @@ export function getView(state: GameState, seat: Seat | null): PlayerView {
       piecesLeft: piecesLeft(state, p.seat),
     };
   };
-  // The board is immutable once generated, so it is shared by reference.
-  return { ...structuredClone(rest), board, players: players.map(pub), you, deckCount: deck.length };
+  // The board is shared by reference: the engine never changes it in place (knights Inventor replaces it with a
+  // new object), so a client must not keep the board of an earlier view either.
+  return {
+    ...structuredClone(rest),
+    board,
+    players: players.map(pub),
+    you,
+    deckCount: deck.length,
+    ...(knights ? { knights: knightsView(state, knights, you) } : {}),
+  };
+}
+
+/**
+ * Events as `seat` (null = spectator) may receive them: a drawn progress card is named to the drawer only (victory
+ * point cards are revealed to everyone), a card taken by Spy to the two seats involved. The input is not changed.
+ */
+export function eventsFor(events: readonly GameEvent[], seat: Seat | null): GameEvent[] {
+  return events.map((e) => {
+    if (e.type === 'progressDrawn' && e.card !== null && e.seat !== seat && !PROGRESS_VP_CARDS.includes(e.card)) return { ...e, card: null };
+    if (e.type === 'progressTaken' && e.card !== null && e.seat !== seat && e.from !== seat) return { ...e, card: null };
+    return e;
+  });
 }

@@ -39,12 +39,13 @@ export function pieceCounts(s: Situation, seat: Seat): PieceCounts {
   return c;
 }
 
+/** Pieces still in the supply (never below 0: knights, a city lost with every village out adds one over the limit). */
 export function piecesLeft(s: Situation, seat: Seat): PieceCounts {
   const c = pieceCounts(s, seat);
   return {
-    road: PIECE_LIMITS.road - c.road,
-    outpost: PIECE_LIMITS.outpost - c.outpost,
-    keep: PIECE_LIMITS.keep - c.keep,
+    road: Math.max(0, PIECE_LIMITS.road - c.road),
+    outpost: Math.max(0, PIECE_LIMITS.outpost - c.outpost),
+    keep: Math.max(0, PIECE_LIMITS.keep - c.keep),
   };
 }
 

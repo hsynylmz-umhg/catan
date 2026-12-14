@@ -36,7 +36,7 @@ import { shipsLeft } from './sea/rules';
 import { totalPoints } from './view';
 
 export function cloneState(s: GameState): GameState {
-  // The board never changes after generation, so it is shared instead of deep-copied.
+  // The board is never changed in place (knights Inventor swaps in a new object), so it is shared, not deep-copied.
   const { board, ...rest } = s;
   return { ...structuredClone(rest), board };
 }

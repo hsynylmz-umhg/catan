@@ -23,7 +23,7 @@ import {
   progressTrack,
 } from '../../types';
 import { commodityCount, handSize, isCommodity, isResource, isSeat, moveBanditFor, stealFrom, updateLongestRoute } from '../build';
-import { hasBag, piecesLeft, publicPoints, roadSpotOk, touchesOwnRoad } from '../rules';
+import { type Situation, hasBag, piecesLeft, publicPoints, roadSpotOk, touchesOwnRoad } from '../rules';
 import { pushAway } from './knights';
 import { isProgressCard, turnOrder, waitFor } from './pending';
 
@@ -264,7 +264,7 @@ function rival(st: GameState, seat: Seat, a: ProgressArgs): Seat | ActionError {
  * Envoy: a road is open when at one of its ends its owner has no other road, building or knight. (Rival pieces at
  * that end do not close it.)
  */
-function openRoad(st: GameState, e: number): boolean {
+export function openRoad(st: Situation, e: number): boolean {
   const owner = st.roads[e]!;
   const edge = st.board.edges[e]!;
   return [edge.a, edge.b].some(

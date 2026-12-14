@@ -121,6 +121,22 @@ export interface KnightsState {
 
 export type KnightsResume = 'produce' | 'actions';
 
+/**
+ * What a seat sees of `KnightsState` (`PlayerView.knights`): deck order and contents, other seats' progress cards
+ * and other seats' commodities are hidden; their counts are public. The head of a `takeProgress` pending (Spy)
+ * also sees `hands[from]`; the head of a `takeFromHand` pending (Master Merchant) also sees `commodities[from]`.
+ */
+export interface KnightsView extends Omit<KnightsState, 'decks' | 'hands' | 'commodities'> {
+  /** Cards left per draw pile. */
+  deckCounts: Record<Track, number>;
+  /** Own progress cards (and a Spy target's, see above); null for everyone else. */
+  hands: Record<Seat, ProgressCard[] | null>;
+  handCounts: Record<Seat, number>;
+  /** Own commodities (and a Master Merchant target's, see above); null for everyone else. */
+  commodities: Record<Seat, CommodityBag | null>;
+  commodityCounts: Record<Seat, number>;
+}
+
 /** Answer to the head of `pending` (`{ type: 'resolve'; choice }`); which shape fits depends on the pending kind. */
 export type ResolveChoice =
   | { card: ProgressCard }

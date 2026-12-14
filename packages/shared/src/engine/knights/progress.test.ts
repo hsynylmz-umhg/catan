@@ -838,6 +838,21 @@ describe('progress cards: politics', () => {
     expect(rl.events).toContainEqual({ type: 'bonusChanged', bonus: 'longestRoute', owner: null });
   });
 
+  it('politics: envoy — an own knight closes a road end, a rival knight does not', () => {
+    const s0 = holding(['envoy'], (s) => {
+      // seat 1: P0-P1-P2, its outpost on P0: only P1-P2 is open (at P2)
+      roads(s, 0, 2, 1);
+      s.buildings[P[0]!] = { owner: 1, kind: 'outpost' };
+    });
+    const e12 = edgeBetween(s0.board, P[1]!, P[2]!);
+    const own = edit(s0, (s) => knight(s, P[2]!, 1));
+    expect(err(own, 0, play('envoy', { edge: e12 }))).toBe('invalidTarget');
+    const rival = edit(s0, (s) => knight(s, P[2]!, 0));
+    const r = must(rival, 0, play('envoy', { edge: e12 }));
+    expect(r.state.roads[e12]).toBeUndefined();
+    checkInvariants(r.state);
+  });
+
   it('politics: intrigue pushes a rival knight off a vertex on own roads, without a knight of its own', () => {
     const s0 = holding(['intrigue'], (s) => {
       roads(s, 0, 1, 0);

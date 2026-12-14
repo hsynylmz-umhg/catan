@@ -10,6 +10,10 @@ export interface Highlights {
   hexes: number[];
   /** Move-ship mode: the lifted ship's edge (also listed in `edges`; drawn as a bolder white ring, tap = put back). */
   selected?: number | null;
+  /** Wardens: the knight picked to act (also listed in `vertices` to allow putting it back). */
+  selectedVertex?: number | null;
+  /** Wardens Inventor: the first tile chosen. */
+  selectedHex?: number | null;
 }
 
 export const NO_HIGHLIGHTS: Highlights = { vertices: [], edges: [], hexes: [] };

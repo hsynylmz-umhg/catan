@@ -4,12 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import type { Board, BuildingKind, Hex, PlayerView, Resource } from '@kervan/shared';
-import type { ThemeDef } from '../themes';
+import { BARBARIAN_TRACK, TRACKS, type Board, type BuildingKind, type Hex, type PlayerView, type Resource } from '@kervan/shared';
+import { TRACK_COLOR, type ThemeDef } from '../themes';
 import { LOOKS, type Look3D } from './look3d';
 import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, rng, type PropKind } from './decor3d';
 import { edgeFooting, vertexFooting } from './footing';
-import { GoldDeco, PirateShip, SpaceDock, ThemedPiece, ThemedShip } from './Models3D';
+import { BarbarianShip, GoldDeco, MerchantModel, MetropolisCrown, PirateShip, SpaceDock, ThemedKnight, ThemedPiece, ThemedShip, WallModel } from './Models3D';
 import { pips, SHIP_NUDGE, type Highlights, type PickKind } from './types';
 import { useStore, type LastBuilt } from '../store';
 
@@ -18,7 +18,7 @@ const SQ3 = Math.sqrt(3);
 export const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface SceneProps {
-  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'> & { sea?: PlayerView['sea'] };
+  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'> & { sea?: PlayerView['sea']; knights?: PlayerView['knights'] };
   theme: ThemeDef;
   highlights: Highlights;
   onPick: (kind: PickKind, id: number) => void;
@@ -972,6 +972,80 @@ function GoldFields({ board, L, space }: { board: Board; L: Look3D; space: boole
   );
 }
 
+// ---------------------------------------------------------------- Muhafızlar (Wardens)
+const KG = {
+  cone: new THREE.ConeGeometry(0.07, 0.2, 8),
+  head: new THREE.SphereGeometry(0.05, 10, 8),
+  base: new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12),
+  wall: new THREE.TorusGeometry(0.2, 0.035, 6, 18),
+  crown: new THREE.CylinderGeometry(0.06, 0.05, 0.05, 6, 1, true),
+  buoy: new THREE.SphereGeometry(0.045, 8, 6),
+  hull: new THREE.BoxGeometry(0.16, 0.08, 0.6),
+};
+const KNIGHT_SCALE = 1.05;
+const BARB_SCALE = 1.8;
+
+/** Fallback knight while the model loads (or if it fails): a cone and a helm, dimmed when inactive. */
+function KnightFallback({ body, dark, level, active }: { body: THREE.Material; dark: THREE.Material; level: number; active: boolean }) {
+  return (
+    <group scale={0.9 + level * 0.1}>
+      <mesh geometry={KG.base} material={dark} position={[0, 0.015, 0]} castShadow />
+      <mesh geometry={KG.cone} material={active ? body : dark} position={[0, 0.13, 0]} castShadow />
+      <mesh geometry={KG.head} material={active ? body : dark} position={[0, 0.25, 0]} castShadow />
+    </group>
+  );
+}
+
+/** Point on the barbarians' course for step `i` of the track: an arc of open water off the far side of the board. */
+function barbarianSpot(i: number, extent: number): { x: number; z: number; rot: number } {
+  const R = extent + 2.3;
+  // from the far left round to the far middle (−z is the far side of the board on screen)
+  const a0 = (-168 * Math.PI) / 180;
+  const a1 = (-100 * Math.PI) / 180;
+  const a = a0 + ((a1 - a0) * i) / BARBARIAN_TRACK;
+  const x = Math.cos(a) * R;
+  const z = Math.sin(a) * R;
+  // bow along the course (+Z of the model); the tangent of the arc in the direction of travel
+  return { x, z, rot: Math.atan2(-Math.sin(a), Math.cos(a)) };
+}
+
+/** The invading fleet on its course: buoys for the eight steps (the last one red) and the ship gliding along. */
+function Barbarians({ step, extent, L, theme }: { step: number; extent: number; L: Look3D; theme: ThemeDef }) {
+  const ref = useRef<THREE.Group>(null);
+  const goal = barbarianSpot(step, extent);
+  const pos = useRef(new THREE.Vector3(goal.x, 0, goal.z));
+  const mats = useMemo(
+    () => ({
+      buoy: new THREE.MeshStandardMaterial({ color: L.medallion.rim, metalness: 0.6, roughness: 0.35 }),
+      goal: new THREE.MeshStandardMaterial({ color: '#c8352e', emissive: '#5a0d0a', roughness: 0.5 }),
+      hull: new THREE.MeshStandardMaterial({ color: '#3a2318', roughness: 0.8, flatShading: true }),
+    }),
+    [L],
+  );
+  const y = waterY(L);
+  useFrame((_, dt) => {
+    const g = ref.current;
+    if (!g) return;
+    const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 1.5);
+    pos.current.lerp(new THREE.Vector3(goal.x, 0, goal.z), k);
+    g.position.set(pos.current.x, y + Math.sin(TIME.value * 1.1) * (L.sea ? 0.012 : 0.03), pos.current.z);
+    g.rotation.y = goal.rot;
+  });
+  return (
+    <>
+      {Array.from({ length: BARBARIAN_TRACK + 1 }, (_, i) => {
+        const p = barbarianSpot(i, extent);
+        return <mesh key={i} geometry={KG.buoy} material={i === BARBARIAN_TRACK ? mats.goal : mats.buoy} position={[p.x, y + 0.03, p.z]} scale={i === BARBARIAN_TRACK ? 1.8 : 1} />;
+      })}
+      <group ref={ref} position={[goal.x, y, goal.z]} rotation={[0, goal.rot, 0]}>
+        <group scale={BARB_SCALE}>
+          <BarbarianShip theme={theme.id} fallback={<mesh geometry={KG.hull} material={mats.hull} position={[0, 0.04, 0]} castShadow />} />
+        </group>
+      </group>
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- highlights
 const HL = {
   ring: new THREE.TorusGeometry(0.17, 0.03, 8, 32),
@@ -1023,9 +1097,9 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
         if (!v) return null;
         const y = vTop(id) + 0.03;
         return (
-          <group key={`v${id}`} position={[v.x, y, v.y]} onClick={click('vertex', id)}>
+          <group key={`v${id}`} position={[v.x, y, v.y]} onClick={click('vertex', id)} scale={id === highlights.selectedVertex ? 1.35 : 1}>
             <mesh geometry={HL.ringBack} material={mats.back} rotation={[Math.PI / 2, 0, 0]} />
-            <mesh geometry={HL.ring} material={mats.glow} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} />
+            <mesh geometry={HL.ring} material={id === highlights.selectedVertex ? mats.sel : mats.glow} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} />
             <mesh geometry={HL.disc} material={mats.soft} rotation={[-Math.PI / 2, 0, 0]} />
             <mesh geometry={HL.vHit} material={HIT_MAT} />
           </group>
@@ -1047,7 +1121,7 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
         if (!h) return null;
         return (
           <group key={`h${id}`} position={[h.x, (isLand(h) ? tileTop(L, h) : waterY(L)) + 0.04, h.y]} onClick={click('hex', id)}>
-            <mesh geometry={HL.hexRing} material={mats.glow} rotation={[-Math.PI / 2, 0, 0]} />
+            <mesh geometry={HL.hexRing} material={id === highlights.selectedHex ? mats.sel : mats.glow} rotation={[-Math.PI / 2, 0, 0]} />
             <mesh geometry={HL.hHit} material={HIT_MAT} position={[0, 0.2, 0]} />
           </group>
         );
@@ -1260,6 +1334,65 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
           </group>
         );
       })}
+
+      {/* Wardens: walls around keeps, crowns on metropolises, knights on their corners, the merchant, the fleet */}
+      {view.knights?.walls.map((w) => {
+        const b = view.buildings[w];
+        const v = board.vertices[w];
+        if (!b || !v) return null;
+        const f = vertexFooting(board, tops, w);
+        const crowded = v.edges.filter((e) => view.roads[e] !== undefined).length >= 3;
+        return (
+          <group key={`w${w}`} position={[v.x, f.top, v.y]} rotation={[0, Math.atan2(v.x, v.y), 0]} scale={crowded ? 0.85 : 1}>
+            <WallModel color={colorOf(b.owner)} fallback={<mesh geometry={KG.wall} material={bodyOf(b.owner)} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} />} />
+          </group>
+        );
+      })}
+      {view.knights &&
+        TRACKS.map((track) => {
+          const at = view.knights!.metropolis[track];
+          const v = at === null ? undefined : board.vertices[at];
+          if (at === null || !v || !view.buildings[at]) return null;
+          const f = vertexFooting(board, tops, at);
+          return (
+            <group key={`m${track}`} position={[v.x, f.top + 0.42, v.y]} rotation={[0, Math.atan2(v.x, v.y), 0]}>
+              <MetropolisCrown color={TRACK_COLOR[track]} fallback={<mesh geometry={KG.crown} material={pm.trim} position={[0, 0.03, 0]} />} />
+            </group>
+          );
+        })}
+      {view.knights &&
+        Object.entries(view.knights.knights).map(([id, k]) => {
+          const n = Number(id);
+          const v = board.vertices[n];
+          if (!v) return null;
+          const f = vertexFooting(board, tops, n);
+          const anim = lastBuilt?.kind === 'vertex' && lastBuilt.id === n;
+          return (
+            <group key={`k${id}-${k.owner}`}>
+              {f.plinth > PLINTH_MIN && (
+                <mesh geometry={PG.plinth} material={plinthMat} position={[v.x, (f.top + f.bottom - 0.01) / 2, v.y]} scale={[PLINTH_R * 0.8, f.plinth + 0.01, PLINTH_R * 0.8]} castShadow receiveShadow />
+              )}
+              <Drop animate={anim} position={[v.x, f.top, v.y]} rotation={[0, Math.atan2(v.x, v.y), 0]}>
+                <group scale={KNIGHT_SCALE}>
+                  <ThemedKnight
+                    theme={theme.id}
+                    color={colorOf(k.owner)}
+                    level={k.level}
+                    active={k.active}
+                    fallback={<KnightFallback body={bodyOf(k.owner)} dark={pm.dark} level={k.level} active={k.active} />}
+                  />
+                </group>
+              </Drop>
+            </group>
+          );
+        })}
+      {view.knights?.merchant && board.hexes[view.knights.merchant.hex] && mode === 'game' && (
+        <group position={[board.hexes[view.knights.merchant.hex].x - 0.32, tileTop(L, board.hexes[view.knights.merchant.hex]), board.hexes[view.knights.merchant.hex].y + 0.1]} scale={1.3}>
+          <MerchantModel fallback={<mesh geometry={KG.cone} material={pm.trim} position={[0, 0.1, 0]} />} />
+          <mesh geometry={KG.base} material={bodyOf(view.knights.merchant.owner)} position={[0, 0.006, 0]} scale={[1.3, 0.4, 1.3]} />
+        </group>
+      )}
+      {view.knights && mode === 'game' && <Barbarians step={view.knights.barbarian} extent={extent} L={L} theme={theme} />}
 
       {view.sea &&
         Object.entries(view.sea.ships).map(([id, seat]) => {

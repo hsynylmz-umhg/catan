@@ -14,10 +14,23 @@ import {
   validOutpostVertices as eOutposts,
   validRoadEdges as eRoads,
   validUpgradeVertices as eUpgrades,
+  knightSpots as eKnightSpots,
+  promotableKnights as ePromotable,
+  activatableKnights as eActivatable,
+  knightMoves as eKnightMoves,
+  displaceTargets as eDisplace,
+  chaseHexes as eChase,
+  connectedFreeVertices as eConnectedFree,
+  knightCanAct as eKnightCanAct,
+  openRoad as eOpenRoad,
+  TRACKS,
   type Buyable,
+  type Commodity,
+  type KnightPiece,
   type PlayerView,
   type Resource,
   type Seat,
+  type Track,
 } from '@kervan/shared';
 
 function guard<T>(fn: () => T, fallback: () => T): T {
@@ -87,7 +100,7 @@ export function banditHexes(v: PlayerView): number[] {
   );
 }
 
-export function bankRate(v: PlayerView, seat: Seat, give: Resource): number {
+export function bankRate(v: PlayerView, seat: Seat, give: Resource | Commodity): number {
   return guard(
     () => eBankRate(v, seat, give),
     () => {
@@ -139,4 +152,69 @@ export function shipsLeft(v: PlayerView, seat: Seat): number {
     () => eShipsLeft(v, seat),
     () => PIECE_LIMITS.ship - Object.values(sea.ships).filter((o) => o === seat).length,
   );
+}
+
+// ---- Muhafızlar (Wardens). Without `view.knights` every helper is empty. The engine decides; these only highlight.
+
+const kn = <T>(v: PlayerView, fn: () => T[]): T[] => (v.knights ? guard(fn, () => []) : []);
+
+/** Empty corners on own roads where a knight may be hired. */
+export const knightSpots = (v: PlayerView, seat: Seat): number[] => kn(v, () => eKnightSpots(v, seat));
+export const promotableKnights = (v: PlayerView, seat: Seat): number[] => kn(v, () => ePromotable(v, seat));
+export const activatableKnights = (v: PlayerView, seat: Seat): number[] => kn(v, () => eActivatable(v, seat));
+export const knightMoves = (v: PlayerView, seat: Seat, from: number): number[] => kn(v, () => eKnightMoves(v, seat, from));
+export const displaceTargets = (v: PlayerView, seat: Seat, from: number): number[] => kn(v, () => eDisplace(v, seat, from));
+export const chaseHexes = (v: PlayerView, seat: Seat, from: number): number[] => kn(v, () => eChase(v, seat, from));
+export const connectedFree = (v: PlayerView, seat: Seat, from: number): number[] => kn(v, () => eConnectedFree(v, seat, from));
+export const knightCanAct = (v: PlayerView, k: KnightPiece): boolean => guard(() => eKnightCanAct(v, k), () => false);
+
+/** Own knights that can act this turn (move / displace / chase). */
+export function actingKnights(v: PlayerView, seat: Seat): number[] {
+  const ks = v.knights?.knights ?? {};
+  return Object.entries(ks)
+    .filter(([, k]) => k.owner === seat && knightCanAct(v, k))
+    .map(([id]) => Number(id));
+}
+
+/** Edges holding an open-ended road (Envoy targets). */
+export function openRoads(v: PlayerView): number[] {
+  return kn(v, () => Object.keys(v.roads).map(Number).filter((e) => eOpenRoad(v, e)));
+}
+
+/** Owner of `track`'s metropolis, or null (the engine keeps this helper internal). */
+export function metropolisOwner(v: PlayerView, track: Track): Seat | null {
+  const at = v.knights?.metropolis[track];
+  return at === null || at === undefined ? null : (v.buildings[at]?.owner ?? null);
+}
+
+/** Own cities without a metropolis. */
+export function plainCities(v: PlayerView, seat: Seat): number[] {
+  const metro = new Set(TRACKS.map((t) => v.knights?.metropolis[t]));
+  return Object.entries(v.buildings)
+    .filter(([id, b]) => b.owner === seat && b.kind === 'keep' && !metro.has(Number(id)))
+    .map(([id]) => Number(id));
+}
+
+/** Own cities that can still take a wall. */
+export function wallSpots(v: PlayerView, seat: Seat): number[] {
+  const walls = v.knights?.walls ?? [];
+  return Object.entries(v.buildings)
+    .filter(([id, b]) => b.owner === seat && b.kind === 'keep' && !walls.includes(Number(id)))
+    .map(([id]) => Number(id));
+}
+
+/** Own walls on the board. */
+export function wallCount(v: PlayerView, seat: Seat): number {
+  return (v.knights?.walls ?? []).filter((w) => v.buildings[w]?.owner === seat).length;
+}
+
+/** Active knight strength of a seat (its share of the defence). */
+export function defenceOf(v: PlayerView, seat: Seat): number {
+  return Object.values(v.knights?.knights ?? {}).reduce((n, k) => n + (k.owner === seat && k.active ? k.level : 0), 0);
+}
+
+/** Barbarian strength: every city on the map, plus one more for each metropolis (as the engine counts). */
+export function barbarianStrength(v: PlayerView): number {
+  const metros = TRACKS.filter((t) => v.knights?.metropolis[t] != null).length;
+  return Object.values(v.buildings).filter((b) => b.kind === 'keep').length + metros;
 }

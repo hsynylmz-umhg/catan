@@ -52,12 +52,13 @@ export function NeedsStrip({ bag, before }: { bag: ResourceBag; before?: Resourc
   const t = useT();
   const names = useNames();
   const sea = useStore((s) => !!s.view?.sea);
+  const knights = useStore((s) => !!s.view?.knights); // Wardens: no decree cards to buy
   const covers = (b: ResourceBag, item: Buyable) => RESOURCES.every((r) => b[r] >= (COSTS[item][r] ?? 0));
   return (
     <section className="needs" aria-label={t('need.title')}>
       <h3 className="needs-title">{t('need.title')}</h3>
       <ul className="needs-list">
-        {(sea ? NEEDS_SEA : NEEDS).map((item) => {
+        {(sea ? NEEDS_SEA : NEEDS).filter((item) => !(knights && item === 'card')).map((item) => {
           const ok = covers(bag, item);
           const gained = ok && !!before && !covers(before, item);
           const lost = !ok && !!before && covers(before, item);

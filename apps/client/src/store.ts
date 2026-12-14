@@ -13,12 +13,17 @@ import type {
 } from '@kervan/shared';
 import { findSeat, loadSettings, removeSeat, saveSeat, saveSettings, type Settings } from './storage';
 import { blip, setMuted } from './sound';
-import { demoSeaAct, makeDemo } from './demo';
+import { demoKnightsAct, demoSeaAct, makeDemo } from './demo';
 import type { Key, Vars } from './i18n';
 
 export type Conn = 'idle' | 'connecting' | 'open' | 'reconnecting';
-/** What a board pick does. Sea: 'ship' builds a ship, 'moveShip' picks a ship and then its new edge (see `moveFrom`). */
-export type BuildMode = 'road' | 'outpost' | 'keep' | 'ship' | 'moveShip';
+/**
+ * What a board pick does. Sea: 'ship' builds a ship, 'moveShip' picks a ship and then its new edge (see `moveFrom`).
+ * Wardens (knights): hire / promote / activate a knight, 'knightAct' picks an active knight (`moveFrom`) and then its
+ * move, displacement or bandit chase; 'wall'; and the progress cards that need a pick on the board.
+ */
+export type BuildMode = 'road' | 'outpost' | 'keep' | 'ship' | 'moveShip' | KnightsMode;
+export type KnightsMode = 'knight' | 'promote' | 'activate' | 'knightAct' | 'wall' | 'inventor' | 'merchant' | 'judge' | 'intrigue' | 'envoy';
 export interface Toast {
   id: number;
   kind: 'error' | 'info';
@@ -71,7 +76,7 @@ interface Store {
 
   mode: BuildMode | null;
   setMode: (m: BuildMode | null) => void;
-  /** Sea, mode 'moveShip': the ship (edge id) picked up, waiting for its new edge. */
+  /** Sea 'moveShip': the ship (edge) picked up. Knights: the acting knight (vertex), the Inventor's first tile, the Envoy's road. */
   moveFrom: number | null;
   setMoveFrom: (edge: number | null) => void;
   lastBuilt: LastBuilt | null;
@@ -164,7 +169,14 @@ export const useStore = create<Store>((set, get) => {
         blip('build');
         clearTimeout(builtTimer);
         builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);
-      } else if ((ev.type === 'turnStarted' || ev.type === 'banditTurn') && ev.seat === view.you) blip('turn');
+      } else if (ev.type === 'knightBuilt' || ev.type === 'knightMoved' || ev.type === 'knightDisplaced' || ev.type === 'wallBuilt') {
+        // Wardens: the knight (or wall) drops onto its corner like a new building
+        patch.lastBuilt = { kind: 'vertex', id: ev.type === 'knightMoved' || ev.type === 'knightDisplaced' ? ev.to : ev.vertex, at: now };
+        blip('build');
+        clearTimeout(builtTimer);
+        builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);
+      } else if (ev.type === 'barbarianAttack' || ev.type === 'metropolis') blip('turn');
+      else if ((ev.type === 'turnStarted' || ev.type === 'banditTurn') && ev.seat === view.you) blip('turn');
       else if (ev.type === 'tradeOffered' && ev.seat !== view.you) blip('trade');
       else if (ev.type === 'tradeCompleted') blip('trade');
       else if (ev.type === 'goldOwed' && view.you !== null && (ev.counts[view.you] ?? 0) > 0) blip('turn');
@@ -394,9 +406,9 @@ export const useStore = create<Store>((set, get) => {
     },
     act: (action) => {
       const st = get();
-      if (st.demo && st.view?.sea) {
-        // Sea demo: a real engine game with bot opponents (see demo.ts).
-        const r = demoSeaAct(action);
+      if (st.demo && (st.view?.sea || st.view?.knights)) {
+        // Sea / knights demo: a real engine game with bot opponents (see demo.ts).
+        const r = st.view.knights ? demoKnightsAct(action) : demoSeaAct(action);
         if (!r.ok) {
           get().pushToast({ kind: 'error', code: r.error });
           blip('error');

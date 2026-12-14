@@ -1,4 +1,4 @@
-import type { DecreeCard, Resource, Terrain, ThemeId } from '@kervan/shared';
+import type { Commodity, DecreeCard, Resource, Terrain, ThemeId } from '@kervan/shared';
 
 export type Lang = 'tr' | 'en';
 export type L = Record<Lang, string>;
@@ -15,10 +15,18 @@ export interface ThemeDef {
   pirate: L;
   decree: L;
   card: Record<DecreeCard, L>;
+  /** Wardens: the goods a city makes instead of its second resource (paper / cloth / coin). */
+  commodity: Record<Commodity, L>;
+  /** Wardens: the invading fleet on the event track. */
+  barbarian: L;
+  /** Wardens: a city crowned by a level-4 improvement. */
+  metropolis: L;
   palette: {
     terrain: Record<Terrain, string>;
     deco: Record<Terrain, string>;
     resource: Record<Resource, string>;
+    /** Wardens: commodity card colours (paper = science green, cloth = trade yellow, coin = politics blue). */
+    commodity: Record<Commodity, string>;
     backdrop: string; // scene background / fog
     sea: string; // plane around the board (unused when stars = true)
     base: string; // slab under the hexes
@@ -98,10 +106,18 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       glory: { tr: 'Şan', en: 'Glory' },
       levy: { tr: 'Tekel', en: 'Corner the Market' },
     },
+    commodity: {
+      paper: { tr: 'Kâğıt', en: 'Paper' },
+      cloth: { tr: 'Kumaş', en: 'Cloth' },
+      coin: { tr: 'Akçe', en: 'Akçe Coin' },
+    },
+    barbarian: { tr: 'Yağmacı Donanması', en: 'Raider Fleet' },
+    metropolis: { tr: 'Metropol', en: 'Metropolis' },
     palette: {
       terrain: { forest: '#4f7a3a', quarry: '#b08d6e', field: '#e0b64a', pasture: '#9cc069', mine: '#7c7f8e', barren: '#d9c39a', sea: '#2a8f8a', gold: '#d9a62a' },
       deco: { forest: '#2f5527', quarry: '#8a6a50', field: '#b98a1f', pasture: '#f4efe2', mine: '#54576a', barren: '#b79f74', sea: '#f4ead2', gold: '#ffd84d' },
       resource: { timber: '#4f7a3a', stone: '#a07a5c', grain: '#d6a22e', fiber: '#7fae4c', ore: '#6a6e80' },
+      commodity: { paper: '#3f8f5a', cloth: '#c99a1e', coin: '#2f63a8' },
       backdrop: '#12514f',
       sea: '#1d7874',
       base: '#8a5a3a',
@@ -174,10 +190,18 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       glory: { tr: 'Şöhret', en: 'Renown' },
       levy: { tr: 'Ambargo', en: 'Embargo' },
     },
+    commodity: {
+      paper: { tr: 'Harita', en: 'Chart' },
+      cloth: { tr: 'Yelken Bezi', en: 'Sailcloth' },
+      coin: { tr: 'İnci', en: 'Pearl' },
+    },
+    barbarian: { tr: 'Fırtına Filosu', en: 'Storm Fleet' },
+    metropolis: { tr: 'Metropol', en: 'Metropolis' },
     palette: {
       terrain: { forest: '#3d9b6c', quarry: '#f0907a', field: '#cfe08a', pasture: '#8fb8de', mine: '#c97b4a', barren: '#f2e2b6', sea: '#2fc2c8', gold: '#f2d27a' },
       deco: { forest: '#226b47', quarry: '#c7604c', field: '#8fa84a', pasture: '#5d86b8', mine: '#8f4f28', barren: '#d1bd88', sea: '#ffffff', gold: '#f6b81f' },
       resource: { timber: '#3d9b6c', stone: '#e27863', grain: '#a9bd4d', fiber: '#6f9fd0', ore: '#c1703f' },
+      commodity: { paper: '#2f9a64', cloth: '#d9a52a', coin: '#3a72c4' },
       backdrop: '#0b5d78',
       sea: '#1b9bb5',
       base: '#e8d5a0',
@@ -250,10 +274,18 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
       glory: { tr: 'Onur Nişanı', en: 'Commendation' },
       levy: { tr: 'Talep Emri', en: 'Requisition' },
     },
+    commodity: {
+      paper: { tr: 'Veri', en: 'Data' },
+      cloth: { tr: 'Nanolif', en: 'Nanofiber' },
+      coin: { tr: 'Kredi', en: 'Credit' },
+    },
+    barbarian: { tr: 'Göktaşı Sürüsü', en: 'Asteroid Swarm' },
+    metropolis: { tr: 'Başkent', en: 'Capital' },
     palette: {
       terrain: { forest: '#2fa38a', quarry: '#b8703f', field: '#7fd14f', pasture: '#b06fd8', mine: '#7f93b8', barren: '#4b4f63', sea: '#1a1d3d', gold: '#2b3a66' },
       deco: { forest: '#8ff0d8', quarry: '#7d4521', field: '#3f8a22', pasture: '#e6c2ff', mine: '#d6e2f5', barren: '#2e3142', sea: '#46e0d8', gold: '#7fe9ff' },
       resource: { timber: '#2fa38a', stone: '#b8703f', grain: '#5fb832', fiber: '#a45fd0', ore: '#7f93b8' },
+      commodity: { paper: '#33b06a', cloth: '#d6a531', coin: '#4a7fe0' },
       backdrop: '#070914',
       sea: '#0d1126',
       base: '#2a2f4a',
@@ -293,6 +325,9 @@ export const THEMES: Record<ThemeId, ThemeDef> = {
 
 export const THEME_IDS: ThemeId[] = ['anatolia', 'archipelago', 'space'];
 
+/** Wardens: the three improvement tracks keep their deck colours in every theme (trade yellow, politics blue, science green). */
+export const TRACK_COLOR: Record<'trade' | 'politics' | 'science', string> = { trade: '#d9a520', politics: '#3a74c8', science: '#3f9d57' };
+
 /** Push the UI palette into CSS custom properties. */
 export function applyThemeVars(t: ThemeDef): void {
   const root = document.documentElement;
@@ -310,6 +345,7 @@ export function applyThemeVars(t: ThemeDef): void {
   ];
   for (const [k, v] of vars) set(k, v);
   for (const [k, v] of Object.entries(t.palette.resource)) set(`--res-${k}`, v);
+  for (const [k, v] of Object.entries(t.palette.commodity)) set(`--com-${k}`, v);
   root.dataset.theme = t.id;
   s.colorScheme = u.dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', u.bg);

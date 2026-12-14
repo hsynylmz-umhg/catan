@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { RESOURCES, type PlayerView, type TradeOffer, type PublicPlayer, type Resource, type RoomInfo } from '@kervan/shared';
+import { COMMODITIES, PROGRESS_HAND_LIMIT, RESOURCES, type PlayerView, type TradeOffer, type PublicPlayer, type Resource, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT } from '../hooks';
+import type { Key } from '../i18n';
 import { BagView, Ico, ResEmblem, Star8 } from '../ui/Icons';
+import { CommodityRow, EventDie } from './Knights';
+import { faceName } from './logText';
 import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
 import * as eng from '../engineSafe';
 
-export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | null;
+export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | 'progress' | 'knight' | 'chart' | null;
 
 const PIPS: Record<number, number[]> = {
   1: [4],
@@ -20,10 +23,10 @@ const PIPS: Record<number, number[]> = {
 /** Cube rotation that brings face n to the front (faces are laid out in .face.f1..f6). */
 const FACE_TURN: Record<number, [number, number]> = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
 
-function Die({ n }: { n: number }) {
+function Die({ n, tone }: { n: number; tone?: 'red' | 'yellow' }) {
   const [fx, fy] = FACE_TURN[n] ?? [0, 0];
   return (
-    <span className="die3d" style={{ ['--fx' as string]: `${fx}deg`, ['--fy' as string]: `${fy}deg` }} aria-hidden>
+    <span className={`die3d${tone ? ` ${tone}` : ''}`} style={{ ['--fx' as string]: `${fx}deg`, ['--fy' as string]: `${fy}deg` }} aria-hidden>
       {[1, 2, 3, 4, 5, 6].map((f) => (
         <span key={f} className={`face f${f}`}>
           {Array.from({ length: 9 }, (_, i) => (
@@ -35,15 +38,22 @@ function Die({ n }: { n: number }) {
   );
 }
 
-export function Dice({ dice }: { dice: [number, number] | null }) {
+export function Dice({ dice, view }: { dice: [number, number] | null; view?: PlayerView }) {
   const t = useT();
+  const names = useNames();
   const tick = useStore((s) => s.diceTick);
   if (!dice) return <span className="dice dice-empty" />;
   const sum = dice[0] + dice[1];
+  // Wardens: a red and a yellow die (red opens the gates) and the event die
+  const knights = view?.knights;
+  const label = knights?.event
+    ? t('dice.ariaKnights', { a: dice[0], b: dice[1], sum, event: faceName(t, names, knights.event) })
+    : t('dice.aria', { a: dice[0], b: dice[1], sum });
   return (
-    <span className="dice" key={tick} role="img" aria-label={t('dice.aria', { a: dice[0], b: dice[1], sum })}>
-      <Die n={dice[0]} />
-      <Die n={dice[1]} />
+    <span className="dice" key={tick} role="img" aria-label={label}>
+      {knights && <EventDie face={knights.event} />}
+      <Die n={dice[0]} tone={knights ? 'red' : undefined} />
+      <Die n={dice[1]} tone={knights ? 'yellow' : undefined} />
       <b className={`dice-sum${sum === 7 ? ' seven' : ''}`} aria-hidden>
         {sum}
       </b>
@@ -90,16 +100,34 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
   const ship = names.piece('ship');
   // sea: a 7 moves the bandit (land) or the pirate (sea)
   const bandit = sea ? `${names.bandit} / ${names.pirate}` : names.bandit;
+  const knight = t('kn.knight');
   const pickText = (): string | null => {
     if (mode === 'road') return t('exp.pickRoad', { piece: names.piece('road') });
+    if (mode === 'knight') return t('exp.pickKnight', { knight });
+    if (mode === 'promote') return t('exp.pickPromote', { knight });
+    if (mode === 'activate') return t('exp.pickActivate', { knight });
+    if (mode === 'knightAct') return moveFrom === null ? t('exp.pickActor', { knight }) : t('exp.pickAct', { bandit: names.bandit });
+    if (mode === 'wall') return t('exp.pickWall', { wall: t('kn.wall'), keep: names.piece('keep') });
+    if (mode === 'inventor') return t('exp.pickCard.inventor', { n: moveFrom === null ? 0 : 1 });
+    if (mode === 'merchant') return t('exp.pickCard.merchant');
+    if (mode === 'judge') return t('exp.pickCard.judge', { bandit: names.bandit });
+    if (mode === 'intrigue') return t('exp.pickCard.intrigue', { knight });
+    if (mode === 'envoy') return moveFrom === null ? t('exp.pickCard.envoy', { road: names.piece('road') }) : t('exp.pickCard.envoyTo', { road: names.piece('road') });
     if (mode === 'ship') return t('exp.pickRoad', { piece: ship });
     if (mode === 'moveShip') return moveFrom === null ? t('exp.pickShip', { ship }) : t('exp.pickShipTo', { ship });
-    if (mode) return t('exp.pickVertex', { piece: names.piece(mode) });
+    if (mode === 'outpost' || mode === 'keep') return t('exp.pickVertex', { piece: names.piece(mode) });
     return null;
   };
   const rush = isRush(view) ? view.rush! : null;
   const mine = !rush && !!me && view.current === me.seat && view.phase !== 'finished';
   if (view.phase === 'finished') return { mine: false, text: '' };
+  // Wardens: somebody owes a decision (only that seat may act)
+  const head = view.step === 'pending' ? view.knights?.pending[0] : undefined;
+  if (head) {
+    if (me && head.seat === me.seat) return { mine: true, text: t('pd.open') + ' — ' + t(`pt.${head.kind}` as Key, { keep: names.piece('keep'), metropolis: names.metropolis, knight }) };
+    const who = view.players.find((p) => p.seat === head.seat)?.name ?? '?';
+    return { mine: false, text: t('wait.pending', { name: who, what: t(`pk.${head.kind}` as Key, { keep: names.piece('keep'), metropolis: names.metropolis, knight }) }) };
+  }
   if (view.phase === 'main' && view.step === 'discard') {
     const owing = view.players.filter((p) => (view.discards?.[p.seat] ?? 0) > 0);
     const myDebt = me ? view.discards?.[me.seat] ?? 0 : 0;
@@ -158,6 +186,8 @@ function useStatus(view: PlayerView, me: PublicPlayer | null, room: RoomInfo | n
     default: {
       const pick = pickText();
       if (pick) return { mine, text: pick };
+      const hand = me ? view.knights?.hands[me.seat] : null;
+      if (hand && hand.length > PROGRESS_HAND_LIMIT) return { mine, text: t('exp.handLimit', { n: hand.length }) };
       if (view.trade?.from === me?.seat) return { mine, text: t('exp.tradeOpen') };
       return { mine, text: t('exp.actions') };
     }
@@ -222,7 +252,8 @@ function OfferBlock({ view, me, offer }: { view: PlayerView; me: PublicPlayer; o
   }
   const from = view.players.find((p) => p.seat === offer.from);
   const mine = offer.responses[me.seat];
-  const can = !!me.resources && RESOURCES.every((r) => me.resources![r] >= offer.want[r]);
+  const com = view.knights?.commodities[me.seat];
+  const can = !!me.resources && RESOURCES.every((r) => me.resources![r] >= offer.want[r]) && COMMODITIES.every((c) => (offer.want[c] ?? 0) <= (com?.[c] ?? 0));
   return (
     <div className="trade-panel incoming">
       <div className="trade-sum">
@@ -346,10 +377,33 @@ function ResCard({ res, n, label }: { res: Resource; n: number; label: string })
   );
 }
 
-function Hand({ me, open }: { me: PublicPlayer; open: (d: DialogName) => void }) {
+function Hand({ me, view, open }: { me: PublicPlayer; view: PlayerView; open: (d: DialogName) => void }) {
   const t = useT();
   const names = useNames();
   const bag = me.resources;
+  const kn = view.knights;
+  if (kn) {
+    // Wardens: the progress hand replaces the decree cards
+    const n = kn.hands[me.seat]?.length ?? kn.handCounts[me.seat] ?? 0;
+    return (
+      <div className="hand" role="list" aria-label={t('pl.resources')}>
+        {RESOURCES.map((r) => (
+          <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} />
+        ))}
+        <button className={`rcard decree progress${n > PROGRESS_HAND_LIMIT ? ' over' : ''}`} onClick={() => open('progress')} aria-label={`${t('pg.title')}: ${n}`}>
+          <span className="rcard-count" aria-hidden>
+            {n}
+          </span>
+          <span className="seal" aria-hidden>
+            <Ico name="scroll" size={20} />
+          </span>
+          <span className="rcard-name" aria-hidden>
+            {t('kn.cards')}
+          </span>
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="hand" role="list" aria-label={t('pl.resources')}>
       {RESOURCES.map((r) => (
@@ -380,12 +434,17 @@ export function Dock({
   room,
   paused,
   open,
+  pendingClosed,
+  openPending,
 }: {
   view: PlayerView;
   me: PublicPlayer | null;
   room: RoomInfo | null;
   paused: boolean;
   open: (d: DialogName) => void;
+  /** Wardens: my pending decision's window was closed (offer to reopen it). */
+  pendingClosed?: boolean;
+  openPending?: () => void;
 }) {
   const t = useT();
   const names = useNames();
@@ -414,8 +473,23 @@ export function Dock({
       ? { roads: eng.roadEdges(view, me.seat).length, ships: eng.shipEdges(view, me.seat).length }
       : null;
   const freePiece = view.sea ? `${names.piece('road')} / ${names.piece('ship')}` : names.piece('road');
+  const moveFrom = useStore((s) => s.moveFrom);
+  const kn = view.knights;
+  const fx = kn?.turnFx;
+  const myHead = !!kn && !!me && view.step === 'pending' && kn.pending[0]?.seat === me.seat && !paused;
+  const fxChips: string[] = [];
+  if (kn && fx && status.mine && view.phase === 'main') {
+    if (fx.crane) fxChips.push(t('fx.crane'));
+    if (fx.medicine) fxChips.push(t('fx.medicine', { keep: names.piece('keep'), ore: names.res('ore'), grain: names.res('grain') }));
+    if (fx.freeWalls > 0) fxChips.push(t('fx.walls', { wall: t('kn.wall'), n: fx.freeWalls }));
+    if (fx.freePromotions > 0) fxChips.push(t('fx.promotions', { n: fx.freePromotions }));
+    if (fx.fleet.length > 0) fxChips.push(t('fx.fleet', { list: fx.fleet.map((g) => names.good(g)).join(', ') }));
+    if (fx.fixedDice && view.step === 'roll') fxChips.push(t('fx.dice', { a: fx.fixedDice[0], b: fx.fixedDice[1] }));
+  }
 
-  const endTurn = () => act({ type: 'endTurn' });
+  // Wardens: over the progress hand limit the turn cannot end; the card window offers "put back" instead
+  const overLimit = !!kn && !!me && (kn.hands[me.seat]?.length ?? 0) > PROGRESS_HAND_LIMIT;
+  const endTurn = () => (overLimit ? open('progress') : act({ type: 'endTurn' }));
 
   return (
     <section className={`dock${status.mine ? ' mine' : ''}${rush ? ' rush' : ''}`} aria-label={t('game.dock')}>
@@ -438,18 +512,34 @@ export function Dock({
             </span>
           ))}
         <span className="status-text">{status.text}</span>
-        {rush ? <RushDice view={view} room={room} /> : <Dice dice={view.dice} />}
+        {rush ? <RushDice view={view} room={room} /> : <Dice dice={view.dice} view={view} />}
       </div>
 
       {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
-      {me && <Hand me={me} open={open} />}
+      {me && <Hand me={me} view={view} open={open} />}
+      {me && kn && <CommodityRow view={view} me={me} />}
 
       {!hostEntry && (
       <div className={`actions${locked ? ' locked' : ''}`}>
         {myRoll && (
           <button className="btn primary big grow" onClick={() => act({ type: 'roll' })}>
             <Ico name="dice" size={22} /> {t('act.roll')}
+          </button>
+        )}
+        {myRoll && kn && (kn.hands[me!.seat]?.includes('alchemy') ?? false) && !fx?.fixedDice && (
+          <button className="btn" onClick={() => open('progress')}>
+            <Ico name="scroll" /> {t('pc.alchemy')}
+          </button>
+        )}
+        {myHead && pendingClosed && (
+          <button className="btn primary big grow" onClick={openPending}>
+            <Ico name="hand" size={20} /> {t('pd.open')}
+          </button>
+        )}
+        {myActions && mode === 'envoy' && moveFrom !== null && (
+          <button className="btn primary grow" onClick={() => { act({ type: 'playProgress', card: 'envoy', args: { edge: moveFrom } }); setMode(null); }}>
+            {t('act.envoyDone')}
           </button>
         )}
         {myActions && mode && (
@@ -462,6 +552,16 @@ export function Dock({
             <button className="btn" onClick={() => open('build')}>
               <Ico name="build" /> {t('act.build')}
             </button>
+            {kn && (
+              <>
+                <button className="btn" onClick={() => open('knight')}>
+                  <Ico name="knight" /> {t('act.knight')}
+                </button>
+                <button className="btn" onClick={() => open('chart')}>
+                  <Ico name="trackScience" /> {t('act.improve')}
+                </button>
+              </>
+            )}
             <button className="btn" onClick={() => open('bank')}>
               <Ico name="bank" /> {t('act.bank')}
             </button>
@@ -508,17 +608,22 @@ export function Dock({
             })}
           </div>
         )}
-        {!myRoll && !myActions && !locked && !(setupPiece && setupPiece.roads > 0 && setupPiece.ships > 0) && (
+        {!myRoll && !myActions && !locked && !(myHead && pendingClosed) && !(setupPiece && setupPiece.roads > 0 && setupPiece.ships > 0) && (
           <span className="actions-idle">
             <span>{view.phase === 'setup' ? t('game.setup') : rush ? t('rush.rolls', { n: rush.rolls }) : t('game.turn', { n: view.turn })}</span>
             <Star8 size={10} />
             <span>{t('game.target', { n: view.config.targetPoints })}</span>
           </span>
         )}
-        {(status.mine || rushActs) && view.phase === 'main' && (free > 0 || bargain) && (
+        {(status.mine || rushActs) && view.phase === 'main' && (free > 0 || bargain || fxChips.length > 0) && (
           <span className="chips">
             {free > 0 && <span className="chip">{t('exp.freeRoads', { piece: freePiece, n: free })}</span>}
             {bargain && <span className="chip">{t('exp.bargain')}</span>}
+            {fxChips.map((c) => (
+              <span key={c} className="chip">
+                {c}
+              </span>
+            ))}
           </span>
         )}
       </div>

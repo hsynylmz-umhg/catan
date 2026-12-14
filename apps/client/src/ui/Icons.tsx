@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { COSTS, RESOURCES, type Buyable, type Resource, type ResourceBag } from '@kervan/shared';
+import { COMMODITIES, COSTS, RESOURCES, type Buyable, type Commodity, type CommodityBag, type Resource, type ResourceBag } from '@kervan/shared';
 
 /* Resource emblems, drawn on a 32-unit grid. `HI` is the ivory face, `LO` the carved detail.
    The surrounding colour always comes from the theme (--res-*), so every theme reads its own palette. */
@@ -90,15 +90,69 @@ export function ResIcon({ res, size = 26 }: { res: Resource; size?: number }) {
   );
 }
 
-/** Row of small resource tokens with counts, e.g. for costs and trade summaries. */
-export function BagView({ bag, size = 20, empty = '—' }: { bag: Partial<ResourceBag>; size?: number; empty?: string }) {
-  const items = RESOURCES.filter((r) => (bag[r] ?? 0) > 0);
+/* Wardens commodities, on the same grid: paper (a sheet with a seal), cloth (a folded bolt), coin (a stack). */
+const COM_EMBLEM: Record<Commodity, ReactNode> = {
+  paper: (
+    <>
+      <path d="M8 5.5h12.5l3.5 3.5v17.5H8z" fill={HI} stroke={LO} strokeWidth="1.1" strokeLinejoin="round" />
+      <path d="M20.5 5.5V9H24" fill="none" stroke={LO} strokeWidth="1" strokeLinejoin="round" />
+      <path d="M11 12h10M11 15.5h10M11 19h6" stroke={LO} strokeWidth="1" strokeLinecap="round" />
+      <circle cx="20.5" cy="22" r="2.4" fill={LO} />
+    </>
+  ),
+  cloth: (
+    <>
+      <path d="M5 10.5c3.5-2.2 7.6-2.2 11 0s7.5 2.2 11 0v11c-3.5 2.2-7.5 2.2-11 0s-7.5-2.2-11 0z" fill={HI} stroke={LO} strokeWidth="1.1" strokeLinejoin="round" />
+      <path d="M5 14.2c3.5-2.2 7.6-2.2 11 0s7.5 2.2 11 0M5 17.8c3.5-2.2 7.6-2.2 11 0s7.5 2.2 11 0" fill="none" stroke={LO} strokeWidth=".8" />
+      <path d="M16 10.5v11" stroke={LO} strokeWidth="1.2" />
+    </>
+  ),
+  coin: (
+    <>
+      <ellipse cx="13" cy="22" rx="7.5" ry="3" fill={HI} stroke={LO} strokeWidth="1" />
+      <ellipse cx="13" cy="18.5" rx="7.5" ry="3" fill={HI} stroke={LO} strokeWidth="1" />
+      <ellipse cx="13" cy="15" rx="7.5" ry="3" fill={HI} stroke={LO} strokeWidth="1" />
+      <circle cx="21" cy="11.5" r="6" fill={HI} stroke={LO} strokeWidth="1.1" />
+      <path d="M21 8.3v6.4M18.6 10.2h4.8" stroke={LO} strokeWidth="1.1" strokeLinecap="round" />
+    </>
+  ),
+};
+
+/** A commodity on its theme colour (--com-*), like ResIcon. */
+export function ComIcon({ com, size = 26 }: { com: Commodity; size?: number }) {
+  return (
+    <svg className="res-icon com-icon" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <rect x=".8" y=".8" width="30.4" height="30.4" rx="8" fill={`var(--com-${com})`} />
+      <rect x=".8" y=".8" width="30.4" height="30.4" rx="8" fill="none" stroke="var(--gold)" strokeOpacity=".75" strokeWidth="1.2" />
+      <g transform="translate(16 16.4) scale(.74) translate(-16 -16)">{COM_EMBLEM[com]}</g>
+    </svg>
+  );
+}
+
+export function ComEmblem({ com, size = 32 }: { com: Commodity; size?: number }) {
+  return (
+    <svg className="res-emblem" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      {COM_EMBLEM[com]}
+    </svg>
+  );
+}
+
+const isRes = (x: string): x is Resource => (RESOURCES as readonly string[]).includes(x);
+
+/** A resource or (Wardens) a commodity. */
+export function GoodIcon({ good, size = 26 }: { good: Resource | Commodity; size?: number }) {
+  return isRes(good) ? <ResIcon res={good} size={size} /> : <ComIcon com={good} size={size} />;
+}
+
+/** Row of small resource (and commodity) tokens with counts, e.g. for costs and trade summaries. */
+export function BagView({ bag, size = 20, empty = '—' }: { bag: Partial<ResourceBag> & Partial<CommodityBag>; size?: number; empty?: string }) {
+  const items = [...RESOURCES, ...COMMODITIES].filter((r) => (bag[r] ?? 0) > 0);
   if (items.length === 0) return <span className="bag muted">{empty}</span>;
   return (
     <span className="bag">
       {items.map((r) => (
         <span key={r} className="bag-item">
-          <ResIcon res={r} size={size} />
+          <GoodIcon good={r} size={size} />
           <b>{bag[r]}</b>
         </span>
       ))}
@@ -164,6 +218,12 @@ const ICONS = {
   check: <path d="M9.2 16.6L4.6 12l-1.8 1.8 6.4 6.4L21.4 8l-1.8-1.8z" />,
   // a phone: the dice are rolled on the device
   phone: <path d="M7.5 2h9A2.5 2.5 0 0119 4.5v15a2.5 2.5 0 01-2.5 2.5h-9A2.5 2.5 0 015 19.5v-15A2.5 2.5 0 017.5 2zM7 5v12.5h10V5zM10 19.1v1.4h4v-1.4z" />,
+  // Wardens: a closed helm (knight), battlements (wall) and the three improvement tracks
+  knight: <path d="M12 2.5c-4.4 0-7.5 3.4-7.5 8v6.5L7 21.5h10l2.5-4.5v-6.5c0-4.6-3.1-8-7.5-8zM7 10.5h10v2H7zm4 4h2v5h-2z" />,
+  wall: <path d="M3 8h3v2h2.5V8h3v2H14V8h3v2h2.5V8h1.5v13H3zm2.5 5.5v2.5h5v-2.5zm8 0v2.5h5v-2.5zM7 18v2h10v-2z" />,
+  trackTrade: <path d="M9 3h6l-1.5 3h-3zM12 7c4.6 0 8 4 8 8.5S17 22 12 22s-8-2-8-6.5S7.4 7 12 7zm-.9 3v1.3c-1.5.3-2.5 1.3-2.5 2.6 0 1.5 1.2 2.1 2.8 2.5 1 .3 1.5.5 1.5 1 0 .4-.5.8-1.3.8-.9 0-1.6-.4-2-.9l-1 1.3c.6.6 1.5 1 2.5 1.2V21h1.8v-1.3c1.5-.3 2.5-1.3 2.5-2.6 0-1.6-1.2-2.2-2.8-2.6-1-.3-1.4-.5-1.4-.9s.4-.7 1.1-.7c.8 0 1.4.3 1.8.7l1-1.2c-.6-.6-1.3-.9-2.3-1.1V10z" />,
+  trackPolitics: <path d="M12 2l2.4 3.4L18.5 4l-.6 4.2L21.5 10 18 12l.5 4.1-4.2-.8L12 19l-2.3-3.7-4.2.8L6 12l-3.5-2 3.6-1.8L5.5 4l4.1 1.4zm0 6a3 3 0 100 6 3 3 0 000-6zM8 20h8v2H8z" />,
+  trackScience: <path d="M9 2h6v2h-1v5.3l5.6 9.4A2.2 2.2 0 0117.7 22H6.3a2.2 2.2 0 01-1.9-3.3L10 9.3V4H9zm3 9.2L9 16h6z" />,
   crown: <path d="M3 7l4.5 4L12 4l4.5 7L21 7l-1.8 11H4.8zm2 13h14v2H5z" />,
   palette: <path d="M12 3a9 9 0 000 18c1.4 0 2-.9 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.6 1.8-1.6H17a4 4 0 004-4C21 6.6 17 3 12 3zM6.5 12a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3-4a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm3 4a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />,
   link: <path d="M10.6 13.4a1 1 0 010-1.4l3.5-3.5a1 1 0 111.4 1.4L12 13.4a1 1 0 01-1.4 0zM8.5 20.5a4.5 4.5 0 01-3.2-7.7l2.5-2.5 1.4 1.4-2.5 2.5a2.5 2.5 0 003.5 3.5l2.5-2.5 1.4 1.4-2.5 2.5a4.5 4.5 0 01-3.1 1.4zm7.7-6.8l-1.4-1.4 2.5-2.5a2.5 2.5 0 00-3.5-3.5L11.3 8.8 9.9 7.4l2.5-2.5a4.5 4.5 0 016.4 6.4z" />,

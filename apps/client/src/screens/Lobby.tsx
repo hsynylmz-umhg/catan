@@ -1,4 +1,4 @@
-import { DEFAULT_RUSH, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, type MapSize, type RoomInfo } from '@kervan/shared';
+import { DEFAULT_RUSH, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, type MapSize, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT, useThemeDef } from '../hooks';
 import { ThemePicker } from '../hud/Menu';
@@ -37,7 +37,9 @@ export function Lobby({ room }: { room: RoomInfo }) {
   };
   const rushOn = room.config.variant === 'rush';
   const seaOn = room.config.variant === 'sea';
-  const [minTarget, maxTarget] = seaOn ? [10, 16] : [8, 14];
+  // Wardens: digital dice only (the server rolls the event die), no quick start, target 10–16
+  const knightsOn = room.config.variant === 'knights';
+  const [minTarget, maxTarget] = knightsOn ? KNIGHTS_TARGETS : seaOn ? [10, 16] : [8, 14];
   const rushCfg = room.config.rush ?? DEFAULT_RUSH;
   const cfg = (c: Partial<RoomInfo['config']>) => send({ t: 'config', config: c });
 
@@ -197,7 +199,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                 <div className="field">
                   <span id="mode-label">{t('lobby.mode')}</span>
                   <div className="dice-opts" role="radiogroup" aria-labelledby="mode-label">
-                    {(['classic', 'rush', 'sea'] as const).map((m) => {
+                    {(['classic', 'rush', 'sea', 'knights'] as const).map((m) => {
                       const on = m === (room.config.variant ?? 'classic');
                       return (
                         <button
@@ -206,14 +208,25 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
                           disabled={!isHost}
-                          onClick={() => !on && cfg(m === 'rush' ? { variant: 'rush', dice: 'digital', rush: rushCfg } : { variant: m })}
+                          onClick={() =>
+                            !on &&
+                            cfg(
+                              m === 'rush'
+                                ? { variant: 'rush', dice: 'digital', rush: rushCfg }
+                                : m === 'knights'
+                                  ? { variant: 'knights', dice: 'digital', quickStart: false }
+                                  : { variant: m },
+                            )
+                          }
                         >
                           <span className="dice-opt-ico" aria-hidden>
-                            <Ico name={m === 'rush' ? 'end' : m === 'sea' ? 'ship' : 'star'} size={20} />
+                            <Ico name={m === 'rush' ? 'end' : m === 'sea' ? 'ship' : m === 'knights' ? 'shield' : 'star'} size={20} />
                           </span>
                           <span className="dice-opt-text">
-                            <b>{t(m === 'rush' ? 'lobby.modeRush' : m === 'sea' ? 'lobby.modeSea' : 'lobby.modeClassic')}</b>
-                            <small>{t(m === 'rush' ? 'lobby.modeRushD' : m === 'sea' ? 'lobby.modeSeaD' : 'lobby.modeClassicD', { ship: names.piece('ship') })}</small>
+                            <b>{t(m === 'rush' ? 'lobby.modeRush' : m === 'sea' ? 'lobby.modeSea' : m === 'knights' ? 'lobby.modeKnights' : 'lobby.modeClassic')}</b>
+                            <small>
+                              {t(m === 'rush' ? 'lobby.modeRushD' : m === 'sea' ? 'lobby.modeSeaD' : m === 'knights' ? 'lobby.modeKnightsD' : 'lobby.modeClassicD', { ship: names.piece('ship') })}
+                            </small>
                           </span>
                         </button>
                       );
@@ -221,6 +234,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </div>
                 </div>
                 {seaOn && <p className="muted small">{t('lobby.seaTarget')}</p>}
+                {knightsOn && <p className="muted small">{t('lobby.knightsTarget')}</p>}
                 {rushOn && (
                   <>
                     <div className="field">
@@ -269,7 +283,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           role="radio"
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
-                          disabled={!isHost || (rushOn && d === 'tabletop')}
+                          disabled={!isHost || ((rushOn || knightsOn) && d === 'tabletop')}
                           onClick={() => !on && cfg({ dice: d })}
                         >
                           <span className="dice-opt-ico" aria-hidden>
@@ -285,12 +299,13 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </div>
                 </div>
                 {rushOn && <p className="muted small">{t('lobby.rushNoTabletop')}</p>}
+                {knightsOn && <p className="muted small">{t('lobby.knightsDice')}</p>}
                 <div className="field">
                   <button
                     role="switch"
-                    aria-checked={!!room.config.quickStart}
-                    className={`dice-opt${room.config.quickStart ? ' on' : ''}`}
-                    disabled={!isHost}
+                    aria-checked={!!room.config.quickStart && !knightsOn}
+                    className={`dice-opt${room.config.quickStart && !knightsOn ? ' on' : ''}`}
+                    disabled={!isHost || knightsOn}
                     onClick={() => cfg({ quickStart: !room.config.quickStart })}
                   >
                     <span className="dice-opt-ico" aria-hidden>

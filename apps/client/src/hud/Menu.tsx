@@ -1,9 +1,9 @@
-import type { PlayerView, RoomInfo, ThemeId } from '@kervan/shared';
+import { KNIGHTS_COSTS, type PlayerView, type RoomInfo, type ThemeId } from '@kervan/shared';
 import { useStore } from '../store';
 import { useLang, useNames, useT } from '../hooks';
 import type { Key } from '../i18n';
 import { THEMES, THEME_IDS, type Lang, type PieceKind, type ThemeDef } from '../themes';
-import { CostView, Ico, Star8 } from '../ui/Icons';
+import { BagView, CostView, Ico, Star8 } from '../ui/Icons';
 import { CodePlate, Sheet } from '../ui/common';
 
 export function LangSwitch({ mini }: { mini?: boolean }) {
@@ -92,7 +92,7 @@ export function ThemeDots() {
   );
 }
 
-export function CostCard({ sea = false }: { sea?: boolean }) {
+export function CostCard({ sea = false, knights = false }: { sea?: boolean; knights?: boolean }) {
   const t = useT();
   const names = useNames();
   const rows: PieceKind[] = sea ? ['road', 'ship', 'outpost', 'keep'] : ['road', 'outpost', 'keep'];
@@ -104,15 +104,32 @@ export function CostCard({ sea = false }: { sea?: boolean }) {
           <CostView item={k} />
         </div>
       ))}
-      <div>
-        <span>{t('cost.card', { decree: names.decree })}</span>
-        <CostView item="card" />
-      </div>
+      {knights ? (
+        <>
+          <div>
+            <span>{t('cost.knightRow', { knight: t('kn.knight') })}</span>
+            <BagView bag={KNIGHTS_COSTS.knight} size={18} />
+          </div>
+          <div>
+            <span>{t('cost.activate', { knight: t('kn.knight') })}</span>
+            <BagView bag={KNIGHTS_COSTS.activate} size={18} />
+          </div>
+          <div>
+            <span>{t('kn.wall')}</span>
+            <BagView bag={KNIGHTS_COSTS.wall} size={18} />
+          </div>
+        </>
+      ) : (
+        <div>
+          <span>{t('cost.card', { decree: names.decree })}</span>
+          <CostView item="card" />
+        </div>
+      )}
     </div>
   );
 }
 
-export function RulesSummary({ target, sea = false }: { target: number; sea?: boolean }) {
+export function RulesSummary({ target, sea = false, knights = false }: { target: number; sea?: boolean; knights?: boolean }) {
   const t = useT();
   const names = useNames();
   const vars = {
@@ -129,6 +146,7 @@ export function RulesSummary({ target, sea = false }: { target: number; sea?: bo
         <li key={i}>{t(`rules.${i}` as Key, vars)}</li>
       ))}
       {sea && <li>{t('rules.sea', { ship: names.piece('ship'), pirate: names.pirate, gold: names.terrain('gold') })}</li>}
+      {knights && <li>{t('rules.knights', { barbarian: names.barbarian, knight: t('kn.knight'), bandit: names.bandit })}</li>}
     </ol>
   );
 }
@@ -189,11 +207,11 @@ export function MenuDialog({ view, room, isHost, onClose }: { view: PlayerView; 
         </div>
         <details open>
           <summary>{t('menu.costs')}</summary>
-          <CostCard sea={!!view.sea} />
+          <CostCard sea={!!view.sea} knights={!!view.knights} />
         </details>
         <details>
           <summary>{t('menu.rules')}</summary>
-          <RulesSummary target={view.config.targetPoints} sea={!!view.sea} />
+          <RulesSummary target={view.config.targetPoints} sea={!!view.sea} knights={!!view.knights} />
         </details>
         <div>
           <button className="btn ghost" onClick={() => leaveHome(false)}>

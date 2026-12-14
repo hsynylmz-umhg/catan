@@ -260,3 +260,93 @@ export function PieceIcon({ kind, color, gold, theme, size = 36 }: { kind: Build
     </svg>
   );
 }
+
+// ---------------------------------------------------------------- Muhafızlar (Wardens) pieces
+
+/**
+ * A knight: a round shield token in the player's colour with a helm, and one to three gold chevrons for its level.
+ * Inactive knights are greyed and dimmed (a sleeping knight); active ones get a bright gold rim.
+ */
+export function KnightShape({ color, gold, level, active }: { color: string; gold: string; level: 1 | 2 | 3; active: boolean }) {
+  const body = active ? color : tint(color, -0.15);
+  return (
+    <g opacity={active ? 1 : 0.78} style={active ? undefined : { filter: 'saturate(.35)' }}>
+      {shadow(10, 11)}
+      <path d="M-10 -9h20v7c0 7-4.6 11.5-10 13.5C-4.6 9.5-10 5-10-2z" fill={body} {...line} />
+      {active && <path d="M-10 -9h20v7c0 7-4.6 11.5-10 13.5C-4.6 9.5-10 5-10-2z" fill="none" stroke={gold} strokeWidth="1.6" transform="scale(.82) translate(0 .6)" />}
+      {/* helm */}
+      <path d="M-4.6 -1.5v-3a4.6 4.6 0 019.2 0v3z" fill={active ? '#eef0f4' : '#a8abb4'} stroke={OUTLINE} strokeWidth="1.3" />
+      <path d="M-4.6 -3.2h9.2" stroke={OUTLINE} strokeWidth="1.1" />
+      {/* level chevrons */}
+      {Array.from({ length: level }, (_, i) => (
+        <path key={i} d={`M-5 ${1.6 + i * 3}l5 2.4 5-2.4`} fill="none" stroke={gold} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+      ))}
+      {!active && <text x="8" y="-9" fontSize="7" fontWeight="800" fill="#fff" stroke={OUTLINE} strokeWidth=".6">z</text>}
+    </g>
+  );
+}
+
+/** A city wall: a crenellated ring around the corner, drawn under the keep. */
+export function WallShape({ color }: { color: string }) {
+  const lo = tint(color, -0.35);
+  return (
+    <g>
+      <circle r="19" fill="none" stroke={OUTLINE} strokeWidth="8.5" />
+      <circle r="19" fill="none" stroke={lo} strokeWidth="6" />
+      <circle r="19" fill="none" stroke={tint(color, 0.15)} strokeWidth="3.4" strokeDasharray="4.2 3.2" />
+    </g>
+  );
+}
+
+/** Metropolis crown floating over a keep, in the track's colour. */
+export function CrownShape({ color, gold }: { color: string; gold: string }) {
+  return (
+    <g>
+      <path d="M-8 3L-9 -5L-4.5 -1.5L0 -7.5L4.5 -1.5L9 -5L8 3z" fill={gold} stroke={OUTLINE} strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M-8 3h16v2.6H-8z" fill={color} stroke={OUTLINE} strokeWidth="1.3" />
+      <circle cx="0" cy="-7.5" r="1.4" fill={color} stroke={OUTLINE} strokeWidth=".8" />
+    </g>
+  );
+}
+
+/** The merchant: a robed figure with a pack, ringed in its owner's colour. */
+export function MerchantShape({ ring }: { ring: string }) {
+  return (
+    <g>
+      {shadow(10, 11)}
+      <circle cy="1" r="12" fill="rgba(0,0,0,.22)" stroke={ring} strokeWidth="2.6" />
+      <path d="M-6 10Q-7 -1 0 -2.5Q7 -1 6 10z" fill="#c2873e" {...line} strokeWidth="1.6" />
+      <circle cy="-6" r="3.6" fill="#e9c9a0" stroke={OUTLINE} strokeWidth="1.4" />
+      <path d="M-4 -8.2Q0 -12 4 -8.2" fill="#7b3f20" stroke={OUTLINE} strokeWidth="1.2" />
+      <rect x="3" y="-1" width="6" height="7" rx="1.4" fill="#8a5f3a" stroke={OUTLINE} strokeWidth="1.3" />
+    </g>
+  );
+}
+
+/** The invading fleet on the event track: a long dark raider (space: a jagged rock). Fixed colours. */
+export function BarbarianShape({ space }: { space: boolean }) {
+  if (space) {
+    return (
+      <g>
+        <path d="M-15 2L-11 -8L-2 -12L9 -9L16 -2L12 8L1 11L-10 8z" fill="#5d5466" {...line} />
+        <path d="M-11 -8L-2 -12L1 -4L-8 -2z" fill="#857a90" />
+        <circle cx="5" cy="2" r="2.6" fill="#3b3542" />
+        <circle cx="-6" cy="4" r="1.8" fill="#3b3542" />
+        <path d="M-15 2l-7 2M-14 6l-6 4" stroke="#ff7a3c" strokeWidth="2.2" strokeLinecap="round" opacity=".9" />
+      </g>
+    );
+  }
+  const hull = '#4a2a1c';
+  const sail = '#8e1f1f';
+  return (
+    <g>
+      {ripple(19, false)}
+      <path d="M-19 0H17L12 8H-15z" fill={hull} {...line} />
+      <path d="M17 0Q22 -3 21 -8" fill="none" stroke={OUTLINE} strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M-12 3l-2 6M-6 3l-2 6M0 3l-2 6M6 3l-2 6" stroke={OUTLINE} strokeWidth="1.3" />
+      <path d="M0 0V-19" stroke={OUTLINE} strokeWidth="2" />
+      <path d="M-8 -17Q0 -19 8 -17Q9 -9 8 -2Q0 -3.5 -8 -2Q-9 -9 -8 -17z" fill={sail} {...line} strokeWidth="1.6" />
+      <path d="M-8.4 -10H8.4" stroke="#e8d6a8" strokeWidth="1.8" />
+    </g>
+  );
+}

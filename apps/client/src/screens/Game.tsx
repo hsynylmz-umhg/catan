@@ -7,7 +7,24 @@ import { NO_HIGHLIGHTS, webglAvailable, type Highlights, type PickKind } from '.
 import { PlayersStrip } from '../hud/Players';
 import { Dock, type DialogName } from '../hud/Dock';
 import { SidePanel } from '../hud/SidePanel';
-import { BankDialog, BuildDialog, CardsDialog, DiscardDialog, GoldDialog, StealDialog, TradeDialog } from '../hud/Dialogs';
+import {
+  BankDialog,
+  BuildDialog,
+  CardsDialog,
+  DiscardDialog,
+  GoldDialog,
+  MAP_PENDING,
+  PendingDialog,
+  ProgressDialog,
+  StealDialog,
+  TradeDialog,
+  intrigueTargets,
+  inventorHexes,
+  judgeHexes,
+  merchantHexes,
+  pendingSpots,
+} from '../hud/Dialogs';
+import { ChartDialog, KnightDialog, KnightsBadge } from '../hud/Knights';
 import { FinishedOverlay, MenuDialog, PausedOverlay } from '../hud/Menu';
 import { Ico } from '../ui/Icons';
 import { discardDebt, freeRoadsOf, isRush } from '../rush';
@@ -54,15 +71,24 @@ export function Game() {
   const myDiscard = view && me ? discardDebt(view, me.seat) : 0;
   const sea = !!view?.sea;
   const myGold = view && me && view.phase === 'main' && view.step === 'goldPick' ? view.sea?.goldPicks[me.seat] ?? 0 : 0;
+  const kn = view?.knights;
+  // Wardens: the head decision of the pending queue, when it is ours
+  const head = view && me && view.step === 'pending' && !paused ? kn?.pending[0] : undefined;
+  const myHead = head && me && head.seat === me.seat ? head : undefined;
+  const headSig = myHead ? JSON.stringify(myHead) : '';
+  const [pendingClosed, setPendingClosed] = useState(false);
+  useEffect(() => setPendingClosed(false), [headSig]);
 
   // Close action dialogs when the situation changes under them.
   const sig = view ? `${view.phase}|${view.current}|${view.step}|${view.rush?.banditStep ?? ''}` : '';
   useEffect(() => {
-    setDialog((d) => (d === 'menu' || d === 'cards' ? d : null));
+    setDialog((d) => (d === 'menu' || d === 'cards' || d === 'chart' ? d : null));
   }, [sig]);
 
   const highlights: Highlights = useMemo(() => {
     if (!view || !me) return NO_HIGHLIGHTS;
+    // Wardens: a decision answered on the board (lose a city, place a metropolis or a knight, …)
+    if (myHead) return MAP_PENDING.has(myHead.kind) ? { ...NO_HIGHLIGHTS, vertices: pendingSpots(view, myHead) } : NO_HIGHLIGHTS;
     if (rush) {
       if (moverNow && view.step === 'running' && view.rush!.banditStep === 'moveBandit') return { ...NO_HIGHLIGHTS, hexes: eng.banditHexes(view) };
       if (!myTurn || view.step !== 'running' || !mode) return NO_HIGHLIGHTS;
@@ -85,12 +111,121 @@ export function Game() {
       return { ...NO_HIGHLIGHTS, edges: [...eng.movableShips(view, me.seat), ...eng.shipTargets(view, me.seat, moveFrom)], selected: moveFrom };
     }
     if (mode === 'outpost') return { ...NO_HIGHLIGHTS, vertices: eng.outpostVertices(view, me.seat) };
-    return { ...NO_HIGHLIGHTS, vertices: eng.upgradeVertices(view, me.seat) };
-  }, [view, me, myTurn, mode, rush, moverNow, sea, moveFrom]);
+    if (mode === 'keep') return { ...NO_HIGHLIGHTS, vertices: eng.upgradeVertices(view, me.seat) };
+    // ---- Wardens
+    if (mode === 'knight') return { ...NO_HIGHLIGHTS, vertices: eng.knightSpots(view, me.seat) };
+    if (mode === 'promote') return { ...NO_HIGHLIGHTS, vertices: eng.promotableKnights(view, me.seat) };
+    if (mode === 'activate') return { ...NO_HIGHLIGHTS, vertices: eng.activatableKnights(view, me.seat) };
+    if (mode === 'wall') return { ...NO_HIGHLIGHTS, vertices: eng.wallSpots(view, me.seat) };
+    if (mode === 'knightAct') {
+      const actors = eng.actingKnights(view, me.seat);
+      if (moveFrom === null) return { ...NO_HIGHLIGHTS, vertices: actors };
+      return {
+        ...NO_HIGHLIGHTS,
+        vertices: [...actors, ...eng.knightMoves(view, me.seat, moveFrom), ...eng.displaceTargets(view, me.seat, moveFrom)],
+        hexes: eng.chaseHexes(view, me.seat, moveFrom),
+        selectedVertex: moveFrom,
+      };
+    }
+    if (mode === 'inventor') return { ...NO_HIGHLIGHTS, hexes: inventorHexes(view), selectedHex: moveFrom };
+    if (mode === 'merchant') return { ...NO_HIGHLIGHTS, hexes: merchantHexes(view, me.seat) };
+    if (mode === 'judge') return { ...NO_HIGHLIGHTS, hexes: judgeHexes(view) };
+    if (mode === 'intrigue') return { ...NO_HIGHLIGHTS, vertices: intrigueTargets(view, me.seat) };
+    if (mode === 'envoy') {
+      if (moveFrom === null) return { ...NO_HIGHLIGHTS, edges: eng.openRoads(view) };
+      // an own road was lifted: where it may go again (with the old spot free)
+      const roads = { ...view.roads };
+      delete roads[moveFrom];
+      return { ...NO_HIGHLIGHTS, edges: [moveFrom, ...eng.roadEdges({ ...view, roads }, me.seat).filter((e) => e !== moveFrom)], selected: moveFrom };
+    }
+    return NO_HIGHLIGHTS;
+  }, [view, me, myTurn, mode, rush, moverNow, sea, moveFrom, myHead]);
+
+  /** Wardens picks; true when handled. */
+  const knightsPick = (kind: PickKind, id: number): boolean => {
+    if (!view || !me || !view.knights) return false;
+    if (myHead) {
+      if (kind === 'vertex' && MAP_PENDING.has(myHead.kind)) act({ type: 'resolve', choice: { vertex: id } });
+      return true;
+    }
+    if (!myTurn || view.step !== 'actions') return false;
+    const done = () => setMode(null);
+    switch (mode) {
+      case 'knight':
+        act({ type: 'buildKnight', vertex: id });
+        done();
+        return true;
+      case 'promote':
+        act({ type: 'promoteKnight', vertex: id });
+        done();
+        return true;
+      case 'activate':
+        act({ type: 'activateKnight', vertex: id });
+        done();
+        return true;
+      case 'wall':
+        act({ type: 'buildWall', vertex: id });
+        done();
+        return true;
+      case 'knightAct': {
+        const actors = eng.actingKnights(view, me.seat);
+        if (kind === 'vertex' && (moveFrom === null || actors.includes(id))) {
+          setMoveFrom(id === moveFrom ? null : id);
+          return true;
+        }
+        if (moveFrom === null) return true;
+        if (kind === 'hex') act({ type: 'chaseBandit', from: moveFrom, hex: id });
+        else if (eng.displaceTargets(view, me.seat, moveFrom).includes(id)) act({ type: 'displaceKnight', from: moveFrom, target: id });
+        else act({ type: 'moveKnight', from: moveFrom, to: id });
+        done();
+        return true;
+      }
+      case 'inventor':
+        if (kind !== 'hex') return true;
+        if (moveFrom === null || moveFrom === id) {
+          setMoveFrom(moveFrom === id ? null : id);
+          return true;
+        }
+        act({ type: 'playProgress', card: 'inventor', args: { hexes: [moveFrom, id] } });
+        done();
+        return true;
+      case 'merchant':
+      case 'judge':
+        act({ type: 'playProgress', card: mode, args: { hex: id } });
+        done();
+        return true;
+      case 'intrigue':
+        act({ type: 'playProgress', card: 'intrigue', args: { vertex: id } });
+        done();
+        return true;
+      case 'envoy': {
+        if (kind !== 'edge') return true;
+        if (moveFrom === null) {
+          // a rival's road just goes; an own road may be put down again elsewhere
+          if (view.roads[id] === me.seat) setMoveFrom(id);
+          else {
+            act({ type: 'playProgress', card: 'envoy', args: { edge: id } });
+            done();
+          }
+          return true;
+        }
+        if (id === moveFrom) {
+          setMoveFrom(null);
+          return true;
+        }
+        act({ type: 'playProgress', card: 'envoy', args: { edge: moveFrom, to: id } });
+        done();
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
 
   const onPick = useCallback(
     (kind: PickKind, id: number) => {
       if (!view || !me) return;
+      if (knightsPick(kind, id)) return;
       if (kind === 'hex') return (moverNow && view.step === 'running' && view.rush!.banditStep === 'moveBandit') || (!rush && myTurn) ? act({ type: 'moveBandit', hex: id }) : undefined;
       if (!myTurn) return;
       if (kind === 'edge') {
@@ -114,7 +249,8 @@ export function Game() {
       else if (mode === 'keep') act({ type: 'upgrade', vertex: id, to: 'keep' });
       if (view.phase === 'main') setMode(null);
     },
-    [view, me, myTurn, moverNow, rush, sea, mode, moveFrom, act, setMode, setMoveFrom],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, me, myTurn, moverNow, rush, sea, mode, moveFrom, act, setMode, setMoveFrom, myHead],
   );
 
   if (!view) {
@@ -142,6 +278,7 @@ export function Game() {
         ) : (
           <Board2D {...boardProps} />
         )}
+        {kn && <KnightsBadge view={view} onOpen={() => setDialog('chart')} />}
         {sea && (
           <span className="mode-badge sea-badge">
             <Ico name="ship" size={14} />
@@ -189,7 +326,7 @@ export function Game() {
         )}
       </main>
 
-      <Dock view={view} me={me} room={room} paused={!!paused} open={setDialog} />
+      <Dock view={view} me={me} room={room} paused={!!paused} open={setDialog} pendingClosed={pendingClosed} openPending={() => setPendingClosed(false)} />
       <SidePanel />
 
       {me && myTurn && !rush && view.phase === 'main' && view.step === 'steal' && <StealDialog view={view} />}
@@ -199,7 +336,11 @@ export function Game() {
       {me && dialog === 'bank' && myTurn && <BankDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'trade' && myTurn && <TradeDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && myGold > 0 && !paused && <GoldDialog key={`g${view.turn}-${view.dice?.join('')}`} me={me} need={myGold} />}
-      {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}-${view.rush?.rolls ?? 0}`} me={me} need={myDiscard} />}
+      {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}-${view.rush?.rolls ?? 0}`} me={me} need={myDiscard} commodities={kn?.commodities[me.seat]} />}
+      {me && kn && dialog === 'progress' && <ProgressDialog view={view} me={me} onClose={() => setDialog(null)} />}
+      {me && kn && dialog === 'knight' && myTurn && <KnightDialog view={view} me={me} onClose={() => setDialog(null)} />}
+      {kn && dialog === 'chart' && <ChartDialog view={view} me={me} onClose={() => setDialog(null)} />}
+      {me && myHead && !pendingClosed && <PendingDialog key={headSig} view={view} me={me} head={myHead} onClose={() => setPendingClosed(true)} />}
       {dialog === 'menu' && <MenuDialog view={view} room={room} isHost={isHost} onClose={() => setDialog(null)} />}
 
       {paused && room && !finished && <PausedOverlay room={room} isHost={isHost} />}

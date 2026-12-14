@@ -1,4 +1,6 @@
-import type { PlayerView, RoomInfo } from '@kervan/shared';
+import { TRACKS, type PlayerView, type RoomInfo } from '@kervan/shared';
+import * as eng from '../engineSafe';
+import { trackName } from './logText';
 import { useNames, useT } from '../hooks';
 import { Ico } from '../ui/Icons';
 import { isRush, useCountdown } from '../rush';
@@ -51,10 +53,47 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
                   <Ico name="hand" size={13} />
                   {p.resourceCount}
                 </span>
-                <span title={t('pl.cards')}>
-                  <Ico name="scroll" size={13} />
-                  {p.cardCount}
-                </span>
+                {view.knights ? (
+                  <>
+                    <span title={t('pl.commodities')}>
+                      <Ico name="trade" size={13} />
+                      {view.knights.commodityCounts[p.seat] ?? 0}
+                    </span>
+                    <span title={t('pl.progress')}>
+                      <Ico name="scroll" size={13} />
+                      {view.knights.handCounts[p.seat] ?? 0}
+                    </span>
+                    <span title={t('pl.defense', { knight: t('kn.knight') })}>
+                      <Ico name="knight" size={13} />
+                      {eng.defenceOf(view, p.seat)}
+                    </span>
+                    {TRACKS.filter((tr) => eng.metropolisOwner(view, tr) === p.seat).map((tr) => (
+                      <span key={tr} className="pl-bonus" title={t('pl.metro', { metropolis: names.metropolis, track: trackName(t, tr) })}>
+                        <Ico name="crown" size={13} />+2
+                      </span>
+                    ))}
+                    {view.knights.merchant?.owner === p.seat && (
+                      <span className="pl-bonus" title={t('kn.merchant')}>
+                        <Ico name="bank" size={13} />+1
+                      </span>
+                    )}
+                    {(view.knights.vp[p.seat]?.cards ?? 0) > 0 && (
+                      <span className="pl-bonus" title={t('pg.vp', { n: view.knights.vp[p.seat].cards })}>
+                        <Ico name="star" size={13} />+{view.knights.vp[p.seat].cards}
+                      </span>
+                    )}
+                    {(view.knights.vp[p.seat]?.saviour ?? 0) > 0 && (
+                      <span className="pl-bonus" title={t('pl.saviour')}>
+                        <Ico name="shield" size={13} />+{view.knights.vp[p.seat].saviour}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span title={t('pl.cards')}>
+                    <Ico name="scroll" size={13} />
+                    {p.cardCount}
+                  </span>
+                )}
                 {p.raidersPlayed > 0 && (
                   <span title={t('pl.raiders', { card: names.card('raider') })}>
                     <Ico name="swords" size={13} />

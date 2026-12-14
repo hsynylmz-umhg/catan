@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import type { Terrain } from '@kervan/shared';
-import { tint } from '../themes';
-import { INK, PieceShape, PirateShape, ShipShape } from '../ui/Pieces';
+import { BARBARIAN_TRACK, TRACKS, type Terrain } from '@kervan/shared';
+import { TRACK_COLOR, tint } from '../themes';
+import { BarbarianShape, CrownShape, INK, KnightShape, MerchantShape, PieceShape, PirateShape, ShipShape, WallShape } from '../ui/Pieces';
 import { pips, SHIP_NUDGE, type BoardProps } from './types';
 import { useStore } from '../store';
 import { useT } from '../hooks';
+import type { Key } from '../i18n';
 
 const S = 60; // layout units -> svg units (hex radius)
 
@@ -217,6 +218,7 @@ function TerrainArt({ terrain, fill, deco, space = false }: { terrain: Terrain; 
 export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: BoardProps) {
   const { board } = view;
   const pal = theme.palette;
+  const hasKnights = !!view.knights;
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
   const [tf, setTf] = useState({ k: 1, x: 0, y: 0 });
@@ -231,8 +233,9 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
       minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
     }
     const pad = board.harbors?.length ? 1.3 : 0.75;
-    return { x: (minX - pad) * S, y: (minY - pad) * S, w: (maxX - minX + 2 * pad) * S, h: (maxY - minY + 2 * pad) * S };
-  }, [board]);
+    const below = hasKnights ? 0.6 : 0; // Wardens: room for the invaders' course under the board
+    return { x: (minX - pad) * S, y: (minY - pad) * S, w: (maxX - minX + 2 * pad) * S, h: (maxY - minY + 2 * pad + below) * S };
+  }, [board, hasKnights]);
   const cx = vb.x + vb.w / 2;
   const cy = vb.y + vb.h / 2;
 
@@ -325,6 +328,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
   };
   const colorOf = (seat: number) => view.players.find((p) => p.seat === seat)?.color ?? '#888';
   const gold = theme.ui.gold;
+  const kn = view.knights;
   const lang = useStore((st) => st.settings.lang);
   const tr = useT();
   const harbors = useMemo(
@@ -640,6 +644,26 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
           </g>
         )}
 
+        {/* Wardens: city walls sit under the keeps */}
+        {kn?.walls.map((w) => {
+          const b = view.buildings[w];
+          if (!b || !board.vertices[w]) return null;
+          const p = V(w);
+          return (
+            <g key={`w${w}`} transform={`translate(${p.x} ${p.y + 2})`}>
+              <WallShape color={colorOf(b.owner)} />
+            </g>
+          );
+        })}
+
+        {/* Wardens: the merchant, on the other side of its tile from the bandit */}
+        {kn?.merchant && board.hexes[kn.merchant.hex] && (
+          <g transform={`translate(${board.hexes[kn.merchant.hex].x * S - 30} ${board.hexes[kn.merchant.hex].y * S + 2})`} filter={ref('shadow')}>
+            <title>{tr('kn.merchant')}</title>
+            <MerchantShape ring={colorOf(kn.merchant.owner)} />
+          </g>
+        )}
+
         {/* buildings */}
         {Object.entries(view.buildings).map(([vid, b]) => {
           const p = V(Number(vid));
@@ -650,6 +674,46 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
           );
         })}
 
+        {/* Wardens: knights (level chevrons, inactive ones greyed) and metropolis crowns */}
+        {kn &&
+          Object.entries(kn.knights).map(([vid, k]) => {
+            const n = Number(vid);
+            if (!board.vertices[n]) return null;
+            const p = V(n);
+            return (
+              <g key={`k${vid}`} transform={`translate(${p.x} ${p.y}) scale(1.05)`} filter={ref('shadow')}>
+                <title>{`${tr(`kn.level${k.level}` as Key)} ${tr('kn.knight')} (${tr(k.active ? 'kn.active' : 'kn.inactive')})`}</title>
+                <KnightShape color={colorOf(k.owner)} gold={gold} level={k.level} active={k.active} />
+              </g>
+            );
+          })}
+        {kn &&
+          TRACKS.map((track) => {
+            const at = kn.metropolis[track];
+            if (at === null || !board.vertices[at] || !view.buildings[at]) return null;
+            const p = V(at);
+            return (
+              <g key={`m${track}`} transform={`translate(${p.x} ${p.y - 24}) scale(1.1)`} filter={ref('shadow')}>
+                <title>{`${theme.metropolis[lang]} — ${tr(`track.${track}` as Key)}`}</title>
+                <CrownShape color={TRACK_COLOR[track]} gold={gold} />
+              </g>
+            );
+          })}
+
+        {/* Wardens: the invading fleet's course along the bottom of the board, the target at the right end */}
+        {kn && (
+          <g transform={`translate(${vb.x + vb.w * 0.2} ${vb.y + vb.h - 22})`} opacity=".95">
+            <title>{`${theme.barbarian[lang]} ${kn.barbarian}/${BARBARIAN_TRACK}`}</title>
+            <line x1="0" y1="0" x2={vb.w * 0.6} y2="0" stroke={gold} strokeWidth="2" strokeDasharray="2 6" strokeLinecap="round" opacity=".7" />
+            {Array.from({ length: BARBARIAN_TRACK + 1 }, (_, i) => (
+              <circle key={i} cx={(vb.w * 0.6 * i) / BARBARIAN_TRACK} cy="0" r={i === BARBARIAN_TRACK ? 7 : 3.4} fill={i === BARBARIAN_TRACK ? pal.tokenHot : i <= kn.barbarian ? gold : pal.token} stroke={INK} strokeWidth="1.4" />
+            ))}
+            <g transform={`translate(${(vb.w * 0.6 * kn.barbarian) / BARBARIAN_TRACK} -8) scale(.95)`} filter={ref('shadow')}>
+              <BarbarianShape space={space} />
+            </g>
+          </g>
+        )}
+
         {builtPos && <circle className="lastbuilt" cx={builtPos.x} cy={builtPos.y} r="20" fill="none" stroke={gold} strokeWidth="4" />}
 
         {/* pick markers: leaf rings glowing on the ground */}
@@ -659,6 +723,7 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
           return (
             <g key={`h${hid}`} className="pick" onClick={pick('hex', hid)}>
               <polygon points={hexPoints(h.vertices)} fill="transparent" />
+              {hid === highlights.selectedHex && <circle cx={h.x * S} cy={h.y * S + 4} r="38" fill="none" stroke="#fff" strokeWidth="4" />}
               <g className="ring">
                 <circle cx={h.x * S} cy={h.y * S + 4} r="31" fill="none" stroke={gold} strokeWidth="14" opacity=".22" />
                 <circle cx={h.x * S} cy={h.y * S + 4} r="31" fill={gold} fillOpacity=".12" stroke={gold} strokeWidth="3.2" />
@@ -693,6 +758,17 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
         {highlights.vertices.map((vid) => {
           if (!board.vertices[vid]) return null;
           const p = V(vid);
+          if (vid === highlights.selectedVertex) {
+            return (
+              <g key={`v${vid}`} className="pick" onClick={pick('vertex', vid)}>
+                <circle cx={p.x} cy={p.y} r="25" fill="transparent" />
+                <g className="ring">
+                  <circle cx={p.x} cy={p.y} r="17" fill="none" stroke="#fff" strokeWidth="9" opacity=".35" />
+                  <circle cx={p.x} cy={p.y} r="17" fill="none" stroke="#fff" strokeWidth="3.4" />
+                </g>
+              </g>
+            );
+          }
           return (
             <g key={`v${vid}`} className="pick" onClick={pick('vertex', vid)}>
               <circle cx={p.x} cy={p.y} r="25" fill="transparent" />

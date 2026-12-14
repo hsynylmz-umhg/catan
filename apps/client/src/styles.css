@@ -858,3 +858,111 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
 .sea-badge ~ .mode-badge { top: 46px; }
 .seg.setup-piece { grid-column: 1 / -1; justify-self: start; }
 .seg.setup-piece button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+
+/* ---------- MUHAFIZLAR (Wardens) ---------- */
+/* three dice: red (opens the gates), yellow, and the flat event die */
+.die3d.red .face { background: #c8352e; box-shadow: inset 0 0 0 1px rgba(60, 10, 10, .35), inset 0 -3px 5px rgba(80, 10, 10, .35); }
+.die3d.red .face i.on, .die3d.red .face.f1 i.on { background: #fbeedd; }
+.die3d.yellow .face { background: #f0c43a; box-shadow: inset 0 0 0 1px rgba(90, 60, 0, .3), inset 0 -3px 5px rgba(120, 80, 0, .3); }
+.die3d.yellow .face.f1 i.on { background: #1a2540; }
+.event-die {
+  width: 30px; height: 30px; flex: none; border-radius: 22%; display: grid; place-items: center; color: #fff;
+  background: var(--ec, #2b2f3a); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .45), inset 0 -3px 5px rgba(0, 0, 0, .3), 0 2px 4px rgba(0, 0, 0, .4);
+  animation: fade .4s .3s both;
+}
+/* commodities: a compact row under the resource hand */
+.com-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ccard {
+  --rc: var(--muted); position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 36px; padding: 0 8px 0 4px;
+  border-radius: 10px; background: color-mix(in srgb, var(--rc) 50%, var(--bg)); border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bg) 55%, transparent), 0 2px 6px -3px rgba(0, 0, 0, .6); transition: opacity .2s, filter .2s;
+}
+.ccard-emb { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--rc) 85%, #fff 10%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 55%, transparent); }
+.ccard-name { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ccard-n { font: 800 16px/1 var(--font-display); color: var(--gold); font-variant-numeric: tabular-nums; }
+.ccard.zero { filter: saturate(.25) brightness(.8); opacity: .62; }
+.ccard .gain { position: absolute; inset: -2px; border-radius: 12px; pointer-events: none; animation: gain 1s ease-out both; }
+.ccard.bump .ccard-n { animation: bump .5s cubic-bezier(.2, 1.6, .4, 1); }
+.rcard.progress.over .rcard-count { background: var(--warn, #c8352e); color: #fff; }
+.rcard.progress.over { box-shadow: 0 0 0 2px var(--warn, #c8352e); }
+/* board badge: mode + ship progress; opens the chart */
+.knights-badge { cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; }
+.knights-badge:hover { filter: brightness(1.1); }
+.kb-ship { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 99px; background: var(--panel); font-variant-numeric: tabular-nums; }
+.kb-ship.near { background: var(--warn, #c8352e); color: #fff; animation: bandit-pulse 1.2s ease-in-out infinite; }
+@media (max-width: 380px) { .kb-name { display: none; } }
+/* invasion track */
+.inv { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); margin-bottom: 10px; }
+.inv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inv-head b { font: 800 var(--t3)/1.1 var(--font-display); font-style: var(--display-style); }
+.inv-track { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.inv-step { height: 38px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--muted); background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); }
+.inv-step.past { background: color-mix(in srgb, var(--gold) 18%, var(--bg2)); color: var(--ink); }
+.inv-step.here { background: color-mix(in srgb, var(--gold) 30%, var(--panel)); box-shadow: inset 0 0 0 2px var(--gold); }
+.inv-step.goal { background: color-mix(in srgb, var(--warn, #c8352e) 40%, var(--bg2)); color: #fff; }
+.inv-step svg { overflow: visible; }
+.inv-sides { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 800; }
+.inv-side { padding: 2px 10px; border-radius: 99px; font-size: 14px; }
+.inv-side.bad { background: color-mix(in srgb, var(--warn, #c8352e) 30%, var(--panel)); }
+.inv-side.good { background: color-mix(in srgb, #3f9d57 30%, var(--panel)); }
+.inv-vs { font: 900 18px/1 var(--font-display); color: var(--warn-ink); }
+.inv-vs.ok { color: #57b86e; }
+/* improvement chart: three track columns */
+.chart { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.chart-col { --tc: var(--gold); display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; min-width: 0;
+  background: color-mix(in srgb, var(--tc) 12%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--tc) 55%, var(--line)); }
+.chart-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chart-head b { flex: 1; min-width: 0; font: 800 15px/1.1 var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-ico { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--tc); color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .4); }
+.chart-levels { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
+.chart-cell { display: grid; grid-template-columns: 18px 1fr auto; grid-template-rows: auto auto; align-items: center; gap: 0 6px; padding: 4px 6px; border-radius: 8px; background: var(--bg2); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; }
+.chart-cell.got { background: color-mix(in srgb, var(--tc) 38%, var(--bg2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tc) 80%, transparent); }
+.chart-cell.metro { box-shadow: inset 0 0 0 1.5px var(--gold); }
+.cc-level { grid-row: span 2; font: 900 16px/1 var(--font-display); color: var(--ink); text-align: center; }
+.cc-gate { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; color: var(--ink); }
+.red-pip { width: 10px; height: 10px; border-radius: 3px; background: #c8352e; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3); }
+.cc-cost { color: var(--muted); font-weight: 700; justify-self: end; }
+.cc-who { grid-column: 2 / span 2; display: flex; gap: 3px; min-height: 0; }
+.cc-who .pl-dot { width: 9px; height: 9px; }
+.chart-note { color: var(--muted); font-size: 12px; line-height: 1.25; }
+.chart-holder { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.chart-holder.has { color: var(--gold); }
+.chart-col .btn { min-height: 40px; padding: 0 8px; gap: 4px; flex-wrap: wrap; }
+.chart-col .btn .bag { gap: 2px; }
+@media (max-width: 520px) {
+  .chart { grid-template-columns: 1fr; }
+  .chart-levels { flex-direction: row; }
+  .chart-cell { flex: 1; grid-template-columns: 1fr; grid-template-rows: auto; text-align: center; justify-items: center; padding: 4px 2px; }
+  .cc-level { grid-row: auto; }
+  .cc-cost { justify-self: center; }
+  .cc-who { grid-column: auto; justify-content: center; min-height: 9px; }
+}
+/* knight sheet */
+.kn-roster { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; }
+.kn-slot { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 10px; border-radius: 10px; background: var(--panel2); }
+.kn-slot small { font-size: 12px; font-weight: 700; color: var(--muted); }
+/* progress cards */
+.progress-c { --tc: var(--gold); border-color: color-mix(in srgb, var(--tc) 70%, var(--line)); }
+.progress-c .seal { background: var(--tc) !important; color: #fff !important; }
+.pc-btns { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.deck-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.deck-chip { --tc: var(--gold); display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 99px; font-size: 13px; font-weight: 700;
+  background: color-mix(in srgb, var(--tc) 22%, var(--panel)); border: 1px solid color-mix(in srgb, var(--tc) 60%, transparent); }
+.warn-box { padding: 8px 12px; border-radius: 10px; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--warn, #c8352e) 22%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--warn, #c8352e) 60%, transparent); }
+.dice-opt .track-ico { background: var(--tc) !important; color: #fff !important; }
+.victim.on { box-shadow: inset 0 0 0 2px var(--gold); }
+/* Alchemy: number buttons per die */
+.die-tag { font-size: 12px !important; padding: 4px 6px; border-radius: 6px; color: #fff !important; }
+.die-tag.red { background: #c8352e; }
+.die-tag.yellow { background: #d9a520; color: #1a2540 !important; }
+.de-row:has(.die-tag) { grid-template-columns: 64px repeat(6, minmax(0, 44px)); margin-bottom: 6px; }
+.pipface.small { font: 800 18px/1 var(--font-display); color: #1a2540; display: grid; grid-template: 1fr / 1fr; padding: 0; place-items: center; }
+/* Commercial Harbour: a resource per rival */
+.harbor-rows { display: flex; flex-direction: column; gap: 8px; }
+.harbor-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: var(--panel2); border: 1px solid color-mix(in srgb, var(--pc) 45%, var(--line)); }
+.harbor-who { display: flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 0; }
+.harbor-who small { margin-left: 4px; }
+.harbor-res { display: flex; gap: 4px; }
+.res-chip { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--bg2); border: 1px solid var(--line); cursor: pointer; padding: 0; }
+.res-chip.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel2)); }
+.picker-row.none { opacity: .45; }

@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import type { DecreeCard, Resource, Terrain } from '@kervan/shared';
+import { RESOURCES, type Commodity, type DecreeCard, type Resource, type Terrain } from '@kervan/shared';
 import { useStore } from './store';
 import { translate, type Key, type TFn, type Vars } from './i18n';
 import { THEMES, type Lang, type PieceKind, type ThemeDef } from './themes';
@@ -27,6 +27,12 @@ export interface Names {
   bandit: string;
   pirate: string;
   decree: string;
+  /** Wardens commodity (paper / cloth / coin) in the theme's words. */
+  com: (c: Commodity) => string;
+  /** A resource or a commodity. */
+  good: (x: Resource | Commodity) => string;
+  barbarian: string;
+  metropolis: string;
 }
 
 export function makeNames(theme: ThemeDef, lang: Lang): Names {
@@ -38,6 +44,10 @@ export function makeNames(theme: ThemeDef, lang: Lang): Names {
     bandit: theme.bandit[lang],
     pirate: theme.pirate[lang],
     decree: theme.decree[lang],
+    com: (c) => theme.commodity[c][lang],
+    good: (x) => ((RESOURCES as readonly string[]).includes(x) ? theme.res[x as Resource][lang] : theme.commodity[x as Commodity][lang]),
+    barbarian: theme.barbarian[lang],
+    metropolis: theme.metropolis[lang],
   };
 }
 

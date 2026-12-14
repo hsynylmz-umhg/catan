@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { RESOURCES, bagTotal, type Resource, type ResourceBag } from '@kervan/shared';
+import { COMMODITIES, RESOURCES, bagTotal, type Commodity, type CommodityBag, type Resource, type ResourceBag } from '@kervan/shared';
 import { useStore } from '../store';
 import { useLang, useNames, useT } from '../hooks';
 import { errorText, translate } from '../i18n';
-import { Ico, ResIcon, Star8 } from './Icons';
+import { ComIcon, Ico, ResIcon, Star8 } from './Icons';
 
 /** Modal lacquer sheet: slides up from the bottom on phones, centred on wide screens. */
 export function Sheet({
@@ -91,6 +91,57 @@ export function ResourcePicker({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Wardens: resources plus commodities, as one bag of counters. */
+export type Goods = ResourceBag & CommodityBag;
+export const emptyGoods = (): Goods => ({ timber: 0, stone: 0, grain: 0, fiber: 0, ore: 0, paper: 0, cloth: 0, coin: 0 });
+export const goodsTotal = (g: Partial<Goods>): number => [...RESOURCES, ...COMMODITIES].reduce((n, x) => n + (g[x] ?? 0), 0);
+export const splitGoods = (g: Goods): { resources: ResourceBag; commodities: CommodityBag } => ({
+  resources: { timber: g.timber, stone: g.stone, grain: g.grain, fiber: g.fiber, ore: g.ore },
+  commodities: { paper: g.paper, cloth: g.cloth, coin: g.coin },
+});
+
+/** ResourcePicker with the three commodities underneath (Wardens). */
+export function GoodsPicker({
+  value,
+  onChange,
+  max,
+  total,
+}: {
+  value: Goods;
+  onChange: (bag: Goods) => void;
+  max?: (g: Resource | Commodity) => number;
+  total?: number;
+}) {
+  const names = useNames();
+  const sum = goodsTotal(value);
+  const row = (g: Resource | Commodity, icon: ReactNode, label: string) => {
+    const cap = max ? max(g) : 99;
+    const canAdd = value[g] < cap && (total === undefined || sum < total);
+    return (
+      <div key={g} className={`picker-row${value[g] > 0 ? ' on' : ''}${max && cap === 0 ? ' none' : ''}`}>
+        {icon}
+        <span className="picker-name">
+          {label}
+          {max && <small> / {cap}</small>}
+        </span>
+        <button className="step-btn" disabled={value[g] <= 0} onClick={() => onChange({ ...value, [g]: value[g] - 1 })} aria-label={`${label} −1`}>
+          −
+        </button>
+        <b className="picker-n">{value[g]}</b>
+        <button className="step-btn" disabled={!canAdd} onClick={() => onChange({ ...value, [g]: value[g] + 1 })} aria-label={`${label} +1`}>
+          +
+        </button>
+      </div>
+    );
+  };
+  return (
+    <div className="picker">
+      {RESOURCES.map((r) => row(r, <ResIcon res={r} size={34} />, names.res(r)))}
+      {COMMODITIES.map((c) => row(c, <ComIcon com={c} size={34} />, names.com(c)))}
     </div>
   );
 }

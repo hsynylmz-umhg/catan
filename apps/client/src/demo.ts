@@ -3,12 +3,21 @@
 //   &variant=rush (with step=running|discard; &owe=me makes you owe cards, &mover=N makes seat N the bandit mover)
 //   &variant=sea (with step=actions|goldPick|moveBandit|roll|setup): a real engine game; your moves go through the
 //   engine and the other seats answer with simple bot moves, so building, moving ships and gold picks all work.
+//   &variant=knights (with step=actions|roll|limit|pending|setup, &pending=<kind>, &who=N, &theme=…): a real engine
+//   Muhafızlar game against bots; every pending decision can be opened with &step=pending&pending=<kind>.
 //   &dice=tabletop (face-to-face dice: the host enters each roll)  &host=N (host seat, default 0 = you)  &cur=N (whose turn)
 import type { RushClock } from './store';
 import {
+  COMMODITIES,
   DEFAULT_RUSH,
+  KNIGHTS_TARGET,
   PLAYER_COLORS,
+  PROGRESS_HAND_LIMIT,
   RESOURCES,
+  TRACKS,
+  connectedFreeVertices,
+  emptyCommodities,
+  knightSpots,
   applyAction,
   createGame,
   emptyBag,
@@ -22,6 +31,14 @@ import {
   type ActionError,
   type Board,
   type ChatMessage,
+  type Commodity,
+  type CommodityBag,
+  type Pending,
+  type ProgressCard,
+  type Resource,
+  type ResolveChoice,
+  type ResourceBag,
+  type ThemeId,
   type Edge,
   type GameEvent,
   type GameState,
@@ -107,6 +124,7 @@ export interface DemoData {
 
 export function makeDemo(params: URLSearchParams): DemoData {
   if (params.get('variant') === 'sea') return makeSeaDemo(params);
+  if (params.get('variant') === 'knights') return makeKnightsDemo(params);
   const rushMode = params.get('variant') === 'rush';
   const stepParam = params.get('step') ?? (rushMode ? 'running' : 'actions');
   const seatParam = (key: string, max: number) => {
@@ -275,7 +293,7 @@ const edgeMid = (board: Board, e: number) => {
 function step(st: GameState, seat: Seat, action: Action, log: GameEvent[]): GameState {
   const r = applyAction(st, seat, action);
   if (!r.ok) {
-    console.warn('[demo] sea action failed', action, r.error);
+    console.warn('[demo] action failed', action, r.error);
     return st;
   }
   log.push(...r.events);
@@ -485,4 +503,312 @@ export function demoSeaAct(action: Action): { ok: true; view: PlayerView; events
   const events = [...r.events];
   seaGame = settle(r.state, events);
   return { ok: true, view: getView(seaGame, 0), events };
+}
+
+// ---------------------------------------------------------------- Muhafızlar (knights) demo
+// Also a real engine game (like the sea demo): seat 0 is you, the bots answer their own decisions.
+//   &variant=knights&step=actions|roll|limit|pending  (&pending=<kind> picks the decision, &who=N makes seat N decide)
+//   &theme=anatolia|archipelago|space
+let knightsGame: GameState | null = null;
+
+const PENDING_KINDS = [
+  'discardProgress', 'pickDeck', 'aqueduct', 'loseCity', 'placeMetropolis', 'takeFromHand', 'giveCards',
+  'giveCommodity', 'removeKnight', 'placeKnight', 'relocateKnight', 'halveHand', 'takeProgress',
+] as const satisfies readonly Pending['kind'][];
+
+const ownCities = (st: GameState, seat: Seat, plain: boolean) => {
+  const metro = new Set(TRACKS.map((t) => st.knights?.metropolis[t]));
+  return Object.entries(st.buildings)
+    .filter(([v, b]) => b.owner === seat && b.kind === 'keep' && (!plain || !metro.has(Number(v))))
+    .map(([v]) => Number(v));
+};
+
+/** `count` goods out of a seat's resources and commodities, the biggest piles first. */
+function someGoods(st: GameState, seat: Seat, count: number): { resources: ResourceBag; commodities: CommodityBag } {
+  const have: Record<string, number> = { ...st.players[seat].resources, ...(st.knights?.commodities[seat] ?? {}) };
+  const out = { resources: emptyBag(), commodities: emptyCommodities() };
+  for (let n = count; n > 0; n--) {
+    const x = Object.keys(have).sort((a, b) => have[b] - have[a])[0];
+    if (!x || have[x] <= 0) break;
+    have[x] -= 1;
+    if ((RESOURCES as readonly string[]).includes(x)) out.resources[x as Resource] += 1;
+    else out.commodities[x as Commodity] += 1;
+  }
+  return out;
+}
+
+/** A bot's answer to the head decision (always legal when the state allows one). */
+function botResolve(st: GameState, head: Pending): unknown {
+  const k = st.knights!;
+  const seat = head.seat;
+  switch (head.kind) {
+    case 'discardProgress':
+    case 'takeProgress':
+      return { card: k.hands[head.kind === 'takeProgress' ? head.from : seat][0] };
+    case 'pickDeck':
+      return { track: TRACKS.find((t) => k.decks[t].length > 0) ?? 'science' };
+    case 'aqueduct':
+      return { resource: 'grain' };
+    case 'loseCity':
+    case 'placeMetropolis':
+      return { vertex: ownCities(st, seat, true)[0] };
+    case 'takeFromHand':
+      return someGoods(st, head.from, head.count);
+    case 'giveCards':
+    case 'halveHand':
+      return someGoods(st, seat, head.count);
+    case 'giveCommodity':
+      return { commodity: COMMODITIES.find((c) => k.commodities[seat][c] > 0) };
+    case 'removeKnight':
+      return { vertex: Number(Object.keys(k.knights).find((v) => k.knights[Number(v)].owner === seat)) };
+    case 'placeKnight':
+      return { vertex: knightSpots(st, seat)[0] };
+    case 'relocateKnight':
+      return { vertex: connectedFreeVertices(st, seat, head.from)[0] };
+  }
+}
+
+/** Bots act until it is your move (or your decision) again. */
+function settleKnights(st: GameState, log: GameEvent[]): GameState {
+  for (let guard = 0; guard < 300 && st.phase !== 'finished'; guard++) {
+    const before = st;
+    if (st.phase === 'setup') {
+      if (st.current === 0) return st;
+      st = setupTurn(st, null, log);
+    } else if (st.step === 'pending') {
+      const head = st.knights!.pending[0];
+      if (!head || head.seat === 0) return st;
+      st = step(st, head.seat, { type: 'resolve', choice: botResolve(st, head) as ResolveChoice }, log);
+    } else if (st.step === 'discard') {
+      const bot = Object.keys(st.discards).map(Number).find((s) => s !== 0);
+      if (bot === undefined) return st;
+      st = step(st, bot, { type: 'discard', ...someGoods(st, bot, st.discards[bot]) }, log);
+    } else {
+      if (st.current === 0) return st;
+      const seat = st.current;
+      const hand = st.knights!.hands[seat];
+      if (st.step === 'roll') st = step(st, seat, { type: 'roll' }, log);
+      else if (st.step === 'moveBandit') st = step(st, seat, { type: 'moveBandit', hex: validBanditHexes(st)[0] }, log);
+      else if (st.step === 'steal') st = step(st, seat, { type: 'steal', victim: st.stealCandidates[0] }, log);
+      else if (hand.length > PROGRESS_HAND_LIMIT) st = step(st, seat, { type: 'resolve', choice: { card: hand[0] } }, log);
+      else st = step(st, seat, { type: 'endTurn' }, log);
+    }
+    if (st === before) return st; // a bot got stuck: leave it rather than loop
+  }
+  return st;
+}
+
+function buildKnightsGame(large: boolean, stepParam: string, names: string[], params: URLSearchParams, log: GameEvent[]): GameState {
+  let st = createGame(
+    { mapSize: large ? 'large' : 'standard', seed: 23, targetPoints: KNIGHTS_TARGET, variant: 'knights', quickStart: false },
+    names.map((name, seat) => ({ name, color: PLAYER_COLORS[seat] })),
+  );
+  if (stepParam === 'setup') return st;
+  while (st.phase === 'setup') {
+    const before = st;
+    st = setupTurn(st, null, log);
+    if (st === before) break;
+  }
+  if (st.phase !== 'main') return st;
+  const k = () => st.knights!;
+  const RICH = { timber: 20, stone: 20, grain: 20, fiber: 20, ore: 20 };
+  const play = (seat: Seat, fn: () => void) => {
+    st.current = seat;
+    st.step = 'actions';
+    st.dice = [3, 5];
+    st.players[seat].resources = { ...RICH };
+    k().commodities[seat] = { paper: 20, cloth: 20, coin: 20 };
+    k().event = 'politics';
+    fn();
+    st.current = 0;
+  };
+  const roads = (seat: Seat, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const e = validRoadEdges(st, seat);
+      if (e.length) st = step(st, seat, { type: 'buildRoad', edge: e[(i * 3) % e.length] }, log);
+    }
+  };
+  const knightAt = (seat: Seat) => knightSpots(st, seat)[0];
+
+  // you: a second city, roads, two knights (one strong and active), a wall, trade 3 and the politics metropolis
+  play(0, () => {
+    roads(0, 3);
+    const out = validOutpostVertices(st, 0)[0];
+    if (out !== undefined) st = step(st, 0, { type: 'buildOutpost', vertex: out }, log);
+    const up = Object.entries(st.buildings).find(([, b]) => b.owner === 0 && b.kind === 'outpost');
+    if (up) st = step(st, 0, { type: 'upgrade', vertex: Number(up[0]) }, log);
+    for (let i = 0; i < 2; i++) {
+      const v = knightAt(0);
+      if (v !== undefined) st = step(st, 0, { type: 'buildKnight', vertex: v }, log);
+    }
+    const mine = Object.keys(k().knights).map(Number).filter((v) => k().knights[v].owner === 0);
+    if (mine[0] !== undefined) {
+      st = step(st, 0, { type: 'promoteKnight', vertex: mine[0] }, log);
+      st = step(st, 0, { type: 'activateKnight', vertex: mine[0] }, log);
+    }
+    if (mine[1] !== undefined) st = step(st, 0, { type: 'activateKnight', vertex: mine[1] }, log);
+    const city = ownCities(st, 0, false)[0];
+    if (city !== undefined) st = step(st, 0, { type: 'buildWall', vertex: city }, log);
+    for (let i = 0; i < 3; i++) st = step(st, 0, { type: 'improve', track: 'trade' }, log);
+    for (let i = 0; i < 4; i++) st = step(st, 0, { type: 'improve', track: 'politics' }, log);
+    const head = k().pending[0];
+    if (head?.kind === 'placeMetropolis') st = step(st, 0, { type: 'resolve', choice: { vertex: ownCities(st, 0, true)[0] } }, log);
+    st = step(st, 0, { type: 'improve', track: 'science' }, log);
+  });
+  // the bots: roads, a knight or two (seat 1 strong and active), a city and some improvements
+  for (let seat = 1; seat < names.length; seat++) {
+    play(seat, () => {
+      roads(seat, 2);
+      const up = Object.entries(st.buildings).find(([, b]) => b.owner === seat && b.kind === 'outpost');
+      if (up && seat === 1) st = step(st, seat, { type: 'upgrade', vertex: Number(up[0]) }, log);
+      for (let i = 0; i < (seat === 1 ? 2 : 1); i++) {
+        const v = knightAt(seat);
+        if (v !== undefined) st = step(st, seat, { type: 'buildKnight', vertex: v }, log);
+      }
+      const first = Object.keys(k().knights).map(Number).find((v) => k().knights[v].owner === seat);
+      if (first !== undefined && seat === 1) {
+        st = step(st, seat, { type: 'promoteKnight', vertex: first }, log);
+        st = step(st, seat, { type: 'activateKnight', vertex: first }, log);
+      }
+      st = step(st, seat, { type: 'improve', track: seat === 1 ? 'science' : 'trade' }, log);
+      if (seat === 1) st = step(st, seat, { type: 'improve', track: 'science' }, log);
+    });
+  }
+
+  // the merchant next to you, the ship well on its way, one attack already behind
+  const kn = k();
+  const hexNear = st.board.hexes.find((h) => h.terrain !== 'sea' && h.terrain !== 'barren' && h.vertices.some((v) => st.buildings[v]?.owner === 0));
+  if (hexNear) kn.merchant = { hex: hexNear.id, owner: 0 };
+  kn.barbarian = 5;
+  kn.attacks = 1;
+  kn.event = 'politics';
+  kn.vp[1].saviour = 1;
+  for (const piece of Object.values(kn.knights)) piece.activatedTurn = piece.active ? 6 : null;
+  for (const piece of Object.values(kn.knights)) piece.promotedTurn = null;
+  st.current = 0;
+  st.turn = 7;
+  st.freeRoads = 0;
+  st.trade = null;
+  kn.turnFx = { crane: false, fleet: [], medicine: false, freeWalls: 0, freePromotions: 0, fixedDice: null };
+  st.players.forEach((p, seat) => {
+    p.resources = seat === 0 ? { timber: 3, stone: 3, grain: 3, fiber: 2, ore: 3 } : { timber: 1, stone: seat, grain: 2, fiber: 1, ore: 1 };
+    kn.commodities[seat] = seat === 0 ? { paper: 2, cloth: 3, coin: 1 } : seat === 1 ? { paper: 1, cloth: 0, coin: 1 } : emptyCommodities();
+  });
+  // progress hands come out of the decks so the counts stay honest
+  const deal = (seat: Seat, cards: ProgressCard[]) => {
+    for (const c of cards) {
+      const t = TRACKS.find((x) => kn.decks[x].includes(c))!;
+      kn.decks[t].splice(kn.decks[t].indexOf(c), 1);
+      kn.hands[seat].push(c);
+    }
+  };
+  kn.hands = Object.fromEntries(names.map((_, s) => [s, [] as ProgressCard[]]));
+  const roll = stepParam === 'roll';
+  deal(0, roll ? ['alchemy', 'merchantFleet', 'spy'] : ['inventor', 'harborTrade', 'wedding', 'smith']);
+  deal(1, ['crane', 'deserter']);
+  if (names.length > 2) deal(2, ['resourceMonopoly']);
+  if (stepParam === 'limit') deal(0, ['commander']);
+  if (stepParam === 'roll') {
+    st.dice = null;
+    kn.event = null;
+    st.step = 'roll';
+  } else {
+    st.dice = [2, 6];
+    st.step = 'actions';
+    log.push({ type: 'rolled', seat: 0, dice: st.dice }, { type: 'eventDie', seat: 0, face: 'politics' });
+  }
+  if (stepParam === 'pending') {
+    const kind = (PENDING_KINDS as readonly string[]).includes(params.get('pending') ?? '') ? (params.get('pending') as Pending['kind']) : 'takeFromHand';
+    const who = Number(params.get('who') ?? 0) || 0;
+    const seat = who >= 0 && who < names.length ? who : 0;
+    const rival = seat === 0 ? 1 : 0;
+    let head: Pending | null = null;
+    switch (kind) {
+      case 'discardProgress':
+        deal(seat, seat === 0 ? ['commander'] : ['spy', 'envoy', 'saboteur']);
+        head = { seat, kind };
+        break;
+      case 'placeMetropolis':
+        head = { seat, kind, track: 'science' };
+        break;
+      case 'takeFromHand':
+        head = { seat, kind, from: rival, count: 2 };
+        break;
+      case 'giveCards':
+        head = { seat, kind, to: rival, count: 2 };
+        break;
+      case 'giveCommodity':
+        head = { seat, kind, to: rival };
+        break;
+      case 'removeKnight':
+        head = { seat, kind, for: rival };
+        break;
+      case 'placeKnight':
+        head = { seat, kind, level: 2, active: true };
+        break;
+      case 'relocateKnight': {
+        // a rival knight took the place of one of yours
+        const mine = Object.keys(kn.knights).map(Number).filter((v) => kn.knights[v].owner === seat && connectedFreeVertices(st, seat, v).length > 0);
+        const v = mine[0];
+        if (v !== undefined) {
+          const was = kn.knights[v];
+          kn.knights[v] = { owner: rival, level: 3, active: false, activatedTurn: null, promotedTurn: null };
+          head = { seat, kind, level: was.level, from: v, active: was.active, activatedTurn: was.activatedTurn };
+        }
+        break;
+      }
+      case 'halveHand': {
+        const n = st.players[seat].resources;
+        const total = RESOURCES.reduce((a, r) => a + n[r], 0) + COMMODITIES.reduce((a, c) => a + kn.commodities[seat][c], 0);
+        head = { seat, kind, count: Math.floor(total / 2) };
+        break;
+      }
+      case 'takeProgress':
+        head = { seat, kind, from: rival };
+        break;
+      default:
+        head = { seat, kind } as Pending;
+    }
+    if (head) {
+      kn.pending = [head];
+      kn.resume = 'actions';
+      st.step = 'pending';
+    }
+  }
+  return st;
+}
+
+function makeKnightsDemo(params: URLSearchParams): DemoData {
+  const large = params.get('size') === 'large';
+  const stepParam = params.get('step') ?? 'actions';
+  const names = large ? ['Elif', 'Kaan', 'Zeynep', 'Mert', 'Defne'] : ['Elif', 'Kaan', 'Zeynep'];
+  const events: GameEvent[] = [];
+  knightsGame = buildKnightsGame(large, stepParam, names, params, events);
+  const view = getView(knightsGame, 0);
+  const now = Date.now();
+  const themeParam = params.get('theme');
+  const theme: ThemeId = themeParam === 'archipelago' || themeParam === 'space' ? themeParam : 'anatolia';
+  const room: RoomInfo = {
+    code: 'DEMO1',
+    status: 'playing',
+    hostSeat: 0,
+    config: { mapSize: view.config.mapSize, targetPoints: KNIGHTS_TARGET, theme, dice: 'digital', quickStart: false, variant: 'knights', rush: DEFAULT_RUSH },
+    members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: true })),
+    maxPlayers: large ? 6 : 4,
+    createdAt: now - 3600_000,
+    updatedAt: now,
+  };
+  const log: LogEntry[] = events.slice(-60).map((event, i, all) => ({ ts: now - (all.length - i) * 4_000, event }));
+  const chat: ChatMessage[] = [{ seat: 1, name: 'Kaan', text: 'Gemi yaklaşıyor, muhafızları uyandırın!', ts: now - 45_000 }];
+  return { room, view, chat, log, clock: null };
+}
+
+/** The demo's stand-in for the server in a knights game: your action through the engine, then the bots. */
+export function demoKnightsAct(action: Action): { ok: true; view: PlayerView; events: GameEvent[] } | { ok: false; error: ActionError } {
+  if (!knightsGame) return { ok: false, error: 'badAction' };
+  const r = applyAction(knightsGame, 0, action);
+  if (!r.ok) return { ok: false, error: r.error };
+  const events = [...r.events];
+  knightsGame = settleKnights(r.state, events);
+  return { ok: true, view: getView(knightsGame, 0), events };
 }

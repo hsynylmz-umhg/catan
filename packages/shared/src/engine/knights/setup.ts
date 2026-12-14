@@ -1,6 +1,5 @@
-// Muhafızlar (Wardens): initial state and the setup rules that differ from classic.
+// Muhafızlar (Wardens): initial state. The setup rules that differ from classic live in setupRules.ts.
 import {
-  type GameConfig,
   type KnightsState,
   PROGRESS_DECKS,
   type ProgressCard,
@@ -8,7 +7,6 @@ import {
   TRACKS,
   type Track,
   emptyCommodities,
-  variantOf,
 } from '../../types';
 import { type Rng, shuffle } from '../rng';
 import { freshTurnFx } from './roll';
@@ -52,15 +50,3 @@ export function initialKnights(players: number, rng: Rng): KnightsState {
   };
 }
 
-/**
- * What a round-2 setup keep brings: resources per adjacent productive hex and setup roads after it.
- * Knights: the official setup (a city, 1 per hex, one road). Quick start (other variants): 2 per hex, two roads.
- */
-export function setupKeep(config: Pick<GameConfig, 'variant'>): { per: number; roads: number } {
-  return variantOf(config) === 'knights' ? { per: 1, roads: 1 } : { per: 2, roads: 2 };
-}
-
-/** Round 2 of setup places a keep: knights always, other variants with quick start. */
-export function roundTwoKeep(config: Pick<GameConfig, 'variant' | 'quickStart'>): boolean {
-  return variantOf(config) === 'knights' || config.quickStart === true;
-}

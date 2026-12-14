@@ -42,7 +42,8 @@ import {
 import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
 import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
-import { initialKnights, roundTwoKeep, setupKeep } from './knights/setup';
+import { initialKnights } from './knights/setup';
+import { roundTwoKeep, setupKeep } from './knights/setupRules';
 import { buildWallFor, improveFor } from './knights/improve';
 import {
   activateKnightFor,

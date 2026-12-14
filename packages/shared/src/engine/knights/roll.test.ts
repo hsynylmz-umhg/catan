@@ -13,6 +13,7 @@ import {
   emptyCommodities,
 } from '../../types';
 import { createGame } from '../game';
+import { getView } from '../view';
 import { bag, checkInvariants, edit, err, must } from '../testkit';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
@@ -363,5 +364,26 @@ describe('knights dice and production', () => {
     });
     expect(err(classic, 0, { type: 'resolve', choice: { resource: 'ore' } })).toBe('badAction');
     expect(knightsMain().knights!.resume).toBeNull();
+  });
+  it('the roller winning on a gate draw ends the game; another seat\'s leftover pending can no longer be answered', () => {
+    const s0 = edit(knightsMain(), (s) => {
+      const k = s.knights!;
+      k.vp[0]!.saviour = 12; // one point short of 13
+      k.levels[0]!.science = 1;
+      k.levels[1]!.science = 1;
+      k.hands[1] = ['crane', 'smith', 'medicine', 'mining'];
+      k.decks.science.push('alchemy', 'printing'); // top first: seat 0 draws printing, seat 1 a fifth card
+    });
+    const r = must(s0, 0, roll([1, 3], 'science'));
+    expect(r.events).toContainEqual({ type: 'progressDrawn', seat: 0, track: 'science', card: 'printing' });
+    expect(r.events).toContainEqual({ type: 'gameWon', seat: 0, points: 13 });
+    expect(r.state.phase).toBe('finished');
+    expect(r.state.winner).toBe(0);
+    // seat 1's discard is still queued, but the game is over: nobody can act on it
+    expect(r.state.knights!.pending).toEqual([{ seat: 1, kind: 'discardProgress' }]);
+    const view = getView(r.state, 1);
+    expect(view.phase).toBe('finished');
+    expect(err(r.state, 1, { type: 'resolve', choice: { card: 'crane' } })).toBe('wrongPhase');
+    expect(err(r.state, 0, { type: 'endTurn' })).toBe('wrongPhase');
   });
 });

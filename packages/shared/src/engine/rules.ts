@@ -17,7 +17,7 @@ import {
   TRACKS,
   type Track,
 } from '../types';
-import { setupKeep } from './knights/setup';
+import { setupKeep } from './knights/setupRules';
 import { edgeKind, setupShipSpotOk, touchesOwnShip, vertexOnHome, vertexOnLand } from './sea/rules';
 
 /** Any object carrying the public board situation: works with both GameState and PlayerView. */

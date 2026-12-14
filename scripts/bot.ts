@@ -1,8 +1,9 @@
 // Test bot: joins a room and plays simple legal moves. For local testing only.
 // Usage: npx tsx scripts/bot.ts <ROOM_CODE> [name] [ws-url]
 import {
-  bagTotal,
+  applyAction,
   canAfford,
+  emptyBag,
   RESOURCES,
   movableShips,
   shipTargets,
@@ -11,15 +12,20 @@ import {
   validOutpostVertices,
   validRoadEdges,
   validUpgradeVertices,
+  TRACKS,
   type Action,
+  type GameState,
   type PlayerView,
   type ResourceBag,
   type ServerMsg,
 } from '@kervan/shared';
+import { botMove } from '../packages/shared/src/engine/testkit';
 
 const [code, name = 'Bot', url = 'ws://localhost:3000/ws'] = process.argv.slice(2);
+/** Pause before each Wardens move (ms); BOT_DELAY=30 makes a fast trial game. */
+const DELAY = Number(process.env.BOT_DELAY ?? 600);
 if (!code) {
-  console.error('usage: npx tsx scripts/bot.ts <ROOM_CODE> [name] [ws-url]');
+  console.error('usage: [BOT_DELAY=ms] npx tsx scripts/bot.ts <ROOM_CODE> [name] [ws-url]');
   process.exit(1);
 }
 
@@ -115,11 +121,87 @@ function scheduleRush(v: PlayerView) {
   }, 600 + Math.random() * 900);
 }
 
+/**
+ * Wardens: the whole game as far as this seat can tell, hidden parts filled in with stand-ins of the right size
+ * (other hands, decks, goods), so the engine's random test bot (`botMove`, which plays every knights action and
+ * answers every pending decision) can pick the move. It only reads what is public or this seat's own.
+ */
+function asState(v: PlayerView): GameState {
+  const { players, you: _you, deckCount, knights, ...rest } = v;
+  const { deckCounts, hands, handCounts, commodities, commodityCounts, ...k } = knights!;
+  const seats = players.map((p) => p.seat);
+  const per = <T>(f: (s: number) => T) => Object.fromEntries(seats.map((s) => [s, f(s)])) as Record<number, T>;
+  return {
+    ...rest,
+    rng: 0,
+    deck: Array(deckCount).fill('glory'),
+    players: players.map((p) => ({
+      seat: p.seat,
+      name: p.name,
+      color: p.color,
+      resources: p.resources ?? { ...emptyBag(), ore: p.resourceCount },
+      cards: p.cards ?? [],
+      newCards: p.newCards ?? [],
+      raidersPlayed: p.raidersPlayed,
+      playedCardThisTurn: p.playedCardThisTurn,
+    })),
+    knights: {
+      ...k,
+      decks: Object.fromEntries(TRACKS.map((t) => [t, Array(deckCounts[t]).fill('smith')])),
+      hands: per((s) => hands[s] ?? Array(handCounts[s]).fill('smith')),
+      commodities: per((s) => commodities[s] ?? { paper: commodityCounts[s], cloth: 0, coin: 0 }),
+    },
+  } as GameState;
+}
+
+/** Wardens: on its own turn the bot first grows toward cities and metropolises (improve, then a city) if the rules allow. */
+function knightsGoal(s: GameState, me: number): Action | null {
+  if (s.phase !== 'main' || s.current !== me || s.step !== 'actions' || s.trade) return null;
+  const lv = s.knights!.levels[me]!;
+  const tries: Action[] = [
+    ...TRACKS.slice().sort((a, b) => lv[b] - lv[a]).map((track): Action => ({ type: 'improve', track })),
+    ...validUpgradeVertices(s, me).map((vertex): Action => ({ type: 'upgrade', vertex, to: 'keep' })),
+  ];
+  return tries.find((a) => applyAction(s, me, a).ok) ?? null;
+}
+
+// Wardens moves are decided on the freshest view when the timer fires; a refused move is tried again (new dice).
+const rng = { s: (Date.now() ^ (Math.random() * 2 ** 32)) >>> 0 };
+let knightsView: PlayerView | null = null;
+let knightsTimer: ReturnType<typeof setTimeout> | null = null;
+let refused = 0;
+function scheduleKnights(v: PlayerView | null) {
+  if (v) knightsView = v;
+  if (knightsTimer) return;
+  knightsTimer = setTimeout(() => {
+    knightsTimer = null;
+    const cur = knightsView;
+    if (!cur || cur.you === null || cur.phase === 'finished') return;
+    let m: ReturnType<typeof botMove>;
+    try {
+      const s = asState(cur);
+      const goal = refused === 0 ? knightsGoal(s, cur.you) : null;
+      m = goal ? { seat: cur.you, action: goal } : botMove(s, rng);
+    } catch (e) {
+      return console.log('no move:', (e as Error).message);
+    }
+    if (m.seat !== cur.you) return; // someone else has to act
+    if (refused > 50) {
+      // stuck on a move the server keeps refusing: end the turn if we can
+      if (cur.current === cur.you && cur.step === 'actions') act({ type: 'endTurn' });
+      refused = 0;
+      return;
+    }
+    act(m.action);
+  }, DELAY);
+}
+
 function play(v: PlayerView) {
   const me = v.you;
   if (me === null || v.phase === 'finished') return;
   const mine = v.players[me];
   if (v.rush && v.phase === 'main') return scheduleRush(v);
+  if (v.knights) return scheduleKnights(v);
 
   // Answer trade offers from others.
   if (v.trade && v.trade.from !== me && v.trade.responses[me] === undefined) {
@@ -213,11 +295,17 @@ ws.onmessage = (e) => {
     for (const ev of m.events) {
       if (ev.type === 'gameWon') console.log('game won by seat', ev.seat);
       if (['islandBonus', 'goldOwed', 'goldPicked', 'pirateMoved', 'shipMoved'].includes(ev.type)) console.log('event', JSON.stringify(ev));
+      if (['barbarianAttack', 'metropolis', 'progressPlayed', 'improved', 'cityLost'].includes(ev.type)) console.log('event', JSON.stringify(ev));
     }
+    refused = 0;
     play(m.view);
   } else if (m.t === 'error') {
     console.log('error:', m.code);
     lastKey = '';
+    if (knightsView && knightsView.phase !== 'finished') {
+      refused++;
+      scheduleKnights(null);
+    }
   }
 };
 ws.onclose = () => {

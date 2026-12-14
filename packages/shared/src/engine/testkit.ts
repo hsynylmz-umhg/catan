@@ -1,4 +1,4 @@
-// Test-only helpers (not exported from the engine index).
+// Test-only helpers (not exported from the engine index; scripts/bot.ts reuses `botMove` for Wardens bots).
 import {
   type Action,
   type Board,

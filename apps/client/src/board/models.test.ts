@@ -16,10 +16,22 @@ const MODEL_FILES = [
   'space-ship.glb',
   'pirate-ship.glb',
   'gold-deco.glb',
+  'anatolia-knight.glb',
+  'archipelago-knight.glb',
+  'space-knight.glb',
+  'wall.glb',
+  'metropolis-crown.glb',
+  'merchant.glb',
+  'anatolia-barbarian.glb',
+  'archipelago-barbarian.glb',
+  'space-barbarian.glb',
 ];
+// Wardens: a knight shows its level with two child meshes the client toggles (strong: level2, mighty: level2 + level3).
+const KNIGHTS = ['anatolia-knight.glb', 'archipelago-knight.glb', 'space-knight.glb'];
+const BARBARIANS = ['anatolia-barbarian.glb', 'archipelago-barbarian.glb', 'space-barbarian.glb'];
 // Ships sit on sea edges; the pirate and the gold deco have fixed colours (no `player`).
 const SHIPS = ['anatolia-ship.glb', 'archipelago-ship.glb', 'space-ship.glb', 'pirate-ship.glb'];
-const NO_PLAYER = ['space-dock.glb', 'pirate-ship.glb', 'gold-deco.glb'];
+const NO_PLAYER = ['space-dock.glb', 'pirate-ship.glb', 'gold-deco.glb', 'merchant.glb', ...BARBARIANS];
 const budget = (f: string) => (f === 'space-dock.glb' ? 1200 : SHIPS.includes(f) ? 500 : 600);
 
 interface Accessor { count: number; min?: number[]; max?: number[] }
@@ -27,7 +39,7 @@ interface Primitive { attributes: Record<string, number>; indices?: number; mode
 interface Gltf {
   scenes: { nodes: number[] }[];
   scene?: number;
-  nodes: { mesh?: number; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }[];
+  nodes: { name?: string; mesh?: number; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }[];
   meshes: { primitives: Primitive[] }[];
   accessors: Accessor[];
   materials: { name: string }[];
@@ -73,10 +85,14 @@ describe('themed piece models', () => {
     expect(roots).toHaveLength(1);
     const node = json.nodes[roots[0]];
     expect(node.mesh).toBeDefined();
-    expect(node.children ?? []).toHaveLength(0);
-    expect(node.rotation ?? [0, 0, 0, 1]).toEqual([0, 0, 0, 1]);
-    expect(node.scale ?? [1, 1, 1]).toEqual([1, 1, 1]);
-    for (const v of node.translation ?? [0, 0, 0]) expect(Math.abs(v)).toBeLessThan(1e-6);
+    const children = (node.children ?? []).map((i) => json.nodes[i]);
+    expect(children.map((c) => c.name)).toEqual(KNIGHTS.includes(f) ? ['level2', 'level3'] : []);
+    for (const n of [node, ...children]) {
+      expect(n.mesh).toBeDefined();
+      expect(n.rotation ?? [0, 0, 0, 1]).toEqual([0, 0, 0, 1]);
+      expect(n.scale ?? [1, 1, 1]).toEqual([1, 1, 1]);
+      for (const v of n.translation ?? [0, 0, 0]) expect(Math.abs(v)).toBeLessThan(1e-6);
+    }
     const pos = json.meshes[node.mesh!].primitives.map((p) => json.accessors[p.attributes.POSITION]);
     const min = [0, 1, 2].map((i) => Math.min(...pos.map((a) => a.min![i])));
     const max = [0, 1, 2].map((i) => Math.max(...pos.map((a) => a.max![i])));
@@ -103,6 +119,27 @@ describe('themed piece models', () => {
     const gold = readGlb('apps/client/public/models/gold-deco.glb').json.materials.map((m) => m.name);
     expect(gold).not.toContain('player');
     expect(gold).toContain('gold');
+  });
+
+  it('the merchant and the barbarians keep their own colours', () => {
+    const merchant = readGlb('apps/client/public/models/merchant.glb').json.materials.map((m) => m.name);
+    expect(merchant).not.toContain('player');
+    expect(merchant).toEqual(expect.arrayContaining(['cloth', 'accent', 'dark']));
+    for (const f of BARBARIANS) {
+      const names = readGlb(`apps/client/public/models/${f}`).json.materials.map((m) => m.name);
+      expect(names).not.toContain('player');
+      expect(names).toContain('raider');
+    }
+  });
+
+  // Level marks sit above the base figure, so the client can show them on their own (no extra transform).
+  it.each(KNIGHTS)('%s has its level marks above the ground', (f) => {
+    const { json } = readGlb(`apps/client/public/models/${f}`);
+    const root = json.nodes[json.scenes[json.scene ?? 0].nodes[0]];
+    for (const i of root.children ?? []) {
+      const pos = json.meshes[json.nodes[i].mesh!].primitives.map((p) => json.accessors[p.attributes.POSITION]);
+      expect(Math.min(...pos.map((a) => a.min![1]))).toBeGreaterThan(0.05);
+    }
   });
 
   // The bow's direction (+Z) cannot be read from bounds (the canoe is double-ended); it is fixed by construction

@@ -2,7 +2,7 @@
 
 Run the whole file inside Blender (Text Editor > Run Script, the Blender MCP
 `exec` tool, or `blender -b --python tools/models/build_models.py`). It is safe
-to run again: it replaces the objects it made before. It builds twelve objects
+to run again: it replaces the objects it made before. It builds 21 objects
 in the "KervanModels" collection, all standing on Z = 0 at the origin with the
 front (door, bow) facing -Y, which the glTF exporter turns into +Y up / +Z front:
 
@@ -18,11 +18,27 @@ front (door, bow) facing -Y, which the glTF exporter turns into +Y up / +Z front
     space-ship           Shuttle: delta wings, tail fin, glass canopy, three nozzles
     pirate-ship          Dark-hulled raider: black sails with a bone-white emblem
     gold-deco            A cluster of gold nuggets and two dark stones
+    anatolia-knight      Sipahi warden: kaftan, pointed helmet, round shield, spear
+    archipelago-knight   Island guardian: wrap skirt, tall oval shield, leaf-bladed spear
+    space-knight         Sentinel mech: glass visor, hexagonal shield, energy lance
+    wall                 Hexagonal crenellated ring wall with corner towers (a city stands inside)
+    metropolis-crown     Crown with five points and gold knobs, set on top of a city
+    merchant             Neutral robed trader with a turban, a pack and a staff
+    anatolia-barbarian   Raider galley: horned prow, rail shields, crimson sail with a dark eye
+    archipelago-barbarian  Storm war canoe: twin hulls, deck house, crimson crab-claw sail
+    space-barbarian      Meteor raider swarm: crystal-spiked rock craft and two escort rocks
+
+Each knight has two child objects, "<name>.level2" and "<name>.level3": the level
+marks the client toggles (strong shows level2, mighty level2 + level3). They are
+exported with the plain names "level2" / "level3" (see activate_theme()).
 
 Material names are a contract with the client: `player` (repainted with the
 owner's colour at runtime), `accent` (the theme's light trim), `dark` and, on
 space pieces, `glass`. The pirate ship (shared by every theme) has `hull`,
-`accent` and `dark` but no `player`; the gold deco has `gold` and `dark`. Each theme has its own accent/dark colours, stored as
+`accent` and `dark` but no `player`; the gold deco has `gold` and `dark`. The wall and
+the crown are shared by every theme and use `player`, `accent`, `dark`; the merchant has
+`cloth`, `accent`, `dark` and the barbarians `hull`, `raider`, `accent`, `dark` (no
+`player`). Each theme has its own accent/dark colours, stored as
 "accent.<theme>" / "dark.<theme>"; activate_theme() gives one theme's pair the
 plain names just before that theme's pieces are exported.
 
@@ -34,7 +50,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 COLLECTION = 'KervanModels'
 MODELS = (
@@ -50,9 +66,19 @@ MODELS = (
     'space-ship',
     'pirate-ship',
     'gold-deco',
+    'anatolia-knight',
+    'archipelago-knight',
+    'space-knight',
+    'wall',
+    'metropolis-crown',
+    'merchant',
+    'anatolia-barbarian',
+    'archipelago-barbarian',
+    'space-barbarian',
 )
-ROLE_ORDER = ('player', 'accent', 'dark', 'glass', 'hull', 'gold')
-FIXED_ROLES = ('player', 'glass', 'hull', 'gold')  # one material for every theme
+ROLE_ORDER = ('player', 'accent', 'dark', 'glass', 'hull', 'gold', 'cloth', 'raider')
+FIXED_ROLES = ('player', 'glass', 'hull', 'gold', 'cloth', 'raider')  # one material for every theme
+LEVELS = ('level2', 'level3')  # a knight's level marks: child objects the client shows or hides
 SEG = 12  # segments of round parts
 SMOOTH_ANGLE = 35.0  # edges flatter than this are shaded smooth
 
@@ -75,6 +101,16 @@ MATERIALS = {
     # Gold deco: warm gold nuggets (kept mostly non-metallic, see above) on dark stones.
     'gold': ('#f2c232', 0.25, 0.35, 1.0),
     'dark.gold': ('#3b332c', 0.0, 0.9, 1.0),
+    # Wardens pieces shared by every theme: the wall (owner colour, ivory stone trim), the metropolis
+    # crown (owner colour, gold points), the neutral merchant and the barbarians' crimson.
+    'accent.wall': ('#ece2c6', 0.0, 0.7, 1.0),
+    'dark.wall': ('#1d1a18', 0.0, 0.9, 1.0),
+    'accent.metropolis': ('#f0d27e', 0.15, 0.45, 1.0),
+    'dark.metropolis': ('#1b1612', 0.0, 0.9, 1.0),
+    'cloth': ('#c4a57c', 0.0, 0.8, 1.0),  # sand robe: no player colour
+    'accent.merchant': ('#f3ead6', 0.0, 0.7, 1.0),
+    'dark.merchant': ('#33251c', 0.0, 0.9, 1.0),
+    'raider': ('#8c1c2c', 0.0, 0.7, 1.0),  # barbarian sails and glow, darker than the red player
 }
 
 # glTF exporter settings shared by export_all() and the README's MCP steps.
@@ -145,16 +181,28 @@ def material(key):
 
 
 def activate_theme(theme=None):
-    """Name `theme`'s materials plainly ('accent', 'dark') for export; None restores every key."""
+    """Name `theme`'s materials plainly ('accent', 'dark') for export; None restores every key.
+
+    The theme's knight level marks ("anatolia-knight.level2", ...) likewise become plain
+    "level2" / "level3", the node names the client looks for.
+    """
     for m in list(bpy.data.materials):
         key = m.get('kv_key')
         if key and m.name != key:
             m.name = key
+    parts = [ob for ob in bpy.data.objects if ob.get('kv_part')]
+    for ob in parts:
+        full = f"{ob['kv_owner']}.{ob['kv_part']}"
+        if ob.name != full:
+            ob.name = full
     if theme:
         for role in ('accent', 'dark'):
             m = bpy.data.materials.get(f'{role}.{theme}')
             if m is not None:
                 m.name = role
+        for ob in parts:
+            if ob['kv_owner'] == f'{theme}-knight':
+                ob.name = ob['kv_part']
 
 
 # ---------------------------------------------------------------- mesh builder
@@ -721,22 +769,7 @@ def gold_deco():
         return seed[0] / 2 ** 31
 
     def nugget(cx, cy, cz, r, squash, role, n=11):
-        pts = []
-        for i in range(n):
-            zf = 1 - 2 * (i + 0.5) / n
-            a = i * 2.399963 + rnd() * 0.6
-            rr = r * (0.78 + 0.35 * rnd())
-            ring = math.sqrt(max(0.0, 1 - zf * zf))
-            pts.append(b.v(cx + rr * ring * math.cos(a), cy + rr * ring * math.sin(a), cz + rr * zf * squash))
-        hull = bmesh.ops.convex_hull(b.bm, input=pts)
-        loose = [g for g in hull['geom_interior'] + hull['geom_unused'] if isinstance(g, bmesh.types.BMVert)]
-        bmesh.ops.delete(b.bm, geom=loose, context='VERTS')
-        centre = Vector((cx, cy, cz))
-        for f in [g for g in hull['geom'] if isinstance(g, bmesh.types.BMFace)]:
-            f.material_index = ROLE_ORDER.index(role)
-            f.normal_update()
-            if f.normal.dot(f.calc_center_median() - centre) < 0:
-                f.normal_flip()
+        _nugget(b, rnd, cx, cy, cz, r, squash, role, n)
 
     nugget(-0.05, 0.03, 0.02, 0.06, 0.4, 'dark')  # stones under the heap
     nugget(0.055, -0.02, 0.016, 0.05, 0.4, 'dark')
@@ -750,9 +783,338 @@ def gold_deco():
     return b.finish('gold-deco')
 
 
+def _nugget(b, rnd, cx, cy, cz, r, squash, role, n=11):
+    """A faceted lump (nugget, stone, asteroid): convex hull of n jittered points on a squashed sphere."""
+    pts = []
+    for i in range(n):
+        zf = 1 - 2 * (i + 0.5) / n
+        a = i * 2.399963 + rnd() * 0.6
+        rr = r * (0.78 + 0.35 * rnd())
+        ring = math.sqrt(max(0.0, 1 - zf * zf))
+        pts.append(b.v(cx + rr * ring * math.cos(a), cy + rr * ring * math.sin(a), cz + rr * zf * squash))
+    hull = bmesh.ops.convex_hull(b.bm, input=pts)
+    loose = [g for g in hull['geom_interior'] + hull['geom_unused'] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.delete(b.bm, geom=loose, context='VERTS')
+    centre = Vector((cx, cy, cz))
+    for f in [g for g in hull['geom'] if isinstance(g, bmesh.types.BMFace)]:
+        f.material_index = ROLE_ORDER.index(role)
+        f.normal_update()
+        if f.normal.dot(f.calc_center_median() - centre) < 0:
+            f.normal_flip()
+
+
 def _ship_finish(b, name):
     b.settle()
     return b.finish(name)
+
+# ---------------------------------------------------------------- Wardens (knights mode)
+def _plinth(b, r=0.078, h=0.024, rim='accent'):
+    """Round token base a knight stands on: a `rim` band under a player-coloured top; returns its height."""
+    b.lathe([(r, 0.0), (r, h * 0.45), (r, h), (r - 0.008, h + 0.004)], [rim, 'player', 'player'], cap_top='player')
+    return h + 0.004
+
+
+def _flag(b, x0, x1, z0, z1, y, role, droop=0.012, t=0.004):
+    """Triangular pennant in the X-Z plane: its edge on a pole at x0 from z0 to z1, its tip out at x1."""
+    zt = (z0 + z1) / 2 - droop
+    coords = [(x0, y - t, z0), (x0, y - t, z1), (x1, y - t, zt), (x0, y + t, z0), (x0, y + t, z1), (x1, y + t, zt)]
+    b.convex(coords, [(0, 1, 2), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)], role)
+
+
+def _plate(b, poly, y0, y1, role):
+    """Convex polygon given in (x, z), extruded along Y from y0 to y1 (shields facing the front)."""
+    n = len(poly)
+    coords = [(x, y, z) for y in (y0, y1) for x, z in poly]
+    faces = [tuple(range(n)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    b.convex(coords, faces, role)
+
+
+def _ring_xz(cx, cz, rx, rz, n, phase=0.0):
+    return [(cx + rx * math.cos(phase + 2 * math.pi * k / n), cz + rz * math.sin(phase + 2 * math.pi * k / n)) for k in range(n)]
+
+
+def _knight_finish(b, levels, name):
+    """The knight object plus its level marks as child objects "<name>.level2" / "<name>.level3"."""
+    root = b.finish(name)
+    for part, lb in zip(LEVELS, levels):
+        ob = lb.finish(f'{name}.{part}')
+        ob.parent = root
+        ob['kv_owner'] = name
+        ob['kv_part'] = part
+    return root
+
+
+def anatolia_knight():
+    """Sipahi warden (~0.21 x 0.31, pennant included): kaftan with a gold sash, pointed helmet, round shield, spear.
+
+    level2: a pennant on the spear; level3: a gold knob and plume (tug) on the helmet.
+    """
+    b = Builder('anatolia')
+    z = _plinth(b)
+    b.lathe([(0.05, z), (0.044, 0.085), (0.043, 0.098), (0.034, 0.14), (0.028, 0.152)],
+            ['player', 'accent', 'player', 'player'], segs=10, cap_top='player')  # kaftan
+    b.lathe([(0.02, 0.15), (0.024, 0.162), (0.023, 0.175)], 'dark', segs=8)  # face under the mail
+    b.lathe([(0.031, 0.172), (0.031, 0.18), (0.022, 0.2), (0.008, 0.222), (0.0, 0.232)], 'accent', segs=8, cap_bottom='accent')  # helmet
+    b.lathe_y([(0.0, -0.08), (0.014, -0.077), (0.036, -0.07), (0.044, -0.066), (0.044, -0.056)],
+              ['accent', 'player', 'accent', 'accent'], segs=10, cx=-0.018, cz=0.1, cap_end='dark')  # round shield
+    px, py = 0.06, -0.012  # spear in the right hand
+    b.lathe([(0.0055, z), (0.0055, 0.27)], 'dark', segs=6, at=(px, py))
+    b.lathe([(0.0, 0.262), (0.012, 0.276), (0.0, 0.31)], 'accent', segs=4, at=(px, py))
+    b.beam((0.026, -0.004, 0.138), (px, py, 0.118), 0.018, 0.018, 'player')  # arm
+    l2 = Builder('anatolia')
+    _flag(l2, px + 0.004, px + 0.075, 0.2, 0.256, py, 'player')
+    l3 = Builder('anatolia')
+    l3.lathe([(0.0, 0.226), (0.011, 0.236), (0.009, 0.246), (0.0, 0.25)], 'accent', segs=6)  # gold knob
+    l3.lathe([(0.0, 0.246), (0.016, 0.262), (0.014, 0.29), (0.0, 0.312)], 'player', segs=6)  # plume
+    return _knight_finish(b, (l2, l3), 'anatolia-knight')
+
+
+def archipelago_knight():
+    """Island guardian (~0.15 x 0.31): wrap skirt, straw necklace, tall oval shield, leaf-bladed spear.
+
+    level2: a fan of straw-white feathers on the head; level3: taller feathers behind them.
+    """
+    b = Builder('archipelago')
+    z = _plinth(b)
+    b.lathe([(0.05, z), (0.04, 0.1)], 'player', segs=10, cap_top='player')  # skirt
+    b.lathe([(0.03, 0.1), (0.036, 0.132), (0.035, 0.143), (0.028, 0.152)], ['dark', 'accent', 'dark'], segs=10, cap_top='dark')  # torso
+    b.lathe([(0.0, 0.15), (0.022, 0.158), (0.024, 0.174), (0.018, 0.19), (0.0, 0.196)], 'dark', segs=8)  # head
+    _plate(b, _ring_xz(-0.02, 0.105, 0.034, 0.07, 10), -0.07, -0.058, 'player')  # tall oval shield
+    _plate(b, [(-0.026, 0.05), (-0.014, 0.05), (-0.014, 0.16), (-0.026, 0.16)], -0.074, -0.069, 'accent')  # its stripe
+    px, py = 0.06, -0.012
+    b.lathe([(0.0055, z), (0.0055, 0.262)], 'dark', segs=6, at=(px, py))
+    b.lathe([(0.0, 0.252), (0.014, 0.274), (0.0, 0.31)], 'accent', segs=4, at=(px, py))  # leaf blade
+    b.beam((0.026, -0.004, 0.138), (px, py, 0.118), 0.016, 0.016, 'dark')  # arm
+    l2 = Builder('archipelago')
+    for a in (-50, -25, 0, 25, 50):
+        r = math.radians(a)
+        l2.beam((0.0, 0.004, 0.186), (0.038 * math.sin(r), 0.004, 0.186 + 0.046 * math.cos(r)), 0.009, 0.009, 'accent')
+    l3 = Builder('archipelago')
+    for a in (-34, -12, 12, 34):
+        r = math.radians(a)
+        l3.beam((0.0, 0.016, 0.182), (0.06 * math.sin(r), 0.016, 0.182 + 0.085 * math.cos(r)), 0.01, 0.01, 'player')
+    return _knight_finish(b, (l2, l3), 'archipelago-knight')
+
+
+def space_knight():
+    """Sentinel mech (~0.17 x 0.3): armoured body, glass visor, shoulder shield, energy lance.
+
+    level2: an antenna with a beacon; level3: a halo ring above the head.
+    """
+    b = Builder('space')
+    b.lathe([(0.082, 0.0), (0.082, 0.014), (0.076, 0.014)], 'dark')  # metal foot ring
+    b.lathe([(0.076, 0.014), (0.076, 0.026), (0.07, 0.03)], 'player', cap_top='player')
+    for x in (-0.022, 0.022):
+        b.box(x - 0.013, x + 0.013, -0.016, 0.016, 0.03, 0.088, 'dark')  # legs
+    b.box(-0.042, 0.042, -0.028, 0.028, 0.085, 0.15, 'player')  # torso
+    b.box(-0.03, 0.03, -0.032, -0.026, 0.108, 0.124, 'accent')  # chest light
+    b.box(-0.022, 0.022, -0.022, 0.022, 0.15, 0.192, 'dark')  # head
+    b.box(-0.019, 0.019, -0.028, -0.02, 0.162, 0.18, 'glass')  # visor
+    for sx in (-1, 1):
+        x0, x1 = sorted((sx * 0.04, sx * 0.064))
+        b.box(x0, x1, -0.03, 0.03, 0.128, 0.16, 'player')  # shoulder pads
+        x0, x1 = sorted((sx * 0.044, sx * 0.06))
+        b.box(x0, x1, -0.012, 0.012, 0.075, 0.128, 'dark')  # arms
+    _plate(b, _ring_xz(-0.058, 0.098, 0.036, 0.04, 6, math.pi / 2), -0.05, -0.04, 'player')  # hexagonal shield
+    _plate(b, _ring_xz(-0.058, 0.098, 0.016, 0.018, 6, math.pi / 2), -0.054, -0.049, 'accent')
+    px, py = 0.07, -0.016  # lance
+    b.lathe([(0.0055, 0.03), (0.0055, 0.25)], 'dark', segs=6, at=(px, py))
+    b.lathe([(0.012, 0.244), (0.012, 0.256), (0.0, 0.3)], 'accent', segs=4, at=(px, py), cap_bottom='accent')
+    l2 = Builder('space')
+    l2.lathe([(0.004, 0.19), (0.004, 0.25)], 'dark', segs=6, at=(0.012, 0.0))
+    l2.lathe([(0.0, 0.244), (0.016, 0.258), (0.0, 0.272)], 'accent', segs=6, at=(0.012, 0.0))
+    l3 = Builder('space')
+    l3.torus((0.0, 0.0), 0.218, 0.036, 0.006, 'accent', segs=12, minor=4)
+    return _knight_finish(b, (l2, l3), 'space-knight')
+
+
+def _wall_box(b, cx, cy, ang, length, depth, z0, z1, role):
+    """Box centred on (cx, cy), `length` along the direction `ang` (radians), `depth` across it."""
+    ux, uy = math.cos(ang), math.sin(ang)
+    vx, vy = -uy, ux
+    coords = [(cx + su * ux * length / 2 + sv * vx * depth / 2, cy + su * uy * length / 2 + sv * vy * depth / 2, zz)
+              for zz in (z0, z1) for su in (-1, 1) for sv in (-1, 1)]
+    b.convex(coords, [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)], role)
+
+
+def wall():
+    """Sur (~0.55 x 0.11): hexagonal crenellated ring wall with corner towers and a gate at the front; the city stands inside."""
+    b = Builder('wall')
+    R, t, h = 0.25, 0.03, 0.07
+    b.lathe([(R, 0.0), (R, h - 0.014), (R, h), (R - t, h), (R - t, 0.0)], ['player', 'accent', 'accent', 'player'], segs=6, phase=0.0)
+    corners = [(R * math.cos(math.pi / 3 * k), R * math.sin(math.pi / 3 * k)) for k in range(6)]
+    for k, (x0, y0) in enumerate(corners):
+        x1, y1 = corners[(k + 1) % 6]
+        ang = math.atan2(y1 - y0, x1 - x0)
+        inset = (t / 2) / math.cos(math.pi / 6)  # from the corner line to the middle of the wall
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        nl = math.hypot(mx, my)
+        mx, my = mx - mx / nl * t / 2, my - my / nl * t / 2
+        for f in (-1, 1):
+            _wall_box(b, mx + f * 0.042 * math.cos(ang), my + f * 0.042 * math.sin(ang), ang, 0.036, t, h, h + 0.024, 'player')
+        b.lathe([(0.038, 0.0), (0.038, 0.09), (0.045, 0.09), (0.045, 0.112)], ['player', 'accent', 'accent'], segs=8,
+                at=(x0 * (1 - inset / R), y0 * (1 - inset / R)), cap_top='player')
+    front = -R * math.cos(math.pi / 6)
+    b.box(-0.032, 0.032, front - 0.005, front + 0.004, 0.0, 0.052, 'dark')  # gate
+    return b.finish('wall')
+
+
+def metropolis_crown():
+    """Metropolis crown (~0.13 x 0.11): owner-coloured band and five points with gold knobs, dark inside."""
+    b = Builder('metropolis')
+    r, w, h = 0.062, 0.009, 0.045
+    b.lathe([(r - w, h), (r - w, 0.004), (r - 0.004, 0.0), (r + 0.004, 0.0), (r + 0.004, 0.012), (r, 0.015), (r, h), (r - w, h)],
+            ['dark', 'dark', 'accent', 'accent', 'accent', 'player', 'player'], segs=10)
+    for k in range(5):
+        a = -math.pi / 2 + 2 * math.pi * k / 5
+        pts = []
+        for rr in (r, r - w):
+            pts += [(rr * math.cos(a - 0.36), rr * math.sin(a - 0.36), h - 0.002),
+                    (rr * math.cos(a + 0.36), rr * math.sin(a + 0.36), h - 0.002),
+                    ((rr - 0.004) * math.cos(a), (rr - 0.004) * math.sin(a), 0.092)]
+        b.convex(pts, [(0, 1, 2), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)], 'player')
+        tip = ((r - w / 2 - 0.004) * math.cos(a), (r - w / 2 - 0.004) * math.sin(a))
+        b.lathe([(0.0, 0.088), (0.01, 0.096), (0.008, 0.104), (0.0, 0.11)], 'accent', segs=6, at=tip)
+    return b.finish('metropolis-crown')
+
+
+def merchant():
+    """Merchant (~0.14 x 0.26): robed trader with a turban, a pack on the back and a staff; fixed neutral colours."""
+    b = Builder('merchant')
+    b.lathe([(0.072, 0.0), (0.072, 0.016), (0.066, 0.022)], 'dark', cap_top='dark')  # base
+    b.lathe([(0.05, 0.022), (0.046, 0.08), (0.045, 0.092), (0.036, 0.135), (0.028, 0.148)],
+            ['cloth', 'accent', 'cloth', 'cloth'], segs=10, cap_top='cloth')  # robe with a sash
+    b.lathe([(0.02, 0.146), (0.022, 0.158), (0.021, 0.168)], 'dark', segs=8)  # face
+    b.lathe([(0.026, 0.164), (0.034, 0.178), (0.031, 0.198), (0.016, 0.21), (0.0, 0.213)], 'accent', segs=8, cap_bottom='accent')  # turban
+    b.box(-0.038, 0.038, 0.026, 0.072, 0.07, 0.17, 'dark')  # pack
+    b.beam((-0.044, 0.05, 0.184), (0.044, 0.05, 0.184), 0.028, 0.028, 'cloth')  # bedroll on top
+    b.box(-0.028, 0.028, 0.072, 0.076, 0.1, 0.14, 'accent')  # pack flap
+    px, py = 0.056, -0.016
+    b.lathe([(0.005, 0.022), (0.005, 0.24)], 'dark', segs=6, at=(px, py))  # staff
+    b.lathe([(0.0, 0.236), (0.011, 0.246), (0.0, 0.256)], 'accent', segs=6, at=(px, py))
+    b.beam((0.024, -0.004, 0.13), (px, py, 0.112), 0.016, 0.016, 'cloth')  # arm
+    return b.finish('merchant')
+
+
+def _moved(b, build, dx=0.0, dy=0.0, dz=0.0, turn=0.0):
+    """Run build() and move only what it added: turned `turn` degrees about the Z axis, then shifted."""
+    before = set(b.bm.verts)
+    build()
+    added = [v for v in b.bm.verts if v not in before]
+    if turn:
+        bmesh.ops.rotate(b.bm, cent=(0.0, 0.0, 0.0), matrix=Matrix.Rotation(math.radians(turn), 3, 'Z'), verts=added)
+    bmesh.ops.translate(b.bm, vec=(dx, dy, dz), verts=added)
+
+
+def anatolia_barbarian():
+    """Raider galley (~0.34 x 0.46 x 0.65 long): horned beast prow, round shields along the rails, crimson sail with a dark eye."""
+    b = Builder('pirate')
+    _hull(b, [
+        (-0.27, 0.0, 0.0, 0.05, 0.07, 0.11),
+        (-0.2, 0.06, 0.036, 0.01, 0.032, 0.085),
+        (-0.08, 0.085, 0.05, 0.0, 0.024, 0.075),
+        (0.08, 0.085, 0.05, 0.0, 0.024, 0.075),
+        (0.2, 0.06, 0.036, 0.01, 0.032, 0.085),
+        (0.27, 0.0, 0.0, 0.05, 0.07, 0.11),
+    ], side='hull', rail='dark', deck='hull', rail_h=0.018)
+    b.prism([(-0.25, 0.09), (-0.27, 0.1), (-0.3, 0.16), (-0.33, 0.2), (-0.34, 0.185), (-0.315, 0.15), (-0.285, 0.088)], -0.012, 0.012, 'hull', axis='x')  # neck
+    for sx in (-1, 1):
+        b.beam((sx * 0.006, -0.325, 0.192), (sx * 0.045, -0.3, 0.245), 0.012, 0.012, 'accent')  # horns
+    b.prism([(0.25, 0.09), (0.285, 0.088), (0.31, 0.13), (0.3, 0.17), (0.285, 0.165), (0.29, 0.13)], -0.009, 0.009, 'dark', axis='x')  # stern post
+    for y in (-0.12, -0.04, 0.04, 0.12):  # shields hung on the rails
+        wd = 0.085 if abs(y) <= 0.08 else 0.085 - (abs(y) - 0.08) / 0.12 * 0.025
+        hexa = _ring_xz(y, 0.09, 0.026, 0.026, 6)
+        role = 'raider' if y in (-0.12, 0.04) else 'accent'
+        b.prism(hexa, wd - 0.001, wd + 0.007, role, axis='x')
+        b.prism(list(reversed(hexa)), -wd - 0.007, -wd + 0.001, 'raider' if role == 'accent' else 'accent', axis='x')
+    b.lathe([(0.008, 0.07), (0.006, 0.46)], 'dark', segs=6, at=(0.0, 0.0))  # mast
+    b.beam((-0.17, -0.01, 0.42), (0.17, -0.01, 0.42), 0.012, 0.012, 'dark')  # yard
+    _square_sail(b, 0.155, 0.15, 0.415, -0.016, 0.04, 'raider')
+    y = -0.016 - 0.04 - 0.004
+    b.lathe_y([(0.04, y - 0.004), (0.04, y - 0.001)], 'dark', segs=10, cz=0.29, cap_start='dark')  # the eye
+    b.lathe_y([(0.016, y - 0.008), (0.016, y - 0.005)], 'accent', segs=8, cz=0.29, cap_start='accent')
+    return _ship_finish(b, 'anatolia-barbarian')
+
+
+def archipelago_barbarian():
+    """Storm war canoe (~0.32 x 0.47 x 0.63 long): twin hulls with raised carved ends, a deck, crimson crab-claw sail."""
+    b = Builder('pirate')
+    stations = [
+        (-0.28, 0.0, 0.0, 0.05, 0.07, 0.115),
+        (-0.2, 0.03, 0.018, 0.006, 0.02, 0.07),
+        (-0.06, 0.04, 0.026, 0.0, 0.016, 0.06),
+        (0.06, 0.04, 0.026, 0.0, 0.016, 0.06),
+        (0.2, 0.03, 0.018, 0.006, 0.02, 0.07),
+        (0.28, 0.0, 0.0, 0.05, 0.07, 0.115),
+    ]
+    for sx in (-1, 1):
+        _moved(b, lambda: _hull(b, stations, side='hull', rail='accent', deck='dark', rail_h=0.012, rail_t=0.007), dx=sx * 0.12)
+        for y, d in ((-0.28, -1), (0.28, 1)):  # carved posts on the ends
+            b.beam((sx * 0.12, y, 0.1), (sx * 0.12, y + d * 0.03, 0.165), 0.012, 0.012, 'accent')
+    b.box(-0.13, 0.13, -0.12, 0.1, 0.066, 0.078, 'dark', bottom=True)  # deck across the hulls
+    b.box(-0.05, 0.05, -0.02, 0.06, 0.078, 0.12, 'hull')  # deck house
+    b.hip_roof(0.0, 0.02, 0.12, 0.12, 0.1, 0.04, 0.05, role='dark')
+
+    def rig():  # crab-claw sail: two spars rising from one foot, the sail between them
+        tack, a, c = (0.0, -0.1, 0.08), (0.0, -0.24, 0.47), (0.0, 0.16, 0.44)
+        b.beam(tack, a, 0.011, 0.011, 'dark')
+        b.beam(tack, c, 0.011, 0.011, 'dark')
+
+        def mix(p, q, t, bulge=0.0):
+            return (p[0] + (q[0] - p[0]) * t - bulge, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t)
+
+        notch = (0.0, -0.04, 0.34)  # the hollow between the claw's tips
+        b.sheet([
+            [tack, tack, tack],
+            [mix(tack, a, 0.5, 0.01), mix(tack, notch, 0.55, 0.03), mix(tack, c, 0.5, 0.01)],
+            [a, notch, c],
+        ], 'raider', (-1, 0, 0))
+        for p in (a, c):  # dark streamers on the tips
+            b.prism([(p[1], p[2] - 0.03), (p[1] + 0.07, p[2] - 0.022), (p[1], p[2])], -0.003, 0.003, 'dark', axis='x')
+
+    _moved(b, rig, turn=-35.0)  # trimmed across the hulls, so the sail shows from the front too
+    return _ship_finish(b, 'archipelago-barbarian')
+
+
+def _spike(b, base, tip, r, role):
+    """Four-sided pyramid from a base point to a tip (crystal shards)."""
+    a, c = Vector(base), Vector(tip)
+    d = (c - a).normalized()
+    side = d.cross(Vector((0, 0, 1)))
+    if side.length < 1e-6:
+        side = Vector((1, 0, 0))
+    side.normalize()
+    up = side.cross(d).normalized()
+    coords = [tuple(a + side * r), tuple(a + up * r), tuple(a - side * r), tuple(a - up * r), tuple(c)]
+    b.convex(coords, [(0, 1, 2, 3), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], role)
+
+
+def space_barbarian():
+    """Meteor raider swarm (~0.38 x 0.29 x 0.24 high): a faceted rock craft bristling with crimson crystals, an engine, two escort rocks."""
+    b = Builder('pirate')
+    seed = [777]
+
+    def rnd():
+        seed[0] = (seed[0] * 1103515245 + 12345) % 2 ** 31
+        return seed[0] / 2 ** 31
+
+    _nugget(b, rnd, 0.0, 0.0, 0.085, 0.11, 0.75, 'hull', n=16)
+    for base, tip, r in (
+        ((0.0, -0.02, 0.15), (0.01, -0.05, 0.25), 0.026),
+        ((-0.05, 0.0, 0.13), (-0.11, -0.02, 0.2), 0.02),
+        ((0.05, 0.02, 0.13), (0.1, 0.04, 0.21), 0.02),
+        ((0.0, -0.08, 0.1), (0.0, -0.16, 0.12), 0.018),
+        ((-0.02, 0.06, 0.14), (-0.03, 0.08, 0.2), 0.016),
+    ):
+        _spike(b, base, tip, r, 'raider')
+    b.lathe_y([(0.036, 0.07), (0.044, 0.13)], 'dark', segs=8, cz=0.08, cap_end='raider')  # engine with its glow
+    _nugget(b, rnd, -0.15, -0.11, 0.04, 0.04, 0.85, 'dark', n=10)  # escorts
+    _spike(b, (-0.15, -0.11, 0.06), (-0.16, -0.13, 0.11), 0.012, 'raider')
+    _nugget(b, rnd, 0.16, 0.06, 0.035, 0.034, 0.85, 'dark', n=10)
+    _spike(b, (0.16, 0.06, 0.055), (0.18, 0.05, 0.095), 0.011, 'raider')
+    b.settle()
+    return b.finish('space-barbarian')
+
 
 # ---------------------------------------------------------------- driver
 BUILDERS = {
@@ -768,11 +1130,26 @@ BUILDERS = {
     'space-ship': space_ship,
     'pirate-ship': pirate_ship,
     'gold-deco': gold_deco,
+    'anatolia-knight': anatolia_knight,
+    'archipelago-knight': archipelago_knight,
+    'space-knight': space_knight,
+    'wall': wall,
+    'metropolis-crown': metropolis_crown,
+    'merchant': merchant,
+    'anatolia-barbarian': anatolia_barbarian,
+    'archipelago-barbarian': archipelago_barbarian,
+    'space-barbarian': space_barbarian,
 }
 
 
 def triangles(ob):
-    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    """Triangles of a model, its level marks included."""
+    return sum(len(p.vertices) - 2 for o in (ob, *ob.children) for p in o.data.polygons)
+
+
+def export_theme(name):
+    """The theme whose accent/dark a model is exported with: barbarians share the pirate's bone and black."""
+    return 'pirate' if name.endswith('-barbarian') else name.split('-')[0]
 
 
 def build_all():
@@ -791,9 +1168,10 @@ def export_all(out_dir):
     """Write every model to out_dir/<name>.glb (normal Blender only; the MCP guarded exec cannot write files)."""
     layout(False)
     for name in MODELS:
-        activate_theme(name.split('-')[0])
+        activate_theme(export_theme(name))
+        root = bpy.data.objects[name]
         for ob in bpy.context.view_layer.objects:
-            ob.select_set(ob.name == name)
+            ob.select_set(ob == root or ob.parent == root)
         bpy.context.view_layer.objects.active = bpy.data.objects[name]
         bpy.ops.export_scene.gltf(filepath=f'{out_dir}/{name}.glb', use_selection=True, **GLTF_OPTIONS)
     activate_theme(None)

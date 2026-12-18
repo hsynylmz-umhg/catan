@@ -25,6 +25,8 @@ import { BagView, ComEmblem, ComIcon, Ico, type IcoName } from '../ui/Icons';
 import { Sheet } from '../ui/common';
 import { BarbarianShape, KnightShape } from '../ui/Pieces';
 import { faceName, trackName } from './logText';
+import { TradeBadges } from './TradeStrip';
+import type { Draft } from './tradeDraft';
 
 export const TRACK_ICON: Record<Track, IcoName> = { trade: 'trackTrade', politics: 'trackPolitics', science: 'trackScience' };
 
@@ -61,16 +63,24 @@ export function EventDie({ face }: { face: EventFace | null }) {
 }
 
 /** The commodity row under the resource hand (glows when a count goes up). */
-function ComCard({ com, n, label }: { com: Commodity; n: number; label: string }) {
+function ComCard({ com, n, label, onTap, want, give }: { com: Commodity; n: number; label: string; onTap?: () => void; want?: number; give?: number }) {
   const prev = useRef(n);
   const [gain, setGain] = useState(0);
   useEffect(() => {
     if (n > prev.current) setGain((g) => g + 1);
     prev.current = n;
   }, [n]);
+  const Tag = onTap ? 'button' : 'div';
   return (
-    <div className={`ccard${n > 0 ? '' : ' zero'}${gain ? ' bump' : ''}`} style={{ ['--rc' as string]: `var(--com-${com})` }} role="listitem" aria-label={`${label}: ${n}`}>
+    <Tag
+      className={`ccard${n > 0 ? '' : ' zero'}${gain ? ' bump' : ''}${onTap ? ' tap' : ''}`}
+      style={{ ['--rc' as string]: `var(--com-${com})` }}
+      role={onTap ? undefined : 'listitem'}
+      aria-label={`${label}: ${n}${want ? ` (+${want})` : ''}${give ? ` (−${give})` : ''}`}
+      onClick={onTap}
+    >
       {gain > 0 && <span key={gain} className="gain" aria-hidden />}
+      <TradeBadges want={want} give={give} />
       <span className="ccard-emb" aria-hidden>
         <ComEmblem com={com} size={22} />
       </span>
@@ -80,18 +90,18 @@ function ComCard({ com, n, label }: { com: Commodity; n: number; label: string }
       <b className="ccard-n" aria-hidden key={`c${gain}`}>
         {n}
       </b>
-    </div>
+    </Tag>
   );
 }
 
-export function CommodityRow({ view, me }: { view: PlayerView; me: PublicPlayer }) {
+export function CommodityRow({ view, me, onTap, draft }: { view: PlayerView; me: PublicPlayer; onTap?: (g: Commodity) => void; draft?: Draft | null }) {
   const t = useT();
   const names = useNames();
   const bag = view.knights?.commodities[me.seat];
   return (
     <div className="com-row" role="list" aria-label={t('hand.commodities')}>
       {COMMODITIES.map((c) => (
-        <ComCard key={c} com={c} n={bag?.[c] ?? 0} label={names.com(c)} />
+        <ComCard key={c} com={c} n={bag?.[c] ?? 0} label={names.com(c)} onTap={onTap && (() => onTap(c))} want={draft?.want[c]} give={draft?.give[c]} />
       ))}
     </div>
   );

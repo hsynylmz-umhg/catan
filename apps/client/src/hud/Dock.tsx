@@ -8,6 +8,8 @@ import { CommodityRow, EventDie } from './Knights';
 import { faceName } from './logText';
 import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
 import * as eng from '../engineSafe';
+import { TradeBadges, TradeStrip } from './TradeStrip';
+import { type Draft, type Good, addWant, newDraft } from './tradeDraft';
 
 export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | 'progress' | 'knight' | 'chart' | null;
 
@@ -355,29 +357,37 @@ function DiceEntry({ view, me }: { view: PlayerView; me: PublicPlayer | null }) 
   );
 }
 
-/** One illustrated resource card; glows briefly whenever its count goes up. */
-function ResCard({ res, n, label }: { res: Resource; n: number; label: string }) {
+/** One illustrated resource card; glows briefly whenever its count goes up. With `onTap` it is a button (want one more). */
+function ResCard({ res, n, label, onTap, want, give }: { res: Resource; n: number; label: string; onTap?: () => void; want?: number; give?: number }) {
   const prev = useRef(n);
   const [gain, setGain] = useState(0);
   useEffect(() => {
     if (n > prev.current) setGain((g) => g + 1);
     prev.current = n;
   }, [n]);
+  const Tag = onTap ? 'button' : 'div';
   return (
-    <div className={`rcard${n > 0 ? '' : ' zero'}${gain ? ' bump' : ''}`} style={{ ['--rc' as string]: `var(--res-${res})` }} role="listitem" aria-label={`${label}: ${n}`}>
+    <Tag
+      className={`rcard${n > 0 ? '' : ' zero'}${gain ? ' bump' : ''}${onTap ? ' tap' : ''}`}
+      style={{ ['--rc' as string]: `var(--res-${res})` }}
+      role={onTap ? undefined : 'listitem'}
+      aria-label={`${label}: ${n}${want ? ` (+${want})` : ''}${give ? ` (−${give})` : ''}`}
+      onClick={onTap}
+    >
       {gain > 0 && <span key={gain} className="gain" aria-hidden />}
       <span className="rcard-count" aria-hidden key={`c${gain}`}>
         {n}
       </span>
+      <TradeBadges want={want} give={give} />
       <ResEmblem res={res} />
       <span className="rcard-name" aria-hidden>
         {label}
       </span>
-    </div>
+    </Tag>
   );
 }
 
-function Hand({ me, view, open }: { me: PublicPlayer; view: PlayerView; open: (d: DialogName) => void }) {
+function Hand({ me, view, open, onTap, draft }: { me: PublicPlayer; view: PlayerView; open: (d: DialogName) => void; onTap?: (g: Good) => void; draft: Draft | null }) {
   const t = useT();
   const names = useNames();
   const bag = me.resources;
@@ -388,7 +398,7 @@ function Hand({ me, view, open }: { me: PublicPlayer; view: PlayerView; open: (d
     return (
       <div className="hand" role="list" aria-label={t('pl.resources')}>
         {RESOURCES.map((r) => (
-          <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} />
+          <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} />
         ))}
         <button className={`rcard decree progress${n > PROGRESS_HAND_LIMIT ? ' over' : ''}`} onClick={() => open('progress')} aria-label={`${t('pg.title')}: ${n}`}>
           <span className="rcard-count" aria-hidden>
@@ -407,7 +417,7 @@ function Hand({ me, view, open }: { me: PublicPlayer; view: PlayerView; open: (d
   return (
     <div className="hand" role="list" aria-label={t('pl.resources')}>
       {RESOURCES.map((r) => (
-        <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} />
+        <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} />
       ))}
       <button
         className="rcard decree"
@@ -491,6 +501,21 @@ export function Dock({
   const overLimit = !!kn && !!me && (kn.hands[me.seat]?.length ?? 0) > PROGRESS_HAND_LIMIT;
   const endTurn = () => (overLimit ? open('progress') : act({ type: 'endTurn' }));
 
+  // the 4-row trade panel: tapping a hand card wants one more of it; it closes whenever acting stops
+  const pushToast = useStore((s) => s.pushToast);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const canTrade = myActions && !mode;
+  useEffect(() => {
+    if (!canTrade) setDraft(null);
+  }, [canTrade]);
+  const tapHand = (g: Good) => {
+    if (!draft) return setDraft(newDraft({ [g]: 1 }));
+    const next = addWant(draft, g);
+    if (next === 'inGive') pushToast({ kind: 'info', key: 'ts.inGive' });
+    else setDraft(next);
+  };
+  const handTap = canTrade ? tapHand : undefined;
+
   return (
     <section className={`dock${status.mine ? ' mine' : ''}${rush ? ' rush' : ''}`} aria-label={t('game.dock')}>
       <div className="status" aria-live="polite">
@@ -517,8 +542,9 @@ export function Dock({
 
       {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
-      {me && <Hand me={me} view={view} open={open} />}
-      {me && kn && <CommodityRow view={view} me={me} />}
+      {me && draft && canTrade && <TradeStrip view={view} me={me} draft={draft} setDraft={setDraft} />}
+      {me && <Hand me={me} view={view} open={open} onTap={handTap} draft={draft} />}
+      {me && kn && <CommodityRow view={view} me={me} onTap={handTap} draft={draft} />}
 
       {!hostEntry && (
       <div className={`actions${locked ? ' locked' : ''}`}>

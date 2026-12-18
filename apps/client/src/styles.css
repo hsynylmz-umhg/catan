@@ -545,6 +545,61 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
   .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status status" "trade trade" "dicein dicein" "hand actions"; }
 }
 
+/* ---------- trade strip: 4-row trade panel over the dock (rows bottom to top: hand, want, give, pick) ---------- */
+.rcard.tap, .ccard.tap { font: inherit; color: inherit; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+.rcard.tap { text-align: center; }
+.rcard.tap:hover, .ccard.tap:hover { filter: brightness(1.12); }
+.rcard.tap:active, .ccard.tap:active { transform: translateY(1px); }
+.rcard.tap.zero:hover, .ccard.tap.zero:hover { filter: saturate(.25) brightness(.9); }
+.tb-want, .tb-give {
+  position: absolute; top: -7px; left: -5px; z-index: 1; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 11px;
+  display: grid; place-items: center; font: 800 13px/1 var(--font-display); font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .5); animation: bump .35s cubic-bezier(.2, 1.6, .4, 1);
+}
+.tb-want { background: var(--accent2); color: #062421; }
+.tb-give { background: var(--warn); color: #fff; }
+.tb-want + .tb-give { top: 17px; }
+.ccard .tb-want, .ccard .tb-give { top: -9px; left: -4px; height: 18px; min-width: 22px; font-size: 12px; }
+.ccard .tb-want + .tb-give { top: auto; bottom: -9px; }
+
+.trade-strip {
+  position: absolute; left: 8px; right: 8px; bottom: calc(100% + 8px); z-index: 5; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px 10px; border-radius: 14px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line));
+  box-shadow: 0 14px 34px -8px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .06); animation: ts-in .2s cubic-bezier(.2, .85, .3, 1);
+}
+@keyframes ts-in { from { transform: translateY(10px); opacity: 0; } }
+.ts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ts-head .seg button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; }
+.ts-x { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: var(--muted); cursor: pointer; }
+.ts-x:hover { color: var(--ink); }
+.ts-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 44px; padding: 3px 0; border-top: 1px solid var(--line); }
+.ts-label { font-size: 11px; font-weight: 800; letter-spacing: .02em; color: var(--muted); line-height: 1.15; }
+.ts-want .ts-label { color: var(--accent2-ink); }
+.ts-give .ts-label { color: var(--warn-ink); }
+.ts-cards { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.ts-empty { font-size: 12px; color: var(--muted); }
+.ts-card {
+  position: relative; display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 7px 0 5px; border-radius: 9px; cursor: pointer;
+  font: inherit; color: var(--ink); background: var(--bg2); border: 1px solid var(--line); -webkit-tap-highlight-color: transparent;
+}
+.ts-card b { font: 800 15px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.ts-card small { font-size: 10px; font-weight: 800; color: var(--gold); }
+.ts-card:hover:not(:disabled) { border-color: color-mix(in srgb, var(--gold) 60%, var(--line)); }
+.ts-card.off { opacity: .4; cursor: default; }
+.ts-want .ts-card { border-color: color-mix(in srgb, var(--accent2) 70%, transparent); background: color-mix(in srgb, var(--accent2) 16%, var(--bg2)); }
+.ts-give .ts-card { border-color: color-mix(in srgb, var(--warn) 70%, transparent); background: color-mix(in srgb, var(--warn) 16%, var(--bg2)); }
+.ts-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ts-note { font-size: 13px; font-weight: 700; color: var(--muted); }
+.ts-note.warn { color: var(--warn-ink); }
+.ts-foot .btn { display: inline-flex; align-items: center; gap: 6px; }
+@media (min-width: 900px) {
+  .trade-strip { left: 16px; right: auto; width: 540px; }
+  .ts-card { height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trade-strip, .tb-want, .tb-give { animation: none; }
+}
+
 /* ---------- sheets / dialogs ---------- */
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center;

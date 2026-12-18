@@ -63,7 +63,7 @@ export function EventDie({ face }: { face: EventFace | null }) {
 }
 
 /** The commodity row under the resource hand (glows when a count goes up). */
-function ComCard({ com, n, label, onTap, want, give }: { com: Commodity; n: number; label: string; onTap?: () => void; want?: number; give?: number }) {
+function ComCard({ com, n, label, onTap, want, give, hint }: { com: Commodity; n: number; label: string; onTap?: () => void; want?: number; give?: number; hint?: number }) {
   const prev = useRef(n);
   const [gain, setGain] = useState(0);
   useEffect(() => {
@@ -81,6 +81,11 @@ function ComCard({ com, n, label, onTap, want, give }: { com: Commodity; n: numb
     >
       {gain > 0 && <span key={gain} className="gain" aria-hidden />}
       <TradeBadges want={want} give={give} />
+      {onTap && hint && (
+        <kbd className="rc-key" aria-hidden>
+          {hint}
+        </kbd>
+      )}
       <span className="ccard-emb" aria-hidden>
         <ComEmblem com={com} size={22} />
       </span>
@@ -100,8 +105,8 @@ export function CommodityRow({ view, me, onTap, draft }: { view: PlayerView; me:
   const bag = view.knights?.commodities[me.seat];
   return (
     <div className="com-row" role="list" aria-label={t('hand.commodities')}>
-      {COMMODITIES.map((c) => (
-        <ComCard key={c} com={c} n={bag?.[c] ?? 0} label={names.com(c)} onTap={onTap && (() => onTap(c))} want={draft?.want[c]} give={draft?.give[c]} />
+      {COMMODITIES.map((c, i) => (
+        <ComCard key={c} com={c} n={bag?.[c] ?? 0} label={names.com(c)} onTap={onTap && (() => onTap(c))} want={draft?.want[c]} give={draft?.give[c]} hint={RESOURCES.length + i + 1} />
       ))}
     </div>
   );

@@ -8,9 +8,9 @@ import { CommodityRow, EventDie } from './Knights';
 import { faceName } from './logText';
 import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
 import * as eng from '../engineSafe';
-import { TradeBadges, TradeStrip } from './TradeStrip';
-import { BuildTiles, buildTiles, type Tile } from './BuildTiles';
-import { type Draft, type Good, addWant, newDraft } from './tradeDraft';
+import { TradeBadges, TradeStrip, submitDraft, tradeCounts } from './TradeStrip';
+import { BuildTiles, TILE_KEYS, buildTiles, type Tile } from './BuildTiles';
+import { type Draft, type Good, addGive, addWant, isReady, newDraft, setTab } from './tradeDraft';
 
 export type DialogName = 'build' | 'cards' | 'menu' | 'progress' | 'knight' | 'chart' | null;
 
@@ -359,7 +359,7 @@ function DiceEntry({ view, me }: { view: PlayerView; me: PublicPlayer | null }) 
 }
 
 /** One illustrated resource card; glows briefly whenever its count goes up. With `onTap` it is a button (want one more). */
-function ResCard({ res, n, label, onTap, want, give }: { res: Resource; n: number; label: string; onTap?: () => void; want?: number; give?: number }) {
+function ResCard({ res, n, label, onTap, want, give, hint }: { res: Resource; n: number; label: string; onTap?: () => void; want?: number; give?: number; hint?: number }) {
   const prev = useRef(n);
   const [gain, setGain] = useState(0);
   useEffect(() => {
@@ -380,6 +380,11 @@ function ResCard({ res, n, label, onTap, want, give }: { res: Resource; n: numbe
         {n}
       </span>
       <TradeBadges want={want} give={give} />
+      {onTap && hint && (
+        <kbd className="rc-key" aria-hidden>
+          {hint}
+        </kbd>
+      )}
       <ResEmblem res={res} />
       <span className="rcard-name" aria-hidden>
         {label}
@@ -398,8 +403,8 @@ function Hand({ me, view, open, onTap, draft }: { me: PublicPlayer; view: Player
     const n = kn.hands[me.seat]?.length ?? kn.handCounts[me.seat] ?? 0;
     return (
       <div className="hand" role="list" aria-label={t('pl.resources')}>
-        {RESOURCES.map((r) => (
-          <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} />
+        {RESOURCES.map((r, i) => (
+          <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} hint={i + 1} />
         ))}
         <button className={`rcard decree progress${n > PROGRESS_HAND_LIMIT ? ' over' : ''}`} onClick={() => open('progress')} aria-label={`${t('pg.title')}: ${n}`}>
           <span className="rcard-count" aria-hidden>
@@ -417,8 +422,8 @@ function Hand({ me, view, open, onTap, draft }: { me: PublicPlayer; view: Player
   }
   return (
     <div className="hand" role="list" aria-label={t('pl.resources')}>
-      {RESOURCES.map((r) => (
-        <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} />
+      {RESOURCES.map((r, i) => (
+        <ResCard key={r} res={r} n={bag ? bag[r] : 0} label={names.res(r)} onTap={onTap && (() => onTap(r))} want={draft?.want[r]} give={draft?.give[r]} hint={i + 1} />
       ))}
       <button
         className="rcard decree"
@@ -525,6 +530,51 @@ export function Dock({
       else setMode(tile.kind);
     } else if (tile.state === 'missing') setDraft(draft?.fromBuild === tile.kind ? null : newDraft(tile.missing, tile.kind));
   };
+  const more = kn || view.sea ? () => open('build') : undefined;
+
+  // PC keys (the latest closure runs, the listener is added once):
+  // 1–5 want a resource (6–8 a Wardens commodity), Shift+digit gives it, B bank/players, Enter send, Esc close,
+  // Q W E R T Y the build tiles from the left (then "More"), Space rolls or ends the turn.
+  const onKey = useRef<(e: KeyboardEvent) => void>();
+  onKey.current = (e) => {
+    const el = e.target;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !me) return;
+    if ((el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"]')) || document.querySelector('.sheet-backdrop')) return;
+    const goods: Good[] = kn ? [...RESOURCES, ...COMMODITIES] : [...RESOURCES];
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    let done = true;
+    if (digit && canTrade && goods[Number(digit[1]) - 1]) {
+      const g = goods[Number(digit[1]) - 1]!;
+      if (!e.shiftKey) tapHand(g);
+      else if (draft) {
+        const { have, rate } = tradeCounts(view, me);
+        const next = addGive(draft, g, have, rate);
+        if (next === 'inWant') pushToast({ kind: 'info', key: 'ts.inWant' });
+        else if (next !== 'none') setDraft(next);
+      } else done = false;
+    } else if (e.code === 'KeyB' && draft) setDraft(setTab(draft, draft.tab === 'bank' ? 'players' : 'bank'));
+    else if (e.code === 'Enter' && draft && isReady(draft, tradeCounts(view, me).rate)) {
+      if (submitDraft(view, me, draft, act)) setDraft(null);
+    } else if (e.code === 'Escape' && (draft || mode)) {
+      if (draft) setDraft(null);
+      else setMode(null);
+    } else if (canTrade && TILE_KEYS.includes(e.code)) {
+      const i = TILE_KEYS.indexOf(e.code);
+      const tile = tiles[i];
+      if (tile && (tile.state === 'ready' || tile.state === 'missing')) tapTile(tile);
+      else if (i === tiles.length && more) more();
+      else done = false;
+    } else if (e.code === 'Space' && myRoll) act({ type: 'roll' });
+    else if (e.code === 'Space' && myActions && !mode && !rush && !draft) endTurn();
+    else done = false;
+    // also stops a focused button from being pressed by the same Space / Enter
+    if (done) e.preventDefault();
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onKey.current?.(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
 
   return (
     <section className={`dock${status.mine ? ' mine' : ''}${rush ? ' rush' : ''}`} aria-label={t('game.dock')}>
@@ -553,7 +603,7 @@ export function Dock({
       {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
       {me && draft && canTrade && <TradeStrip view={view} me={me} draft={draft} setDraft={setDraft} />}
-      {me && tiles.length > 0 && <BuildTiles view={view} me={me} tiles={tiles} draft={draft} onTap={tapTile} onMore={kn || view.sea ? () => open('build') : undefined} />}
+      {me && tiles.length > 0 && <BuildTiles view={view} me={me} tiles={tiles} draft={draft} onTap={tapTile} onMore={more} />}
       {me && <Hand me={me} view={view} open={open} onTap={handTap} draft={draft} />}
       {me && kn && <CommodityRow view={view} me={me} onTap={handTap} draft={draft} />}
 

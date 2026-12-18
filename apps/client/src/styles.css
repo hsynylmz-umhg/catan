@@ -524,7 +524,8 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
   }
   .tabs { border-radius: 0; }
   .side-backdrop, .side-close, .only-narrow { display: none !important; }
-  .dock { padding: 10px 16px calc(12px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "trade" "dicein" "tiles" "hand" "actions"; gap: 10px 20px; align-items: end; }
+  .dock { padding: 10px 16px calc(12px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "trade" "dicein" "tiles" "hand" "com" "actions"; gap: 10px 20px; align-items: end; }
+  .dock > .com-row { grid-area: com; }
   .dock > .status { grid-area: status; }
   .dock > .trade-panel, .dock > .trade-list { grid-area: trade; }
   .dock > .dice-entry { grid-area: dicein; }
@@ -542,7 +543,7 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
 }
 @media (min-width: 1200px) {
   .game { grid-template-columns: minmax(0, 1fr) 380px; }
-  .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status status" "trade trade" "dicein dicein" "tiles actions" "hand actions"; }
+  .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status status" "trade trade" "dicein dicein" "tiles actions" "hand actions" "com actions"; }
 }
 
 /* ---------- trade strip: 4-row trade panel over the dock (rows bottom to top: hand, want, give, pick) ---------- */
@@ -598,6 +599,17 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
 }
 @media (prefers-reduced-motion: reduce) {
   .trade-strip, .tb-want, .tb-give { animation: none; }
+}
+/* PC key hints on tappable hand cards and build tiles (hidden on touch / narrow screens) */
+.rc-key, .bt-key { display: none; }
+@media (min-width: 900px) and (hover: hover) {
+  .rc-key, .bt-key {
+    display: grid; place-items: center; position: absolute; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+    font: 700 10px/1 var(--font-ui, inherit); color: var(--muted); background: var(--bg2); border: 1px solid var(--line); box-shadow: 0 1px 0 var(--line);
+  }
+  .rc-key { bottom: 4px; left: 4px; }
+  .ccard .rc-key { top: 50%; bottom: auto; left: auto; right: 26px; transform: translateY(-50%); }
+  .bt-key { top: 4px; left: 4px; }
 }
 
 /* ---------- build tiles: purchases waiting in the dock, with what they still lack ---------- */

@@ -8,6 +8,14 @@ import { addBag } from './HandBar';
 import { bagText } from './logText';
 import { type Draft, missingFor } from './tradeDraft';
 
+/** PC keys for the tiles, left to right along the top letter row (the "More" tile takes the next one). */
+export const TILE_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU'];
+const keyHint = (i: number) => (
+  <kbd className="bt-key" aria-hidden>
+    {TILE_KEYS[i]?.slice(3)}
+  </kbd>
+);
+
 export type TileState = 'ready' | 'missing' | 'noPieces' | 'noSpot' | 'noDeck';
 export interface Tile {
   kind: Buyable;
@@ -78,7 +86,7 @@ export function BuildTiles({
   const after = draft ? addBag(addBag(bag, draft.give, -1), draft.want) : null;
   return (
     <div className={`build-tiles${onMore ? ' more' : ''}`} role="group" aria-label={t('build.title')}>
-      {tiles.map((tile) => {
+      {tiles.map((tile, i) => {
         const label = tile.kind === 'card' ? names.decree : names.piece(tile.kind);
         const withTrade = tile.state === 'missing' && !!after && covers(after, tile.cost);
         // the drafted trade would spend what this ready purchase needs
@@ -102,6 +110,7 @@ export function BuildTiles({
             aria-label={`${label} (${tile.free ? t('build.free') : bagText(tile.cost, names)}): ${line}`}
             onClick={() => onTap(tile)}
           >
+            {keyHint(i)}
             <span className="bt-ico" aria-hidden>
               {tile.kind === 'card' ? <Ico name="scroll" size={22} /> : <PieceIcon kind={tile.kind} color={me.color} gold={theme.ui.gold} theme={theme.id} size={28} />}
             </span>
@@ -117,6 +126,7 @@ export function BuildTiles({
       })}
       {onMore && (
         <button className="bt bt-more" onClick={onMore}>
+          {keyHint(tiles.length)}
           <span className="bt-ico" aria-hidden>
             <Ico name={view.knights ? 'wall' : 'ship'} size={22} />
           </span>

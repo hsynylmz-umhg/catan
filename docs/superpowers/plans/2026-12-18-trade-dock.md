@@ -66,7 +66,7 @@ Tests for 1–3 are in Task 1; 4 and 5 are checked in Task 4 and Task 5.
 
   `bankActions` lists one `{give, want}` per wanted card. It walks the goods order (`RESOURCES` then `COMMODITIES`), expanding give into rate-sized chunks and want into single cards, and pairs them in order. It returns `[]` when not ready.
 
-- [ ] **Step 1: Write the failing tests** in `tradeDraft.test.ts` (vitest, same style as `apps/client/src/pending.test.ts`):
+- [x] **Step 1: Write the failing tests** in `tradeDraft.test.ts` (vitest, same style as `apps/client/src/pending.test.ts`):
 
 ```ts
 const rate = (g: Good) => (g === 'fiber' ? 2 : 4);
@@ -119,17 +119,17 @@ it('missingFor lists what a purchase still lacks', () => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
   Run: `npx vitest run apps/client/src/hud/tradeDraft.test.ts`
   Expected: FAIL (module not found).
 
-- [ ] **Step 3: Implement `tradeDraft.ts`** with the signatures above. Every function returns a new object, never a mutated one.
+- [x] **Step 3: Implement `tradeDraft.ts`** with the signatures above. Every function returns a new object, never a mutated one.
 
-- [ ] **Step 4: Run the tests again**
+- [x] **Step 4: Run the tests again**
   Run: `npx vitest run apps/client/src/hud/tradeDraft.test.ts`
   Expected: all PASS (pure draft tests + an engine check per mode — classic, sea, knights — that the produced `bankTrade`/`offerTrade` actions are accepted).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   `git add apps/client/src/hud/tradeDraft.* && git commit -m "Trade draft: pure 4-row trade logic with bank rate chunks"`
 
 ---
@@ -151,7 +151,7 @@ it('missingFor lists what a purchase still lacks', () => {
 
 Steps:
 
-- [ ] **Step 1: Add the i18n keys** to both `tr` and `en`. Turkish values:
+- [x] **Step 1: Add the i18n keys** to both `tr` and `en`. Turkish values:
   - `'ts.players': 'Oyuncular'`
   - `'ts.bank': 'Banka'`
   - `'ts.rowPick': 'Vereceğini seç'`
@@ -183,13 +183,13 @@ Steps:
 
   Toast keys must be accepted by `pushToast({ kind: 'info', key })`; check its type in `store.ts`.
 
-- [ ] **Step 2: Make the hand tappable.**
+- [x] **Step 2: Make the hand tappable.**
   - `ResCard` gets optional `onTap?: () => void`, `want?: number` and `give?: number`.
   - With `onTap` it renders as a `<button>` instead of the `div`, and keeps the same classes plus `tap`.
   - It shows a turquoise `+n` badge (`.rc-want`) for want and a coral `−n` badge (`.rc-give`) for give.
   - `Hand` takes `onTap?: (g: Good) => void` and `draft?: Draft | null`, and passes them through. `CommodityRow` does the same for the Wardens commodities.
 
-- [ ] **Step 3: Wire the draft into `Dock`.**
+- [x] **Step 3: Wire the draft into `Dock`.**
   - `tapHand(g)` has three cases:
     - with no draft, it calls `setDraft(newDraft({ [g]: 1 }))`;
     - otherwise it calls `addWant`;
@@ -199,7 +199,7 @@ Steps:
   - Render `<TradeStrip>` while `draft && me && myActions`.
   - Mobile: the strip sits inside a wrapper with `position: relative` around `.hand`, absolutely positioned at `bottom: calc(100% + 8px)`.
 
-- [ ] **Step 4: Build `TradeStrip`.** It has these rows, top to bottom:
+- [x] **Step 4: Build `TradeStrip`.** It has these rows, top to bottom:
   1. **Header:** the segmented tabs (reuse the `.seg` class from `Dock.tsx:599`), and a ✕ button with `aria-label={t('ts.close')}` that calls `setDraft(null)`.
   2. **Pick row (`ts.rowPick`):** every good with `have(g) > 0`. Each shows its remaining count (`have − give`), and the rate as `n:1` on the bank tab. A tap calls `addGive`; `'inWant'` shows the toast `ts.inWant`.
   3. **Give row:** goods with `give > 0`. A tap calls `removeGive`.
@@ -215,18 +215,18 @@ Steps:
   After either one, call `setDraft(null)`.
   Use `GoodIcon` for the card faces. `have` is the resource or commodity count; `rate = (g) => eng.bankRate(view, me.seat, g)`.
 
-- [ ] **Step 5: Add the CSS.**
+- [x] **Step 5: Add the CSS.**
   - `.trade-strip`: panel background `var(--panel)`, gold hairline, radius 14px, shadow.
   - Rows are flex with small cards of about 44px on mobile.
   - At ≥900px: `.dock { position: relative }` and `.trade-strip { position: absolute; left: 16px; bottom: calc(100% + 8px); width: 540px }`.
 
   Match the prototype's look.
 
-- [ ] **Step 6: Run the checks.**
+- [x] **Step 6: Run the checks.**
   Run: `npm run typecheck && npm test`
   Expected: PASS.
 
-- [ ] **Step 7: Check it in the browser.**
+- [x] **Step 7: Check it in the browser.**
   Start the `client-dev` preview and open `http://localhost:5173/?demo=1&variant=sea`, a real-engine demo.
   1. Roll until it is your action step.
   2. Tap Kereste twice: the want row shows 2.
@@ -236,7 +236,7 @@ Steps:
 
   Check the console for errors. Check both the `mobile` preset and desktop.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
   `git commit -am "Dock: 4-row trade panel opened from the hand cards"` (add `TradeStrip.tsx` first).
 
 ---
@@ -266,7 +266,7 @@ Steps:
 
 Steps:
 
-- [ ] **Step 1: Add the i18n keys** (tr / en):
+- [x] **Step 1: Add the i18n keys** (tr / en):
   - `'bt.ready': 'Kurulabilir' / 'Ready'`
   - `'bt.buyable': 'Alınabilir' / 'Can buy'`
   - `'bt.withTrade': 'Takasla ✓' / 'With trade ✓'`
@@ -274,7 +274,7 @@ Steps:
 
   Reuse `build.noPieces`, `build.noSpot`, `build.free` and `need.missing` (`'eksik: {list}'` with `bagText(missing, names)` from `./logText`).
 
-- [ ] **Step 2: Implement `buildTiles`.**
+- [x] **Step 2: Implement `buildTiles`.**
   - Order the tiles road, (ship when `view.sea`), outpost, keep, card. Leave the card tile out when `view.knights`.
   - Compute each tile's state with the same checks and the same order as today's `BuildDialog` (`Dialogs.tsx:84-87`):
     1. no pieces left → `noPieces`;
@@ -283,7 +283,7 @@ Steps:
   - For the card tile, the checks are: `view.deckCount === 0` → `noDeck`, else afford → `ready`, else `missing`.
   - Free roads apply to road and ship (`freeRoadsOf(view, me.seat) > 0`).
 
-- [ ] **Step 3: Implement `BuildTiles` and `tapTile` in `Dock`.** `tapTile` does one of five things:
+- [x] **Step 3: Implement `BuildTiles` and `tapTile` in `Dock`.** `tapTile` does one of five things:
   - `ready` + card → `act({ type: 'buyCard' })`;
   - `ready` + piece → `setDraft(null); setMode(kind)`;
   - `missing` with `draft?.fromBuild === kind` → `setDraft(null)`;
@@ -295,15 +295,15 @@ Steps:
   Render the "Diğer" tile (`onMore`) only when `view.knights || view.sea`; it calls `open('build')`.
   Render the tiles only while `myActions && !mode`. `kn` keeps its Knight and Improve buttons in `.actions`.
 
-- [ ] **Step 4: Lay out the dock.**
+- [x] **Step 4: Lay out the dock.**
   - Mobile order: status, offers, tiles row, hand (with the strip over the tiles), commodities, actions.
   - At ≥900px, use the grid areas `"status status" "trade trade" "tiles act" "hand act"`. Update both media blocks, `styles.css:527` and `:545`.
 
-- [ ] **Step 5: Run the checks.**
+- [x] **Step 5: Run the checks.**
   Run: `npm run typecheck && npm test`
   Expected: PASS, with no reference left to `BankDialog` or `TradeDialog` (`grep -rn "BankDialog\|TradeDialog" apps/client/src` is empty).
 
-- [ ] **Step 6: Check it in the browser.**
+- [x] **Step 6: Check it in the browser.**
   - Classic demo `?demo=1`:
     1. The tiles show cost and status.
     2. An unaffordable Oba opens the panel with its missing cards in the want row.
@@ -313,7 +313,7 @@ Steps:
 
   Test on the mobile preset and on desktop.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
   `git commit -am "Dock: build tiles with missing cards; Bank/Trade dialogs removed"` (add `BuildTiles.tsx` first).
 
 ---
@@ -330,7 +330,7 @@ Steps:
 
 Steps:
 
-- [ ] **Step 1: Add a `keydown` listener** on `window` in `Dock`. It is removed on cleanup.
+- [x] **Step 1: Add a `keydown` listener** on `window` in `Dock`. It is removed on cleanup.
   - It ignores the event when `busy`, when `e.target` is an `input`, `textarea` or `[contenteditable]`, or when `e.ctrlKey`, `e.metaKey` or `e.altKey` is held.
   - It uses `e.code`, so the keys work on any keyboard layout:
 
@@ -347,24 +347,24 @@ Steps:
 
   Call `e.preventDefault()` only when a shortcut fires.
 
-- [ ] **Step 2: Run the checks.**
+- [x] **Step 2: Run the checks.**
   Run: `npm run typecheck && npm test`
   Expected: PASS.
 
-- [ ] **Step 3: Check it in the browser** with the desktop demo.
+- [x] **Step 3: Check it in the browser** with the desktop demo.
   1. Press `5` `5`, then `Shift+2`: want shows ore 2 and give shows stone 1.
   2. Press `Esc`: the panel closes.
   3. Focus the chat input and type "55 b": nothing happens in the dock.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
   `git commit -am "Dock: keyboard shortcuts for trade and build"`
 
 ---
 
 ### Task 5: Whole-branch check
 
-- [ ] **Step 1:** Run `npm run typecheck && npm test && npm run build`. Expected: all PASS.
-- [ ] **Step 2: Run the browser pass.** Use the mobile preset (375×812) and desktop, on `?demo=1`, `?demo=1&variant=sea`, `?demo=1&variant=knights` and `?demo=1&variant=rush`. In each:
+- [x] **Step 1:** Run `npm run typecheck && npm test && npm run build`. Expected: all PASS.
+- [x] **Step 2: Run the browser pass.** Use the mobile preset (375×812) and desktop, on `?demo=1`, `?demo=1&variant=sea`, `?demo=1&variant=knights` and `?demo=1&variant=rush`. In each:
   - the panel opens from the hand;
   - the bank chunk is right;
   - the panel closes after sending;
@@ -373,4 +373,4 @@ Steps:
   - there are no console errors.
 
   Take one screenshot of each layout as proof.
-- [ ] **Step 3: Update docs and commit.** In `README.md`, replace any mention of the Build/Bank/Trade buttons with the new flow, then commit.
+- [x] **Step 3: Update docs and commit.** In `README.md`, replace any mention of the Build/Bank/Trade buttons with the new flow, then commit.

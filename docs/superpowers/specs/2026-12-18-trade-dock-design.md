@@ -35,7 +35,7 @@ Oynanabilirliği artırmak: takas ve inşa için büyük pencereler açıp +/−
    - Q/W/E/R: Yol/Oba/Kale/Ferman.
    - Boşluk: zar at veya turu bitir.
 8. **Yerleşim.**
-   - **Mobil:** panel `.hand`'in üstüne biner (bottom: calc(100% + 8px)) ve inşa satırını örter.
+   - **Mobil:** panel dock'un hemen üstünde, tahtanın üzerinde yüzer (bottom: calc(100% + 8px), iki yanda 8px). Uygulamada böyle yapıldı: inşa kartları açık kalır ve takas sonrası durumlarını gösterir.
    - **PC (≥900px):** panel dock'un üstünde, tahtanın üzerinde yüzer (sol 16px, genişlik 540px). İnşa kartları görünür kalır.
 
 ## Hedef dışı

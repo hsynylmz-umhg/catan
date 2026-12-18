@@ -553,7 +553,7 @@ export function Dock({
         else if (next !== 'none') setDraft(next);
       } else done = false;
     } else if (e.code === 'KeyB' && draft) setDraft(setTab(draft, draft.tab === 'bank' ? 'players' : 'bank'));
-    else if (e.code === 'Enter' && draft && isReady(draft, tradeCounts(view, me).rate)) {
+    else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && draft && isReady(draft, tradeCounts(view, me).rate)) {
       if (submitDraft(view, me, draft, act)) setDraft(null);
     } else if (e.code === 'Escape' && (draft || mode)) {
       if (draft) setDraft(null);

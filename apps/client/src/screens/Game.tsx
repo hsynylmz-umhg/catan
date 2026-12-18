@@ -8,7 +8,6 @@ import { PlayersStrip } from '../hud/Players';
 import { Dock, type DialogName } from '../hud/Dock';
 import { SidePanel } from '../hud/SidePanel';
 import {
-  BankDialog,
   BuildDialog,
   CardsDialog,
   DiscardDialog,
@@ -17,7 +16,6 @@ import {
   PendingDialog,
   ProgressDialog,
   StealDialog,
-  TradeDialog,
   intrigueTargets,
   inventorHexes,
   judgeHexes,
@@ -332,8 +330,6 @@ export function Game() {
       {me && moverNow && view.step === 'running' && view.rush!.banditStep === 'steal' && <StealDialog view={view} />}
       {me && dialog === 'build' && myTurn && <BuildDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'cards' && <CardsDialog view={view} me={me} canAct={myTurn} onClose={() => setDialog(null)} />}
-      {me && dialog === 'bank' && myTurn && <BankDialog view={view} me={me} onClose={() => setDialog(null)} />}
-      {me && dialog === 'trade' && myTurn && <TradeDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && myGold > 0 && !paused && <GoldDialog key={`g${view.turn}-${view.dice?.join('')}`} me={me} need={myGold} />}
       {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}-${view.rush?.rolls ?? 0}`} me={me} need={myDiscard} commodities={kn?.commodities[me.seat]} />}
       {me && kn && dialog === 'progress' && <ProgressDialog view={view} me={me} onClose={() => setDialog(null)} />}

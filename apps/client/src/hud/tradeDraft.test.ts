@@ -97,6 +97,8 @@ describe('trade draft', () => {
     expect(missingFor({ timber: 1, stone: 0, grain: 0, fiber: 0, ore: 0 }, 'road')).toEqual({ stone: 1 });
     expect(missingFor({ timber: 0, stone: 0, grain: 1, fiber: 0, ore: 1 }, 'keep')).toEqual({ grain: 1, ore: 2 });
     expect(missingFor({ timber: 1, stone: 1, grain: 0, fiber: 0, ore: 0 }, 'road')).toEqual({});
+    // Wardens Medicine: a keep costs 1 grain + 2 ore
+    expect(missingFor({ timber: 0, stone: 0, grain: 1, fiber: 0, ore: 1 }, 'keep', { grain: 1, ore: 2 })).toEqual({ ore: 1 });
   });
 });
 

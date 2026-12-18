@@ -524,7 +524,7 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
   }
   .tabs { border-radius: 0; }
   .side-backdrop, .side-close, .only-narrow { display: none !important; }
-  .dock { padding: 10px 16px calc(12px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "trade" "dicein" "hand" "actions"; gap: 10px 20px; align-items: end; }
+  .dock { padding: 10px 16px calc(12px + var(--sab)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "trade" "dicein" "tiles" "hand" "actions"; gap: 10px 20px; align-items: end; }
   .dock > .status { grid-area: status; }
   .dock > .trade-panel, .dock > .trade-list { grid-area: trade; }
   .dock > .dice-entry { grid-area: dicein; }
@@ -542,7 +542,7 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
 }
 @media (min-width: 1200px) {
   .game { grid-template-columns: minmax(0, 1fr) 380px; }
-  .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status status" "trade trade" "dicein dicein" "hand actions"; }
+  .dock { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "status status" "trade trade" "dicein dicein" "tiles actions" "hand actions"; }
 }
 
 /* ---------- trade strip: 4-row trade panel over the dock (rows bottom to top: hand, want, give, pick) ---------- */
@@ -598,6 +598,37 @@ input:focus-visible, input:focus { outline: none; border-color: var(--gold); box
 }
 @media (prefers-reduced-motion: reduce) {
   .trade-strip, .tb-want, .tb-give { animation: none; }
+}
+
+/* ---------- build tiles: purchases waiting in the dock, with what they still lack ---------- */
+.build-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.bt {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 5px 3px 4px;
+  border-radius: 10px; font: inherit; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  background: var(--bg2); border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s, opacity .15s;
+}
+.bt-ico { height: 28px; display: grid; place-items: center; color: var(--gold); }
+.bt-name { font-size: 12px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-cost { min-height: 18px; display: flex; align-items: center; }
+.pips { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; }
+.pips i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35), 0 1px 1px rgba(0, 0, 0, .5); }
+.bt-cost .chip { padding: 0 6px; font-size: 11px; }
+.bt-line { font-size: 10.5px; font-weight: 700; line-height: 1.15; color: var(--muted); text-align: center; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.bt-ready { border-color: color-mix(in srgb, var(--gold) 70%, transparent); box-shadow: 0 0 14px -6px var(--gold), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.bt-ready .bt-line { color: var(--gold); }
+.bt-missing .bt-line { color: var(--warn-ink); }
+.bt-trade { border-color: color-mix(in srgb, var(--accent2) 75%, transparent); }
+.bt-trade .bt-line { color: var(--accent2-ink); }
+.bt.on { box-shadow: 0 0 0 2px var(--accent2); }
+.bt-lost { border-color: color-mix(in srgb, var(--warn) 60%, transparent); box-shadow: none; }
+.bt-lost .bt-line { color: var(--warn-ink); }
+.bt:hover:not(:disabled) { filter: brightness(1.1); }
+.bt:disabled { opacity: .42; cursor: default; }
+@media (min-width: 900px) {
+  .dock > .build-tiles { grid-area: tiles; grid-auto-columns: 92px; justify-content: start; gap: 8px; }
+  .pips i { width: 9px; height: 9px; }
+  .bt { padding: 7px 4px 6px; }
+  .bt-name { font-size: 13px; }
 }
 
 /* ---------- sheets / dialogs ---------- */
@@ -768,7 +799,7 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
 .trade-list { display: flex; flex-direction: column; gap: 6px; max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
 .trade-list > .trade-panel { flex: none; }
 /* discard lock: actions are greyed out under a veil */
-.actions.locked { position: relative; }
+.actions.locked { position: relative; min-height: 52px; }
 .actions.locked > .btn { opacity: .35; }
 .lock-veil {
   position: absolute; inset: -2px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 12px; border-radius: 12px; text-align: left;

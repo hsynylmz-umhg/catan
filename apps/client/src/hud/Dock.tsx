@@ -9,9 +9,10 @@ import { faceName } from './logText';
 import { freeRoadsOf, hasBargain, isRush, useCountdown } from '../rush';
 import * as eng from '../engineSafe';
 import { TradeBadges, TradeStrip } from './TradeStrip';
+import { BuildTiles, buildTiles, type Tile } from './BuildTiles';
 import { type Draft, type Good, addWant, newDraft } from './tradeDraft';
 
-export type DialogName = 'build' | 'cards' | 'bank' | 'trade' | 'menu' | 'progress' | 'knight' | 'chart' | null;
+export type DialogName = 'build' | 'cards' | 'menu' | 'progress' | 'knight' | 'chart' | null;
 
 const PIPS: Record<number, number[]> = {
   1: [4],
@@ -515,6 +516,15 @@ export function Dock({
     else setDraft(next);
   };
   const handTap = canTrade ? tapHand : undefined;
+  // build tiles: ready = place / buy; short of cards = trade for exactly what is missing (tap again to close)
+  const tiles = me && canTrade ? buildTiles(view, me) : [];
+  const tapTile = (tile: Tile) => {
+    if (tile.state === 'ready') {
+      setDraft(null);
+      if (tile.kind === 'card') act({ type: 'buyCard' });
+      else setMode(tile.kind);
+    } else if (tile.state === 'missing') setDraft(draft?.fromBuild === tile.kind ? null : newDraft(tile.missing, tile.kind));
+  };
 
   return (
     <section className={`dock${status.mine ? ' mine' : ''}${rush ? ' rush' : ''}`} aria-label={t('game.dock')}>
@@ -543,6 +553,7 @@ export function Dock({
       {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
       {me && draft && canTrade && <TradeStrip view={view} me={me} draft={draft} setDraft={setDraft} />}
+      {me && tiles.length > 0 && <BuildTiles view={view} me={me} tiles={tiles} draft={draft} onTap={tapTile} onMore={kn || view.sea ? () => open('build') : undefined} />}
       {me && <Hand me={me} view={view} open={open} onTap={handTap} draft={draft} />}
       {me && kn && <CommodityRow view={view} me={me} onTap={handTap} draft={draft} />}
 
@@ -575,9 +586,6 @@ export function Dock({
         )}
         {myActions && !mode && (
           <>
-            <button className="btn" onClick={() => open('build')}>
-              <Ico name="build" /> {t('act.build')}
-            </button>
             {kn && (
               <>
                 <button className="btn" onClick={() => open('knight')}>
@@ -588,12 +596,6 @@ export function Dock({
                 </button>
               </>
             )}
-            <button className="btn" onClick={() => open('bank')}>
-              <Ico name="bank" /> {t('act.bank')}
-            </button>
-            <button className="btn" onClick={() => open('trade')}>
-              <Ico name="trade" /> {t('act.trade')}
-            </button>
             {!rush && (
               <button className="btn primary" onClick={endTurn}>
                 <Ico name="end" /> {t('act.end')}
@@ -603,15 +605,6 @@ export function Dock({
         )}
         {locked && (
           <>
-            <button className="btn" disabled>
-              <Ico name="build" /> {t('act.build')}
-            </button>
-            <button className="btn" disabled>
-              <Ico name="bank" /> {t('act.bank')}
-            </button>
-            <button className="btn" disabled>
-              <Ico name="trade" /> {t('act.trade')}
-            </button>
             <div className="lock-veil" role="status">
               <Ico name="hand" size={18} />
               <span>

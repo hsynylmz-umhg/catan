@@ -22,8 +22,8 @@ import {
   type ResourceBag,
   type Seat,
 } from '@kervan/shared';
-import { useStore, type BuildMode } from '../store';
-import { useNames, useT, useThemeDef } from '../hooks';
+import { useStore } from '../store';
+import { useNames, useT } from '../hooks';
 import type { Key } from '../i18n';
 import * as eng from '../engineSafe';
 import { BagView, ComIcon, CostView, GoodIcon, Ico, ResIcon, type IcoName } from '../ui/Icons';
@@ -31,8 +31,6 @@ import { GoodsPicker, ResourcePicker, Sheet, emptyGoods, goodsTotal, splitGoods,
 import { TRACK_COLOR } from '../themes';
 import { TRACK_ICON } from './Knights';
 import { progressName, trackName } from './logText';
-import { PieceIcon } from '../ui/Pieces';
-import { freeRoadsOf } from '../rush';
 import { HandPreview, NeedsStrip, addBag } from './HandBar';
 
 const CARD_ICON: Record<DecreeCard, IcoName> = { raider: 'swords', caravan: 'route', bounty: 'hand', bargain: 'bank', glory: 'crown', levy: 'scroll' };
@@ -53,19 +51,8 @@ export function BuildDialog({ view, me, onClose }: Props) {
   const t = useT();
   const names = useNames();
   const setMode = useStore((s) => s.setMode);
-  const theme = useThemeDef();
-  const upgrades = eng.upgradeVertices(view, me.seat).length;
-  const free = freeRoadsOf(view, me.seat) > 0;
-  const rows: { kind: Extract<BuildMode, 'road' | 'ship' | 'outpost' | 'keep'>; spots: number; free?: boolean; points: number }[] = [
-    { kind: 'road', spots: eng.roadEdges(view, me.seat).length, free, points: 0 },
-    // sea: ships share the caravan's free pieces with roads
-    ...(view.sea ? [{ kind: 'ship' as const, spots: eng.shipEdges(view, me.seat).length, free, points: 0 }] : []),
-    { kind: 'outpost', spots: eng.outpostVertices(view, me.seat).length, points: 1 },
-    { kind: 'keep', spots: upgrades, points: 2 },
-  ];
   const ship = names.piece('ship');
   const kn = view.knights;
-  const medicine = !!kn?.turnFx.medicine;
   const freeWalls = kn?.turnFx.freeWalls ?? 0;
   const wallLeft = WALL_LIMIT - eng.wallCount(view, me.seat);
   const wallReason = !kn
@@ -80,52 +67,8 @@ export function BuildDialog({ view, me, onClose }: Props) {
   const movable = view.sea ? eng.movableShips(view, me.seat).length : 0;
   const moveReason = view.sea?.shipMoved ? t('build.shipMoved') : movable === 0 ? t('build.noShipToMove', { ship }) : null;
   return (
-    <Sheet title={t('build.title')} onClose={onClose}>
+    <Sheet title={t('bt.more')} onClose={onClose}>
       <div className="list">
-        {rows.map((row) => {
-          const left = row.kind === 'ship' ? eng.shipsLeft(view, me.seat) : me.piecesLeft[row.kind];
-          const afford = row.free || eng.canAfford(view, me.seat, row.kind);
-          const reason = left <= 0 ? t('build.noPieces') : !afford ? t('build.cantAfford') : row.spots === 0 ? t('build.noSpot') : null;
-          const isUpgrade = row.kind === 'keep';
-          return (
-            <div key={row.kind} className={`list-row${reason ? ' dim' : ''}`}>
-              <span className="piece-ico">
-                <PieceIcon kind={row.kind} color={me.color} gold={theme.ui.gold} theme={theme.id} />
-              </span>
-              <div className="list-main">
-                <b>{names.piece(row.kind)}</b>
-                <small>
-                  {isUpgrade && <span>{t('build.upgradeOf', { outpost: names.piece('outpost') })}</span>}
-                  {row.points > 0 && <span>{t('build.points', { n: row.points })}</span>}
-                  <span>{t('build.left', { n: left })}</span>
-                </small>
-                <div className="list-cost">
-                  {row.free ? (
-                    <span className="chip">{t('build.free')}</span>
-                  ) : row.kind === 'keep' && medicine ? (
-                    <>
-                      <BagView bag={KNIGHTS_COSTS.medicine} size={18} />
-                      <span className="chip">{t('build.medicine')}</span>
-                    </>
-                  ) : (
-                    <CostView item={row.kind} />
-                  )}
-                </div>
-                {reason && <small className="warn">{reason}</small>}
-              </div>
-              <button
-                className="btn primary"
-                disabled={!!reason}
-                onClick={() => {
-                  setMode(row.kind);
-                  onClose();
-                }}
-              >
-                {isUpgrade ? t('build.upgrade') : t('build.place')}
-              </button>
-            </div>
-          );
-        })}
         {kn && (
           <div className={`list-row${wallReason ? ' dim' : ''}`}>
             <span className="piece-ico">
@@ -322,116 +265,6 @@ export function CardsDialog({ view, me, onClose, canAct }: Props & { canAct: boo
             <small className="muted">{t('cards.new')}</small>
           </div>
         ))}
-      </div>
-    </Sheet>
-  );
-}
-
-export function BankDialog({ view, me, onClose }: Props) {
-  const t = useT();
-  const names = useNames();
-  const act = useStore((s) => s.act);
-  type Good = Resource | Commodity;
-  const [give, setGive] = useState<Good | null>(null);
-  const [want, setWant] = useState<Good | null>(null);
-  const bag = me.resources ?? emptyBag();
-  // Wardens: commodities trade with the bank too (4:1, 3:1 harbour, 2:1 from trade level 3)
-  const com: CommodityBag = view.knights?.commodities[me.seat] ?? emptyCommodities();
-  const goods: Good[] = view.knights ? [...RESOURCES, ...COMMODITIES] : [...RESOURCES];
-  const isRes = (g: Good): g is Resource => (RESOURCES as readonly string[]).includes(g);
-  const have = (g: Good) => (isRes(g) ? bag[g] : com[g]);
-  const rate = (g: Good) => eng.bankRate(view, me.seat, g);
-  const ok = give !== null && want !== null && give !== want && have(give) >= rate(give);
-  const after = ok ? addBag(addBag(bag, isRes(give!) ? { [give!]: rate(give!) } : {}, -1), isRes(want!) ? { [want!]: 1 } : {}) : undefined;
-  return (
-    <Sheet title={t('bank.title')} onClose={onClose}>
-      <HandPreview bag={bag} after={after} />
-      <NeedsStrip bag={after ?? bag} before={after && bag} />
-      <p className="muted small">{t('bank.hint')}</p>
-      <h3>{t('bank.give')}</h3>
-      <div className="res-grid">
-        {goods.map((r) => {
-          const rt = rate(r);
-          return (
-            <button key={r} className={`res-opt${give === r ? ' on' : ''}`} disabled={have(r) < rt} onClick={() => { setGive(r); if (want === r) setWant(null); }}>
-              <GoodIcon good={r} size={34} />
-              <b>{rt}:1</b>
-              <small>{names.good(r)}</small>
-              <small>{t('bank.have', { n: have(r) })}</small>
-            </button>
-          );
-        })}
-      </div>
-      <h3>{t('bank.want')}</h3>
-      <div className="res-grid">
-        {goods.map((r) => (
-          <button key={r} className={`res-opt${want === r ? ' on' : ''}`} disabled={r === give} onClick={() => setWant(r)}>
-            <GoodIcon good={r} size={34} />
-            <b>+1</b>
-            <small>{names.good(r)}</small>
-          </button>
-        ))}
-      </div>
-      <div className="sheet-foot">
-        <span className="muted">
-          {give && want ? t('bank.summary', { n: rate(give), give: names.good(give), want: names.good(want) }) : ''}
-        </span>
-        <button className="btn primary" disabled={!ok} onClick={() => ok && act({ type: 'bankTrade', give: give!, want: want! })}>
-          {t('bank.do')}
-        </button>
-      </div>
-    </Sheet>
-  );
-}
-
-export function TradeDialog({ view, me, onClose }: Props) {
-  const t = useT();
-  const act = useStore((s) => s.act);
-  const knights = !!view.knights;
-  const [give, setGive] = useState<Goods>(emptyGoods());
-  const [want, setWant] = useState<Goods>(emptyGoods());
-  const bag = me.resources ?? emptyBag();
-  const com: CommodityBag = view.knights?.commodities[me.seat] ?? emptyCommodities();
-  const goods = [...RESOURCES, ...(knights ? COMMODITIES : [])];
-  const overlap = goods.some((r) => give[r] > 0 && want[r] > 0);
-  const ok = goodsTotal(give) > 0 && goodsTotal(want) > 0 && !overlap;
-  const changed = goodsTotal(give) + goodsTotal(want) > 0;
-  const after = changed ? addBag(addBag(bag, give, -1), want) : undefined;
-  const resOnly = (g: Goods): ResourceBag => splitGoods(g).resources;
-  return (
-    <Sheet title={t('trade.title')} onClose={onClose} wide>
-      <HandPreview bag={bag} after={after} />
-      <NeedsStrip bag={after ?? bag} before={after && bag} />
-      <div className="two-col">
-        <div>
-          <h3>{t('trade.give')}</h3>
-          {knights ? (
-            <GoodsPicker value={give} onChange={setGive} max={(g) => ((RESOURCES as readonly string[]).includes(g) ? bag[g as Resource] : com[g as Commodity])} />
-          ) : (
-            <ResourcePicker value={resOnly(give)} onChange={(b) => setGive({ ...give, ...b })} max={(r) => bag[r]} />
-          )}
-        </div>
-        <div>
-          <h3>{t('trade.want')}</h3>
-          {knights ? (
-            <GoodsPicker value={want} onChange={setWant} total={12} />
-          ) : (
-            <ResourcePicker value={resOnly(want)} onChange={(b) => setWant({ ...want, ...b })} total={12} />
-          )}
-        </div>
-      </div>
-      <div className="sheet-foot">
-        <span className={overlap ? 'warn' : 'muted'}>{!ok ? t('trade.invalid') : ''}</span>
-        <button
-          className="btn primary"
-          disabled={!ok}
-          onClick={() => {
-            act(knights ? { type: 'offerTrade', give, want } : { type: 'offerTrade', give: resOnly(give), want: resOnly(want) });
-            onClose();
-          }}
-        >
-          {t('trade.offer')}
-        </button>
       </div>
     </Sheet>
   );

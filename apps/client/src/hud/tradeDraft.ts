@@ -76,10 +76,11 @@ export function offerAction(d: Draft, knights: boolean): Action {
   return { type: 'offerTrade', give: splitGoods(d.give).resources, want: splitGoods(d.want).resources };
 }
 
-export function missingFor(bag: ResourceBag, item: Buyable): Partial<ResourceBag> {
+/** What `item` still lacks; `cost` overrides the price (Wardens: Medicine makes a keep cheaper). */
+export function missingFor(bag: ResourceBag, item: Buyable, cost: Partial<ResourceBag> = COSTS[item]): Partial<ResourceBag> {
   const out: Partial<ResourceBag> = {};
   for (const r of RESOURCES) {
-    const lack = (COSTS[item][r] ?? 0) - bag[r];
+    const lack = (cost[r] ?? 0) - bag[r];
     if (lack > 0) out[r] = lack;
   }
   return out;

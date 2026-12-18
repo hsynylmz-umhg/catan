@@ -56,6 +56,7 @@ Tests for 1–3 are in Task 1; 4 and 5 are checked in Task 4 and Task 5.
   export function credits(d: Draft, rate: CountOf): number;      // Σ floor(give[g] / rate(g))
   export function isReady(d: Draft, rate: CountOf): boolean;
   export function bankActions(d: Draft, rate: CountOf): { give: Good; want: Good }[];
+  export function offerAction(d: Draft, knights: boolean): Action;  // Wardens: goods bags; otherwise resources only (engine rejects commodity keys)
   export function missingFor(bag: ResourceBag, item: Buyable): Partial<ResourceBag>; // COSTS[item][r] - bag[r] where > 0
   ```
   The "step" for `addGive`/`removeGive` is `rate(g)` on the bank tab and `1` on the players tab. `addGive` returns `'none'` when `give[g] + step > have(g)`.
@@ -126,7 +127,7 @@ it('missingFor lists what a purchase still lacks', () => {
 
 - [ ] **Step 4: Run the tests again**
   Run: `npx vitest run apps/client/src/hud/tradeDraft.test.ts`
-  Expected: all 7 PASS.
+  Expected: all PASS (pure draft tests + an engine check per mode — classic, sea, knights — that the produced `bankTrade`/`offerTrade` actions are accepted).
 
 - [ ] **Step 5: Commit**
   `git add apps/client/src/hud/tradeDraft.* && git commit -m "Trade draft: pure 4-row trade logic with bank rate chunks"`
@@ -208,7 +209,7 @@ Steps:
      - The button reads `ts.send` or `ts.bankDo` and is disabled unless `isReady`.
 
   `submitDraft` has two cases:
-  - **Players:** call `act(view.knights ? { type: 'offerTrade', give, want } : { type: 'offerTrade', give: splitGoods(give).resources, want: splitGoods(want).resources })`. This mirrors today's `TradeDialog`.
+  - **Players:** call `act(offerAction(draft, !!view.knights))` (Task 1; it mirrors today's `TradeDialog` bag shaping).
   - **Bank:** call `act({ type: 'bankTrade', ...a })` for each entry of `bankActions`.
 
   After either one, call `setDraft(null)`.

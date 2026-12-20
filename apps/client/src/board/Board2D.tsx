@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
 import { BARBARIAN_TRACK, TRACKS, type Terrain } from '@kervan/shared';
 import { TRACK_COLOR, tint } from '../themes';
 import { BarbarianShape, CrownShape, INK, KnightShape, MerchantShape, PieceShape, PirateShape, ShipShape, WallShape } from '../ui/Pieces';
@@ -215,13 +215,17 @@ function TerrainArt({ terrain, fill, deco, space = false }: { terrain: Terrain; 
   }
 }
 
-export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: BoardProps) {
+export default memo(function Board2D({ view, theme, highlights, onPick, lastBuilt }: BoardProps) {
   const { board } = view;
   const pal = theme.palette;
   const hasKnights = !!view.knights;
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
-  const [tf, setTf] = useState({ k: 1, x: 0, y: 0 });
+  // Pan/zoom lives in a ref and is written straight to the <g> once per frame: dragging re-renders nothing.
+  const tfRef = useRef({ k: 1, x: 0, y: 0 });
+  const gRef = useRef<SVGGElement>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
   const dragged = useRef(false);
   const moved = useRef(0);
@@ -238,6 +242,15 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
   }, [board, hasKnights]);
   const cx = vb.x + vb.w / 2;
   const cy = vb.y + vb.h / 2;
+  const tfAttr = (t: { k: number; x: number; y: number }) => `translate(${cx + t.x} ${cy + t.y}) scale(${t.k}) translate(${-cx} ${-cy})`;
+  const setTf = (f: (t: { k: number; x: number; y: number }) => { k: number; x: number; y: number }) => {
+    tfRef.current = f(tfRef.current);
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      gRef.current?.setAttribute('transform', tfAttr(tfRef.current));
+    });
+  };
 
   const ratio = () => {
     const r = svgRef.current?.getBoundingClientRect();
@@ -406,42 +419,10 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
   const id = (s: string) => `${uid}-${s}`;
   const ref = (s: string) => `url(#${id(s)})`;
 
-  return (
-    <svg
-      ref={svgRef}
-      className="board2d"
-      viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-      preserveAspectRatio="xMidYMid meet"
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
-      onPointerLeave={onUp}
-      role="img"
-      style={{
-        background: space
-          ? `radial-gradient(circle at 50% 45%, ${tint(pal.sea, 0.12)}, ${pal.backdrop} 70%)`
-          : `radial-gradient(circle at 50% 46%, ${tint(pal.sea, 0.1)} 0%, ${pal.sea} 38%, ${tint(pal.backdrop, -0.35)} 100%)`,
-      }}
-    >
-      <defs>
-        <radialGradient id={id('light')} cx="35%" cy="25%" r="80%">
-          <stop offset="0" stopColor="#fff" stopOpacity=".22" />
-          <stop offset=".55" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity=".18" />
-        </radialGradient>
-        <pattern id={id('waves')} width="46" height="26" patternUnits="userSpaceOnUse">
-          <path d="M2 18q7-7 14 0t14 0M25 6q7-6 14 0" fill="none" stroke="#fff" strokeOpacity=".09" strokeWidth="1.6" strokeLinecap="round" />
-        </pattern>
-        <filter id={id('glow')} x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
-        <filter id={id('shadow')} x="-20%" y="-20%" width="140%" height="160%">
-          <feDropShadow dx="0" dy="2.5" stdDeviation="1.6" floodColor="#000" floodOpacity=".45" />
-        </filter>
-      </defs>
-
-      <g transform={`translate(${cx + tf.x} ${cy + tf.y}) scale(${tf.k}) translate(${-cx} ${-cy})`}>
+  // Sea, coast, tiles, numbers and harbours never change during a game: build them once per board and theme.
+  const ground = useMemo(
+    () => (
+      <>
         {/* sea surface or star field */}
         {space ? (
           <g fill="#fff">
@@ -575,6 +556,49 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
             </g>
           );
         })}
+      </>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [board, theme, lang, uid, vb, stars],
+  );
+
+  return (
+    <svg
+      ref={svgRef}
+      className="board2d"
+      viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+      preserveAspectRatio="xMidYMid meet"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onPointerLeave={onUp}
+      role="img"
+      style={{
+        background: space
+          ? `radial-gradient(circle at 50% 45%, ${tint(pal.sea, 0.12)}, ${pal.backdrop} 70%)`
+          : `radial-gradient(circle at 50% 46%, ${tint(pal.sea, 0.1)} 0%, ${pal.sea} 38%, ${tint(pal.backdrop, -0.35)} 100%)`,
+      }}
+    >
+      <defs>
+        <radialGradient id={id('light')} cx="35%" cy="25%" r="80%">
+          <stop offset="0" stopColor="#fff" stopOpacity=".22" />
+          <stop offset=".55" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity=".18" />
+        </radialGradient>
+        <pattern id={id('waves')} width="46" height="26" patternUnits="userSpaceOnUse">
+          <path d="M2 18q7-7 14 0t14 0M25 6q7-6 14 0" fill="none" stroke="#fff" strokeOpacity=".09" strokeWidth="1.6" strokeLinecap="round" />
+        </pattern>
+        <filter id={id('glow')} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+        <filter id={id('shadow')} x="-20%" y="-20%" width="140%" height="160%">
+          <feDropShadow dx="0" dy="2.5" stdDeviation="1.6" floodColor="#000" floodOpacity=".45" />
+        </filter>
+      </defs>
+
+      <g ref={gRef} transform={tfAttr(tfRef.current)}>
+        {ground}
 
         {/* roads: paved strips */}
         {Object.entries(view.roads).map(([eid, seat]) => {
@@ -783,4 +807,4 @@ export default function Board2D({ view, theme, highlights, onPick, lastBuilt }: 
       </g>
     </svg>
   );
-}
+});

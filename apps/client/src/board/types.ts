@@ -41,3 +41,12 @@ export function webglAvailable(): boolean {
 
 /** How far (board units) a ship is nudged off a coast into the water; shared by the 2D and 3D boards. */
 export const SHIP_NUDGE = 0.2;
+
+/**
+ * The board never changes mid-game, but every server update brings a fresh copy. Keep the old object when the content
+ * is the same, so everything memoised on `board` (2D tiles, 3D island and props) survives the update.
+ */
+export function keepBoard(prev: PlayerView | null, next: PlayerView): PlayerView {
+  if (!prev || prev.board === next.board || JSON.stringify(prev.board) !== JSON.stringify(next.board)) return next;
+  return { ...next, board: prev.board };
+}

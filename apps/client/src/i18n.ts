@@ -166,6 +166,10 @@ const tr = {
   'need.ok': 'yeterli',
   'need.missing': 'eksik: {list}',
 
+  'lobby.hidden': 'Gizli harita',
+  'lobby.hiddenD': 'Kurulumda harita kapalı: herkes yerleşimini körleme koyar, kurulum bitince harita açılır',
+  'lobby.hiddenSea': "Seferler'de gizli kurulumda iki yanı su olan kıyı köşelerine bina konmaz.",
+  'game.hiddenBadge': 'Gizli harita · kurulumdan sonra açılır',
   'lobby.quickStart': 'Hızlı başlangıç',
   'lobby.quickStartD': "1. tur {outpost} + yol, 2. tur {keep} + 2 yol; {keep} çevresindeki karolar 2'şer kaynak verir",
   'setup.placeKeep': '{piece} yerleştir.',
@@ -816,6 +820,10 @@ const en: Record<Key, string> = {
   'need.ok': 'affordable',
   'need.missing': 'missing: {list}',
 
+  'lobby.hidden': 'Hidden map',
+  'lobby.hiddenD': 'The map stays covered during setup: everyone places blind, and it is revealed once setup is over',
+  'lobby.hiddenSea': 'Voyages: in a hidden setup, coastal corners with water on two sides take no building.',
+  'game.hiddenBadge': 'Hidden map · revealed after setup',
   'lobby.quickStart': 'Quick start',
   'lobby.quickStartD': 'Round 1: {outpost} + road. Round 2: {keep} + 2 roads, and the {keep} pays 2 of each adjacent resource',
   'setup.placeKeep': 'Place your {piece}.',

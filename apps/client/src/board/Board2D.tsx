@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
-import { BARBARIAN_TRACK, TRACKS, type Terrain } from '@kervan/shared';
+import { BARBARIAN_TRACK, TRACKS, mapHidden, type Terrain } from '@kervan/shared';
 import { TRACK_COLOR, tint } from '../themes';
 import { BarbarianShape, CrownShape, INK, KnightShape, MerchantShape, PieceShape, PirateShape, ShipShape, WallShape } from '../ui/Pieces';
 import { pips, SHIP_NUDGE, type BoardProps } from './types';
@@ -366,6 +366,7 @@ export default memo(function Board2D({ view, theme, highlights, onPick, lastBuil
     [board],
   );
   const space = pal.stars;
+  const fog = mapHidden(view);
   const hot = (n: number | null) => n === 6 || n === 8;
   const sea = view.sea;
   const land = useMemo(() => board.hexes.filter((h) => h.terrain !== 'sea'), [board]);
@@ -483,6 +484,17 @@ export default memo(function Board2D({ view, theme, highlights, onPick, lastBuil
           const hx = h.x * S;
           const hy = h.y * S;
           const pts = hexPoints(h.vertices, hx, hy, 0.955);
+          if (fog) {
+            // Gizli: a blank tile with a question mark until setup is over
+            return (
+              <g key={h.id}>
+                <polygon points={pts} fill={tint(pal.base, 0.18)} stroke={tint(pal.base, -0.3)} strokeWidth="2.4" strokeLinejoin="round" />
+                <text x={hx} y={hy + 11} textAnchor="middle" fontSize="32" fontWeight="800" fill={tint(pal.base, -0.35)}>
+                  ?
+                </text>
+              </g>
+            );
+          }
           return (
             <g key={h.id}>
               <polygon points={pts} fill={fill} stroke={space ? tint(fill, 0.45) : tint(fill, -0.38)} strokeWidth={space ? 2 : 2.4} strokeLinejoin="round" />
@@ -559,7 +571,7 @@ export default memo(function Board2D({ view, theme, highlights, onPick, lastBuil
       </>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [board, theme, lang, uid, vb, stars],
+    [board, theme, lang, uid, vb, stars, fog],
   );
 
   return (

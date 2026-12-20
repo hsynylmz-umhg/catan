@@ -67,6 +67,13 @@ Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameCo
 - Kilitlenme koruması: kurulumda yalnızca ardından gerekli yol(lar)ın konabileceği köşeler sunulur/kabul edilir (şehir için ikinci yol yeri de kalmalı); yine de yol yeri kalmazsa o oyuncunun kurulum sırası erken biter.
 - Hızlı başlangıç Muhafızlar (knights) kipinde kullanılmaz; o kipin kendi kurulumu vardır.
 
+## Gizli harita (isteğe bağlı) — `config.hidden`
+
+- Oda ayarı; dört kipte de seçilebilir (klasik, RUSH, Seferler, Muhafızlar). Kurallar değişmez, yalnız görünüm.
+- Kurulum evresi boyunca (`phase === 'setup'`) `getView` kara karolarını boş gösterir: arazi `barren`, sayı yok, liman listesi boş, `bandit = -1`. Deniz karoları ve ada grupları açıktır (köşe seçmek için). Gizleme sunucudadır.
+- Kurulum bitip ana evre başlayınca gerçek harita görünür. Kurulumun 2. turunda alınan başlangıç kaynakları günlükte görünür; bu karoları kısmen ele verebilir.
+- **Seferler + Gizli:** kurulumda komşu üç karosundan en az ikisi su (ya da harita dışı) olan köşeye köy/kale konamaz (`setupVertexOk`). Ana evrede bu sınır yoktur.
+
 ## Temalı parça adları
 Kimlikler sabittir; ekranda görünen ad ve 2B/3B biçim temaya göre değişir (`apps/client/src/themes.ts`).
 

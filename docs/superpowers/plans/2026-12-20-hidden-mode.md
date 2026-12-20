@@ -1,6 +1,6 @@
 # Gizli mod — Uygulama Planı
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Kurulumda herkes yerleşimlerini haritayı görmeden (körleme) koysun; kurulum bitince harita açılsın. Dört modda da seçilebilsin; Denizciler'de kurulumda iki tarafı su olan kıyı köşeleri pasif olsun.
 
@@ -37,17 +37,17 @@
 **Interfaces:**
 - Produces: `GameConfig.hidden?: boolean`, `RoomConfig.hidden: boolean`, `export function mapHidden(s: { config: GameConfig; phase: Phase }): boolean`.
 
-- [ ] Test: gizli kurulum görünümünde kara karoları `barren` ve sayısız, `harbors` boş, `bandit === -1`; deniz karoları korunur; `phase = 'main'` iken ve gizli değilken gerçek tahta.
-- [ ] Test: Denizciler + Gizli kurulumda tek kara karosuna dokunan köşe `validOutpostVertices` içinde yok, gizli değilken var; liste boş değil.
-- [ ] Test (sunucu): ev sahibi `hidden: true` ayarlayabilir, boolean olmayan değer `badRequest`, oyun bu ayarla başlar.
-- [ ] Uygula, testleri geçir, commit.
+- [x] Test: gizli kurulum görünümünde kara karoları `barren` ve sayısız, `harbors` boş, `bandit === -1`; deniz karoları korunur; `phase = 'main'` iken ve gizli değilken gerçek tahta.
+- [x] Test: Denizciler + Gizli kurulumda tek kara karosuna dokunan köşe `validOutpostVertices` içinde yok, gizli değilken var; liste boş değil.
+- [x] Test (sunucu): ev sahibi `hidden: true` ayarlayabilir, boolean olmayan değer `badRequest`, oyun bu ayarla başlar.
+- [x] Uygula, testleri geçir, commit.
 
 ### Task 2: İstemci
 
 **Files:** `apps/client/src/screens/Lobby.tsx`, `screens/Game.tsx`, `board/Board2D.tsx`, `board/Board3D.tsx`, `board/Scene3D.tsx`, `i18n.ts`, `demo.ts`, `docs/RULES.md`.
 
-- [ ] Lobide "Gizli harita" anahtarı (tüm modlar).
-- [ ] Gizliyken 2D: arazi çizimi yok, karo ortasında "?"; 3D: süs (ağaç/kaya) yok. Oyunda "Gizli harita" rozeti.
-- [ ] Demo: `&hidden=1` (sea/knights demoları).
-- [ ] RULES.md'ye Gizli bölümü.
-- [ ] Tarayıcıda kurulumu gizli gör, kurulum sonrası açıldığını gör; commit.
+- [x] Lobide "Gizli harita" anahtarı (tüm modlar).
+- [x] Gizliyken 2D: arazi çizimi yok, karo ortasında "?"; 3D: süs (ağaç/kaya) yok. Oyunda "Gizli harita" rozeti.
+- [x] Demo: `&hidden=1` (sea/knights demoları).
+- [x] RULES.md'ye Gizli bölümü.
+- [x] Tarayıcıda kurulumu gizli gör, kurulum sonrası açıldığını gör; commit.

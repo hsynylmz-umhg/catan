@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { mapHidden } from '@kervan/shared';
 import { useStore } from '../store';
 import { useT, useThemeDef } from '../hooks';
 import * as eng from '../engineSafe';
@@ -280,6 +281,12 @@ export function Game() {
           <span className="mode-badge sea-badge">
             <Ico name="ship" size={14} />
             {t('sea.badge')}
+          </span>
+        )}
+        {mapHidden(view) && (
+          <span className="mode-badge hidden-badge">
+            <Ico name="island" size={14} />
+            {t('game.hiddenBadge')}
           </span>
         )}
         {rush && (

@@ -66,9 +66,17 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   const clientDist = findClientDist(opts.clientDist ?? process.env.CLIENT_DIST);
   if (clientDist) {
-    app.use(express.static(clientDist));
+    // Vite puts content-hashed files under /assets: browsers keep them for good. Everything else (index.html,
+    // models, icons) is revalidated, so a new build shows up on the next load.
+    app.use(
+      express.static(clientDist, {
+        setHeaders: (res, file) =>
+          res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+      }),
+    );
     app.get('*', (req, res, next) => {
       if (req.path === '/ws' || req.path.startsWith('/ws/')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(join(clientDist, 'index.html'));
     });
   } else {

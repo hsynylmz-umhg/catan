@@ -27,7 +27,7 @@ export type ThemeId = 'anatolia' | 'archipelago' | 'space';
 export type BuildingKind = 'outpost' | 'keep';
 export type DecreeCard = 'raider' | 'caravan' | 'bounty' | 'bargain' | 'glory' | 'levy';
 
-/** Seat index 0..5. Seats are assigned in join order and are also turn order. */
+/** Seat index 0..5. In the lobby seats follow join order; when the game starts the server deals them in a random turn order. */
 export type Seat = number;
 
 // ---------- Board ----------

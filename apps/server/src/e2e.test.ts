@@ -97,7 +97,7 @@ let server: RunningServer;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'kervan-e2e-'));
-  server = await startServer({ port: 0, dataDir: dir, quiet: true, clientDist: join(dir, 'no-client'), clock: { timers: fakeTimers } });
+  server = await startServer({ port: 0, dataDir: dir, quiet: true, clientDist: join(dir, 'no-client'), clock: { timers: fakeTimers, turnOrder: (m) => m } });
 });
 afterAll(async () => {
   await server.close();

@@ -16,8 +16,8 @@ export interface ServerOptions {
   clientDist?: string;
   engine?: Engine;
   quiet?: boolean;
-  /** Clock and timers for the room manager (tests drive the RUSH dice with fakes). */
-  clock?: Pick<ManagerOptions, 'now' | 'timers'>;
+  /** Test hooks for the room manager: clock, timers and the start-of-game turn order. */
+  clock?: Pick<ManagerOptions, 'now' | 'timers' | 'turnOrder'>;
 }
 
 export interface RunningServer {

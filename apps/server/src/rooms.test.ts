@@ -54,7 +54,7 @@ let dir: string;
 let store: Store;
 let clock: number;
 let mgr: RoomManager;
-const newManager = () => new RoomManager(store, { engine: fakeEngine, now: () => clock });
+const newManager = (turnOrder = <T,>(m: T[]) => m) => new RoomManager(store, { turnOrder, engine: fakeEngine, now: () => clock });
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'kervan-test-'));
@@ -226,6 +226,37 @@ describe('start', () => {
     expect(b.last('state').events).toEqual([{ type: 'rolled', seat: 1, dice: [1, 2] }]);
     expect(b.last('state').view.you).toBe(0);
     expect(d.last('state').view.you).toBe(1);
+  });
+});
+
+describe('turn order', () => {
+  it('plays in the shuffled order: seats, host, chat lines and actions follow it', () => {
+    mgr = newManager(<T,>(m: T[]) => [...m].reverse());
+    const { c: a, joined } = create('A');
+    const b = join_(joined.code, 'B');
+    const c = join_(joined.code, 'C');
+    mgr.handle(a, { t: 'chat', text: 'from A' });
+    mgr.handle(c, { t: 'chat', text: 'from C' });
+    mgr.handle(a, { t: 'start' });
+
+    expect([a.last('joined').seat, b.last('joined').seat, c.last('joined').seat]).toEqual([2, 1, 0]);
+    const room = c.last('joined').room;
+    expect(room.hostSeat).toBe(2); // A is still the host
+    expect(room.members.map((m) => [m.seat, m.name])).toEqual([[0, 'C'], [1, 'B'], [2, 'A']]);
+    expect(store.chat(joined.code).map((m) => [m.seat, m.text])).toEqual([[2, 'from A'], [0, 'from C']]);
+    mgr.handle(c, { t: 'action', action: { type: 'roll' } });
+    expect(a.last('state').events).toEqual([{ type: 'rolled', seat: 0, dice: [1, 2] }]);
+  });
+
+  it('the default order is a permutation of the members', async () => {
+    const { shuffleOrder } = await import('./rooms');
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const o = shuffleOrder([0, 1, 2]);
+      expect([...o].sort()).toEqual([0, 1, 2]);
+      seen.add(o.join(''));
+    }
+    expect(seen.size).toBe(6); // every order turns up
   });
 });
 
@@ -419,7 +450,7 @@ describe('dice', () => {
         return fakeEngine.applyAction(state, seat, action);
       },
     };
-    mgr = new RoomManager(store, { engine, now: () => clock });
+    mgr = new RoomManager(store, { turnOrder: (m) => m, engine, now: () => clock });
     return calls;
   }
   function room(dice?: 'digital' | 'tabletop') {
@@ -477,7 +508,7 @@ describe('quick start', () => {
 
   it('onStart passes quickStart to the engine', () => {
     const seen: unknown[] = [];
-    mgr = new RoomManager(store, {
+    mgr = new RoomManager(store, { turnOrder: (m) => m,
       engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
       now: () => clock,
     });
@@ -527,7 +558,7 @@ describe('variant and rush options', () => {
   });
   it('onStart passes variant and rush to the engine; classic omits rush', () => {
     const seen: unknown[] = [];
-    mgr = new RoomManager(store, {
+    mgr = new RoomManager(store, { turnOrder: (m) => m,
       engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
       now: () => clock,
     });
@@ -581,7 +612,7 @@ describe('variant and rush options', () => {
   });
   it('onStart passes the sea variant (without rush) to the engine', () => {
     const seen: unknown[] = [];
-    mgr = new RoomManager(store, {
+    mgr = new RoomManager(store, { turnOrder: (m) => m,
       engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
       now: () => clock,
     });
@@ -640,7 +671,7 @@ describe('variant and rush options', () => {
   });
   it('onStart passes the knights variant without rush or quick start', () => {
     const seen: unknown[] = [];
-    mgr = new RoomManager(store, {
+    mgr = new RoomManager(store, { turnOrder: (m) => m,
       engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
       now: () => clock,
     });
@@ -687,7 +718,7 @@ describe('knights', () => {
         };
       },
     };
-    mgr = new RoomManager(store, { engine, now: () => clock });
+    mgr = new RoomManager(store, { turnOrder: (m) => m, engine, now: () => clock });
     const { c: host, joined } = create('A');
     const b = join_(joined.code, 'B');
     const c = join_(joined.code, 'C');

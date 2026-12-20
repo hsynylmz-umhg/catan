@@ -9,19 +9,22 @@ from acestep.inference import GenerationConfig, GenerationParams, generate_music
 
 ROOT = os.getcwd()
 OUT = os.path.join(ROOT, "out")
+STRUCTURE = "[Intro - soft]\n\n[Instrumental - main theme]\n\n[Instrumental - variation]\n\n[Instrumental - main theme]\n\n[Outro - gentle]"
+POLISH = ", melodic and memorable, pleasant to listen to for a long time, polished studio production"
 
 TRACKS = {
+    # lobby/anatolia/archipelago: picked by ear from three candidates each (second pass); space is from the first pass
     "lobby": dict(
-        caption="warm relaxed acoustic folk instrumental, gentle nylon guitar, soft hand percussion, light flute, cozy tavern, board game lobby background music, calm and friendly, studio polished",
-        bpm=92, keyscale="G Major", seed=1101,
+        caption="gentle orchestral pastoral instrumental, pizzicato strings, warm clarinet melody, harp, light woodwinds, whimsical and friendly, storybook adventure" + POLISH,
+        bpm=100, keyscale="D Major", seed=5103, lyrics=STRUCTURE,
     ),
     "anatolia": dict(
-        caption="calm Anatolian caravan instrumental, oud, ney flute, kanun, soft frame drum, Turkish makam flavour, desert silk road journey, warm and steady, background music for a strategy board game",
-        bpm=96, keyscale="D Minor", seed=2202,
+        caption="cinematic Middle Eastern instrumental, expressive oud melody, warm string ensemble, soft darbuka groove, ney flute counter-melody, majestic and beautiful, silk road journey" + POLISH,
+        bpm=92, keyscale="D Minor", seed=6101, lyrics=STRUCTURE,
     ),
     "archipelago": dict(
-        caption="calm adventurous sea voyage instrumental, acoustic guitar, accordion, light strings, soft hand drum, island breeze, folk maritime feel, steady and pleasant background music for a board game",
-        bpm=100, keyscale="C Major", seed=3303,
+        caption="cinematic adventure orchestral instrumental, sweeping strings, french horn melody, light percussion, hopeful and grand, sailing the open sea" + POLISH,
+        bpm=100, keyscale="C Major", seed=7102, lyrics=STRUCTURE,
     ),
     "space": dict(
         caption="calm ambient space instrumental, warm analog synth pads, soft arpeggiator, gentle pulse, airy and hopeful, cosmic exploration, unobtrusive background music for a strategy game",
@@ -47,7 +50,7 @@ def main() -> None:
     for name in names:
         t = TRACKS[name]
         params = GenerationParams(
-            caption=t["caption"], lyrics="[Instrumental]", instrumental=True,
+            caption=t["caption"], lyrics=t.get("lyrics", "[Instrumental]"), instrumental=True,
             bpm=t["bpm"], keyscale=t["keyscale"], timesignature="4", duration=95,
             inference_steps=8, shift=3.0, seed=t["seed"], thinking=False,
             use_cot_metas=False, use_cot_caption=False, use_cot_language=False,

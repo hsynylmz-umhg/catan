@@ -783,6 +783,13 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
 .pick { cursor: pointer; }
 .pick .ring { animation: breathe 1.8s ease-in-out infinite; }
 .pick:hover .ring { animation-duration: .9s; }
+/* Phones: SVG filters, the endless breathing of pick rings and blurred glass over the board each force a full
+   repaint of the board every frame. Drop them on touch screens; the shapes and colours stay. */
+@media (pointer: coarse) {
+  .board2d [filter] { filter: none; }
+  .pick .ring { animation: none; }
+  .board-wrap *, .dock, .dock * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
 @keyframes breathe { 50% { opacity: .5; } }
 .lastbuilt { animation: ping 1.2s ease-out 3; transform-box: fill-box; transform-origin: center; }
 @keyframes ping { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }

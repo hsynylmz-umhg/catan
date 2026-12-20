@@ -15,6 +15,7 @@ import { findSeat, loadSettings, removeSeat, saveSeat, saveSettings, type Settin
 import { blip, setMuted } from './sound';
 import { demoKnightsAct, demoSeaAct, makeDemo } from './demo';
 import type { Key, Vars } from './i18n';
+import { keepBoard } from './board/types';
 
 export type Conn = 'idle' | 'connecting' | 'open' | 'reconnecting';
 /**
@@ -221,7 +222,7 @@ export const useStore = create<Store>((set, get) => {
         const prev = get().view;
         const turnChanged = !prev || prev.current !== msg.view.current || prev.step !== msg.view.step || prev.phase !== msg.view.phase;
         set({
-          view: msg.view,
+          view: keepBoard(prev, msg.view),
           ...(msg.view.you !== null ? { seat: msg.view.you } : {}),
           ...(turnChanged ? { mode: null, moveFrom: null } : {}),
         });

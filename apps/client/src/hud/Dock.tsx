@@ -522,7 +522,9 @@ export function Dock({
   };
   const handTap = canTrade ? tapHand : undefined;
   // build tiles: ready = place / buy; short of cards = trade for exactly what is missing (tap again to close)
-  const tiles = me && canTrade ? buildTiles(view, me) : [];
+  // sea gold pick: the tiles stay in view, read-only, so the player sees which card a purchase still lacks
+  const goldPick = !!me && view.step === 'goldPick' && (view.sea?.goldPicks[me.seat] ?? 0) > 0;
+  const tiles = me && (canTrade || goldPick) ? buildTiles(view, me) : [];
   const tapTile = (tile: Tile) => {
     if (tile.state === 'ready') {
       setDraft(null);
@@ -603,7 +605,7 @@ export function Dock({
       {me && view.phase === 'main' && !locked && (view.trade || hasOffers) && <TradePanel view={view} me={me} />}
       {hostEntry && <DiceEntry key={`${view.turn}-${view.current}`} view={view} me={me} />}
       {me && draft && canTrade && <TradeStrip view={view} me={me} draft={draft} setDraft={setDraft} />}
-      {me && tiles.length > 0 && <BuildTiles view={view} me={me} tiles={tiles} draft={draft} onTap={tapTile} onMore={more} />}
+      {me && tiles.length > 0 && (canTrade ? <BuildTiles view={view} me={me} tiles={tiles} draft={draft} onTap={tapTile} onMore={more} /> : <BuildTiles view={view} me={me} tiles={tiles} draft={null} peek />)}
       {me && <Hand me={me} view={view} open={open} onTap={handTap} draft={draft} />}
       {me && kn && <CommodityRow view={view} me={me} onTap={handTap} draft={draft} />}
 

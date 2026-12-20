@@ -320,44 +320,56 @@ export function DiscardDialog({ me, need, commodities }: { me: PublicPlayer; nee
 }
 
 /**
- * Sea: a gold field produced. Every seat owing picks chooses `need` resources of any kind. Not dismissible — the
- * turn waits for it, like a discard.
+ * Sea: a gold field produced. The five resources lie face up over the board; each tap takes one and the last tap sends
+ * the pick (outpost 1, keep 2). No veil: the board, the hand and the build tiles stay in view to see what is needed.
  */
-export function GoldDialog({ me, need }: { me: PublicPlayer; need: number }) {
+export function GoldPicker({ me, need }: { me: PublicPlayer; need: number }) {
   const t = useT();
   const names = useNames();
   const act = useStore((s) => s.act);
-  const [pick, setPick] = useState<ResourceBag>(emptyBag());
-  const [sent, setSent] = useState(false);
-  const bag = me.resources ?? emptyBag();
-  const n = bagTotal(pick);
+  const [picked, setPicked] = useState<Resource[]>([]);
   const gold = names.terrain('gold');
+  const hand = me.resources ?? emptyBag();
+  const sent = picked.length >= need;
+  // the turn moves on once the server has it; if it never answers, let the player pick again
   useEffect(() => {
     if (!sent) return;
-    const id = setTimeout(() => setSent(false), 4000);
+    const id = setTimeout(() => setPicked([]), 4000);
     return () => clearTimeout(id);
   }, [sent]);
+  const take = (r: Resource) => {
+    if (sent) return;
+    const next = [...picked, r];
+    setPicked(next);
+    if (next.length < need) return;
+    const bag = emptyBag();
+    for (const x of next) bag[x] += 1;
+    act({ type: 'pickGold', resources: bag });
+  };
   return (
-    <Sheet title={t('gold.title', { gold })}>
-      <p>{t('gold.text', { gold, n: need })}</p>
-      <HandPreview bag={bag} after={n > 0 ? addBag(bag, pick) : undefined} />
-      <ResourcePicker value={pick} onChange={setPick} total={need} />
-      <div className="sheet-foot">
-        <span className={`pick-count${n === need ? ' done' : ''}`} aria-live="polite">
-          {t('pick.count', { n, total: need })}
-        </span>
-        <button
-          className="btn primary"
-          disabled={n !== need || sent}
-          onClick={() => {
-            setSent(true);
-            act({ type: 'pickGold', resources: pick });
-          }}
-        >
-          {sent ? t('discard.sending') : t('gold.do')}
-        </button>
+    <section className="gold-pick" role="dialog" aria-label={t('gold.title', { gold })}>
+      <header>
+        <b aria-live="polite">{sent ? t('discard.sending') : t('gold.pick', { gold, n: need - picked.length })}</b>
+        {picked.map((r, i) => (
+          <button key={i} className="gold-chip" disabled={sent} onClick={() => setPicked(picked.filter((_, j) => j !== i))} aria-label={t('gold.undo', { res: names.res(r) })}>
+            <ResIcon res={r} size={22} />
+            <Ico name="close" size={12} />
+          </button>
+        ))}
+      </header>
+      <div className="gold-cards">
+        {RESOURCES.map((r) => {
+          const n = hand[r] + picked.filter((x) => x === r).length; // the hand as it will be
+          return (
+            <button key={r} className={`gold-card${n > hand[r] ? ' on' : ''}`} style={{ ['--rc' as string]: `var(--res-${r})` }} disabled={sent} onClick={() => take(r)}>
+              <small aria-label={t('hand.aria', { res: names.res(r), now: n })}>{n}</small>
+              <ResIcon res={r} size={44} />
+              <span>{names.res(r)}</span>
+            </button>
+          );
+        })}
       </div>
-    </Sheet>
+    </section>
   );
 }
 

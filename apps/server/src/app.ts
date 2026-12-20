@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { Store } from './db';
+import { openStore } from './db-node';
 import { RoomManager, type Engine, type ManagerOptions } from './rooms';
 import { attachWs } from './ws';
 
@@ -42,7 +42,7 @@ function findClientDist(override?: string): string | null {
 
 export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const log = opts.quiet ? () => {} : (line: string) => console.log(`${new Date().toISOString()} ${line}`);
-  const store = new Store(opts.dataDir ?? process.env.DATA_DIR ?? './data');
+  const store = openStore(opts.dataDir ?? process.env.DATA_DIR ?? './data');
   const manager = new RoomManager(store, { engine: opts.engine, log, ...opts.clock });
 
   const app = express();

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_RUSH, PLAYER_COLORS } from '@kervan/shared';
 import type { GameState, PlayerView, ServerMsg } from '@kervan/shared';
-import { Store } from './db';
+import type { Store } from './db';
+import { openStore } from './db-node';
 import { EVICT_MS, LOBBY_TTL_MS, RoomManager, type Client, type Engine } from './rooms';
 
 // Minimal fake engine: 'roll' succeeds with one event, 'endTurn' finishes the game, 'boom' throws, anything else is rejected.
@@ -58,7 +59,7 @@ const newManager = (turnOrder = <T,>(m: T[]) => m) => new RoomManager(store, { t
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'kervan-test-'));
-  store = new Store(dir);
+  store = openStore(dir);
   clock = 1_000_000;
   mgr = newManager();
 });
@@ -355,7 +356,7 @@ describe('persistence', () => {
 
     // "restart": new DB handle + new manager on the same folder
     store.close();
-    store = new Store(dir);
+    store = openStore(dir);
     mgr = newManager();
     expect(mgr.loadedRooms).toBe(0);
     expect(mgr.summary(joined.code)).toMatchObject({ status: 'paused', players: ['A', 'B'], turn: 1 });

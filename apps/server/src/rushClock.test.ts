@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RUSH, PLAYER_COLORS, createGame } from '@kervan/shared';
 import type { GameState, LobbyConfig, RoomStatus, ServerMsg } from '@kervan/shared';
 import { bag, edit, runSetup } from '../../../packages/shared/src/engine/testkit';
-import { Store } from './db';
+import type { Store } from './db';
+import { openStore } from './db-node';
 import { RoomManager, type Client } from './rooms';
 import { RushClock } from './rushClock';
 
@@ -71,7 +72,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   dice.length = 0;
   dir = mkdtempSync(join(tmpdir(), 'kervan-rush-'));
-  store = new Store(dir);
+  store = openStore(dir);
   mgr = new RoomManager(store, { now: () => Date.now() });
 });
 afterEach(() => {

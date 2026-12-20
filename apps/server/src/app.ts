@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { apiResponse } from './api';
 import { openStore } from './db-node';
 import { RoomManager, type Engine, type ManagerOptions } from './rooms';
 import { attachWs } from './ws';
@@ -48,20 +49,10 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
   const app = express();
   app.disable('x-powered-by');
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
-  });
-  app.get('/api/rooms/:code', (req, res) => {
-    const summary = manager.summary(req.params.code);
-    if (!summary) res.status(404).json({ error: 'roomNotFound' });
-    else res.json(summary);
-  });
-  app.get('/api/history', (req, res) => {
-    const n = Number.parseInt(String(req.query.limit ?? ''), 10);
-    res.json(manager.history(Number.isFinite(n) ? Math.min(Math.max(n, 1), 100) : 20));
-  });
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'notFound' });
+  // Express strips the /api prefix under app.use, so req.path is already /health, /rooms/ABCDE, /history.
+  app.use('/api', (req, res) => {
+    const { status, body } = apiResponse(manager, req.path, new URL(req.url, 'http://x').searchParams);
+    res.status(status).json(body);
   });
 
   const clientDist = findClientDist(opts.clientDist ?? process.env.CLIENT_DIST);

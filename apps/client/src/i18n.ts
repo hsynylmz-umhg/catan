@@ -54,6 +54,7 @@ const tr = {
   'lobby.needMore': 'Başlamak için en az 2 oyuncu gerekli.',
   'lobby.tooMany': 'Standart harita en çok 4 oyuncu alır; büyük haritayı seç.',
   'lobby.waitHost': 'Kurucunun oyunu başlatması bekleniyor…',
+  'lobby.order': 'Oynama sırası oyun başlarken rastgele belirlenir.',
   'lobby.leave': 'Odadan çık',
   'lobby.hostOnly': 'Ayarları yalnızca kurucu değiştirir.',
 
@@ -704,6 +705,7 @@ const en: Record<Key, string> = {
   'lobby.needMore': 'At least 2 players are needed to start.',
   'lobby.tooMany': 'The standard map fits up to 4 players; pick the large map.',
   'lobby.waitHost': 'Waiting for the host to start the game…',
+  'lobby.order': 'The turn order is drawn at random when the game starts.',
   'lobby.leave': 'Leave room',
   'lobby.hostOnly': 'Only the host can change settings.',
 

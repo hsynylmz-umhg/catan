@@ -32,7 +32,7 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 - Ana evrede outpost: kendi yoluna değen, mesafe kuralına uyan boş köşe.
 
 ## Kurulum evresi (setup)
-- Tur 1: koltuk sırasıyla (0 → n-1), Tur 2: tersten (n-1 → 0). Her sırada: 1 outpost (bedava, yol bağlantısı aranmaz) sonra o outpost'a değen 1 yol (bedava).
+- Koltuk sırası = oynama sırası; sunucu oyun başlarken üyeleri rastgele sıraya dizip koltukları 0..n-1 verir (katılma sırası belirlemez). Tur 1: koltuk sırasıyla (0 → n-1), Tur 2: tersten (n-1 → 0). Her sırada: 1 outpost (bedava, yol bağlantısı aranmaz) sonra o outpost'a değen 1 yol (bedava).
 - Tur 2'de konan outpost'un komşu karolarından (barren hariç) birer kaynak alınır.
 - Son yol konunca ana evre başlar: `current = 0`, `turn = 1`, `step = 'roll'`.
 

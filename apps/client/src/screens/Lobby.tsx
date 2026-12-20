@@ -338,6 +338,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   <span className="spinner" aria-hidden /> {t('lobby.waitHost')}
                 </p>
               )}
+              <p className="muted small center">{t('lobby.order')}</p>
             </section>
           </div>
         </div>

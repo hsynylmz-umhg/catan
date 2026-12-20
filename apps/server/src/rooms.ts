@@ -82,6 +82,18 @@ export interface ManagerOptions {
   log?: (line: string) => void;
   /** Timer functions for the RUSH clock (default: setTimeout / clearTimeout). */
   timers?: Timers;
+  /** Turn order of the members when a game starts (default: a fair random shuffle). */
+  turnOrder?: <T>(members: T[]) => T[];
+}
+
+/** Fisher–Yates with the crypto generator: who plays first is not decided by who joined first. */
+export function shuffleOrder<T>(members: T[]): T[] {
+  const out = [...members];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
 }
 
 /** How long the seat moving the bandit has before the server does it (RUSH). */
@@ -112,12 +124,14 @@ export class RoomManager {
   private now: () => number;
   private log: (line: string) => void;
   private clock: RushClock;
+  private turnOrder: <T>(members: T[]) => T[];
 
   constructor(private store: Store, opts: ManagerOptions = {}) {
     this.engine = opts.engine ?? realEngine;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => {});
     this.clock = new RushClock(opts.timers ?? defaultTimers, this.now);
+    this.turnOrder = opts.turnOrder ?? shuffleOrder;
   }
 
   /** Stop every RUSH timer (shutdown / tests). */
@@ -424,9 +438,9 @@ export class RoomManager {
     const { room } = ctx;
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
-    const sorted = [...room.members].sort((a, b) => a.seat - b.seat);
-    if (sorted.length < 2) return this.err(client, 'needMorePlayers');
-    if (sorted.length > maxPlayers(room.config.mapSize)) return this.err(client, 'tooManyPlayers');
+    if (room.members.length < 2) return this.err(client, 'needMorePlayers');
+    if (room.members.length > maxPlayers(room.config.mapSize)) return this.err(client, 'tooManyPlayers');
+    const sorted = this.turnOrder([...room.members].sort((a, b) => a.seat - b.seat));
 
     let state: GameState;
     try {
@@ -449,7 +463,7 @@ export class RoomManager {
       return this.err(client, 'internal', String((e as Error)?.message ?? e));
     }
 
-    // Compact seats to 0..n-1 (seat order is kept, so it is also the turn order).
+    // Seats become 0..n-1 in turn order.
     const pairs = sorted.map((m, i) => [m.seat, i] as [Seat, Seat]);
     const map = new Map(pairs);
     const clients = new Map<Seat, Client>();

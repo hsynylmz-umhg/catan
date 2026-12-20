@@ -162,11 +162,12 @@ export class Store {
     return rows.reverse().map((r) => ({ seat: r.seat, name: r.name, text: r.text, ts: r.ts }));
   }
 
-  /** Seats are compacted when a game starts; keep lobby chat pointing at the right seats. Pairs must be ascending by old seat. */
+  /** Seats are renumbered (turn order) when a game starts; keep lobby chat pointing at the right seats. Any permutation. */
   remapChatSeats(room: string, pairs: [from: Seat, to: Seat][]): void {
-    for (const [from, to] of pairs) {
-      if (from !== to) this.q('UPDATE chat SET seat = ? WHERE room = ? AND seat = ?').run(to, room, from);
-    }
+    // two passes through a parking range, so a swap (0→1, 1→0) cannot merge two players' lines
+    const PARK = 1000;
+    for (const [from, to] of pairs) this.q('UPDATE chat SET seat = ? WHERE room = ? AND seat = ?').run(PARK + to, room, from);
+    this.q('UPDATE chat SET seat = seat - ? WHERE room = ? AND seat >= ?').run(PARK, room, PARK);
   }
 
   // ----- log + actions -----

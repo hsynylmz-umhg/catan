@@ -140,20 +140,35 @@ async function run() {
   // one (the server answers an illegal one with `error`, a legal one with `state`) for whoever is on turn.
   // seats are reassigned (turn order is shuffled) when the game starts: map by each socket's own `you`
   const seats = { [a.view().you]: a, [b.view().you]: b };
+  let attempts = 0;
+  let placements = 0;
   for (let guard = 0; a.view()?.phase === 'setup'; guard++) {
     if (guard > 40) throw new Error('setup did not finish after 40 placements');
     const v = a.view();
     const mover = seats[v.current];
     const outpost = v.setup.expecting !== 'road'; // 'outpost', or 'keep' (second round with quickStart)
-    const ids = (outpost ? v.board.vertices : v.board.edges).map((_, i) => i);
+    // Candidates are picked locally from the view so a normal run sends ~one message per placement:
+    // outposts: free vertex, no occupied neighbour (distance rule), touching land; roads: edges at the vertex/road just placed.
+    const taken = (i) => v.buildings[i] !== undefined;
+    let ids;
+    if (outpost) {
+      ids = v.board.vertices
+        .filter((x) => !taken(x.id) && !x.adjacent.some(taken) && x.hexes.some((h) => v.board.hexes[h].terrain !== 'sea'))
+        .map((x) => x.id);
+    } else {
+      const from = [v.setup.lastVertex, ...(v.setup.lastRoad != null ? [v.board.edges[v.setup.lastRoad].a, v.board.edges[v.setup.lastRoad].b] : [])].filter((x) => x != null);
+      ids = [...new Set(from.flatMap((x) => v.board.vertices[x].edges))].filter((e) => v.roads[e] === undefined);
+    }
     const marks = [a.log.length, b.log.length];
     let placed = false;
     for (const id of ids) {
+      attempts++;
       const m0 = mover.log.length;
       mover.send({ t: 'action', action: outpost ? { type: 'buildOutpost', vertex: id } : { type: 'buildRoad', edge: id } });
       const reply = await mover.waitFrom(m0, (m) => m.t === 'state' || m.t === 'error', 'placement reply');
       if (reply.t === 'state') {
         placed = true;
+        placements++;
         break;
       }
     }
@@ -161,7 +176,7 @@ async function run() {
     // both seats must have seen the new state before the next placement (else a late copy reads as a reply)
     await Promise.all([a.waitFrom(marks[0], (m) => m.t === 'state', 'A sees the placement'), b.waitFrom(marks[1], (m) => m.t === 'state', 'B sees the placement')]);
   }
-  step('setup placements → main phase');
+  step(`setup placements → main phase (${attempts} attempts for ${placements} placements)`);
   const clock = await a.waitFrom(mark[0], (m) => m.t === 'clock' && typeof m.nextRollAt === 'number', 'clock with nextRollAt');
   step(`clock nextRollAt is a number (${clock.nextRollAt})`);
 
@@ -171,7 +186,7 @@ async function run() {
   if (res.status !== 200 || summary?.status !== 'playing') throw new Error(`/api/rooms/${code.toLowerCase()} returned ${res.status} ${JSON.stringify(summary)}`);
   step('GET /api/rooms/<code> → playing');
 
-  // 7. drop A, resume with token
+  // 7. drop A, resume with token. No wait/retry needed: the server's resume closes a still-attached old socket and takes the seat over.
   const seatA = a.view().you;
   a.close();
   const a2 = await Client.open('A2');

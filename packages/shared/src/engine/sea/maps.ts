@@ -33,7 +33,8 @@ const SMALL_TERRAIN: Record<MapSize, Partial<Record<Terrain, number>>> = {
 };
 const SEA_TOKENS: Record<MapSize, number[]> = {
   standard: [...NUMBER_TOKENS.standard, 3, 4, 5, 9, 10],
-  large: [...NUMBER_TOKENS.large, 5],
+  // 35 discs within the combined 5–6 + Seafarers boxes (at most three 2s/12s and four of every other number)
+  large: [2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12],
 };
 
 const MAX_NUMBER_ATTEMPTS = 200;

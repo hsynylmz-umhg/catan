@@ -75,8 +75,10 @@ export type ApplyResult =
   | { ok: false; error: ActionError };
 
 export const DECK_COUNTS: Record<MapSize, Record<DecreeCard, number>> = {
-  standard: { raider: 12, caravan: 2, bounty: 2, bargain: 2, glory: 4, levy: 2 },
-  large: { raider: 18, caravan: 3, bounty: 3, bargain: 3, glory: 6, levy: 3 },
+  // Official decks: 25 cards (3–4 players) and 34 (5–6).
+  // shortcut: Bargain has no copies but stays in the code, remove its type and state once old saves no longer matter.
+  standard: { raider: 14, caravan: 2, bounty: 2, bargain: 0, glory: 5, levy: 2 },
+  large: { raider: 20, caravan: 3, bounty: 3, bargain: 0, glory: 5, levy: 3 },
 };
 
 const MAX_PLAYERS: Record<MapSize, number> = { standard: 4, large: 6 };

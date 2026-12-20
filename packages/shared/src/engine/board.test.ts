@@ -5,7 +5,7 @@ import { newGame } from './testkit';
 
 const SIZES: [MapSize, number, number, number][] = [
   ['standard', 19, 54, 72],
-  ['large', 37, 96, 132],
+  ['large', 30, 80, 109],
 ];
 
 describe.each(SIZES)('generateBoard(%s)', (size, hexCount, vertexCount, edgeCount) => {
@@ -106,6 +106,24 @@ describe.each(SIZES)('generateBoard(%s)', (size, hexCount, vertexCount, edgeCoun
   });
 });
 
+describe('the official 5–6 board', () => {
+  const tally = (xs: (string | number | null)[]) => xs.reduce<Record<string, number>>((m, x) => ({ ...m, [String(x)]: (m[String(x)] ?? 0) + 1 }), {});
+  it('has rows of 3-4-5-6-5-4-3 with the box terrains and numbers', () => {
+    for (const seed of [1, 7, 42, 2026]) {
+      const b = generateBoard('large', seed);
+      expect([-3, -2, -1, 0, 1, 2, 3].map((r) => b.hexes.filter((h) => h.r === r).length)).toEqual([3, 4, 5, 6, 5, 4, 3]);
+      expect(tally(b.hexes.map((h) => h.terrain))).toEqual({ forest: 6, pasture: 6, field: 6, quarry: 5, mine: 5, barren: 2 });
+      expect(tally(b.hexes.filter((h) => h.number !== null).map((h) => h.number))).toEqual({
+        2: 2, 3: 3, 4: 3, 5: 3, 6: 3, 8: 3, 9: 3, 10: 3, 11: 3, 12: 2,
+      });
+    }
+  });
+  it('adds a 2:1 wool (fiber) harbour: 5 any and two fiber among 6 specific', () => {
+    const b = generateBoard('large', 9);
+    expect(tally(b.harbors!.map((h) => h.kind))).toEqual({ any: 5, timber: 1, stone: 1, grain: 1, fiber: 2, ore: 1 });
+  });
+});
+
 describe('createGame', () => {
   it('uses the generated board and puts the bandit on the lowest barren hex', () => {
     for (const size of ['standard', 'large'] as const) {
@@ -114,9 +132,12 @@ describe('createGame', () => {
       expect(g.bandit).toBe(g.board.hexes.find((h) => h.terrain === 'barren')!.id);
       expect(g.phase).toBe('setup');
       expect(g.setup).toEqual({ round: 1, expecting: 'outpost', lastVertex: null, roadsLeft: 1, lastRoad: null });
-      expect(g.deck).toHaveLength(size === 'standard' ? 24 : 36) // 22/33 + levy cards (2/3);
-      expect(g.deck.filter((c) => c === 'raider')).toHaveLength(size === 'standard' ? 12 : 18);
-      expect(g.deck.filter((c) => c === 'glory')).toHaveLength(size === 'standard' ? 4 : 6);
+      // the official decks: 25 / 34 cards, no Bargain
+      const n = (c: string) => g.deck.filter((x) => x === c).length;
+      expect(g.deck).toHaveLength(size === 'standard' ? 25 : 34);
+      expect([n('raider'), n('caravan'), n('bounty'), n('levy'), n('glory'), n('bargain')]).toEqual(
+        size === 'standard' ? [14, 2, 2, 2, 5, 0] : [20, 3, 3, 3, 5, 0],
+      );
     }
   });
 

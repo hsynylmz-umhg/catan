@@ -27,7 +27,7 @@ describe('harbours', () => {
       for (let seed = 0; seed < 60; seed++) {
         const b = generateBoard(size, seed);
         const coast = coastalEdges(b);
-        expect(coast).toHaveLength(size === 'standard' ? 30 : 42);
+        expect(coast).toHaveLength(size === 'standard' ? 30 : 38);
         const hs = b.harbors!;
         const used = new Set<number>();
         for (const h of hs) {

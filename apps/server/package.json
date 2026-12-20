@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs --packages=external --alias:@kervan/shared=../../packages/shared/src/index.ts",
-    "start": "node dist/server.mjs"
+    "start": "node dist/server.mjs",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
   },
   "dependencies": {
     "@kervan/shared": "*",

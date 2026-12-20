@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useStore } from './store';
 import { useT, useThemeDef } from './hooks';
 import { applyThemeVars } from './themes';
+import { setMusic } from './sound';
 import { Home } from './screens/Home';
 import { Waiting } from './screens/Waiting';
 import { Lobby } from './screens/Lobby';
@@ -43,6 +44,9 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  const inGame = !!room && room.status !== 'lobby' && !!view;
+  useEffect(() => setMusic(inGame ? theme.id : 'lobby'), [inGame, theme.id]);
 
   let screen;
   if (!room && pending) screen = <Waiting />;

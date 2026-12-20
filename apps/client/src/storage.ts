@@ -13,6 +13,8 @@ export interface Settings {
   themeOverride: ThemeId | null;
   boardMode: '3d' | '2d';
   muted: boolean;
+  /** Background music (effects follow `muted`). */
+  music: boolean;
   name: string;
 }
 
@@ -49,7 +51,7 @@ export function findSeat(code: string): SavedSeat | undefined {
   return loadSeats().find((s) => s.code === code);
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'tr', themeOverride: null, boardMode: '3d', muted: false, name: '' };
+export const DEFAULT_SETTINGS: Settings = { lang: 'tr', themeOverride: null, boardMode: '3d', muted: false, music: true, name: '' };
 export function loadSettings(): Settings {
   return { ...DEFAULT_SETTINGS, ...read<Partial<Settings>>(K_SETTINGS, {}) };
 }

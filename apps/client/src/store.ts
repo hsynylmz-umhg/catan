@@ -81,6 +81,9 @@ interface Store {
   setMoveFrom: (edge: number | null) => void;
   lastBuilt: LastBuilt | null;
   diceTick: number;
+  /** A player's banner was tapped: their pieces on the 3D board shake briefly. */
+  shake: { seat: number; at: number } | null;
+  shakeSeat: (seat: number) => void;
 
   panelOpen: boolean;
   panelTab: 'log' | 'chat';
@@ -370,6 +373,8 @@ export const useStore = create<Store>((set, get) => {
     setMoveFrom: (moveFrom) => set({ moveFrom }),
     lastBuilt: null,
     diceTick: 0,
+    shake: null,
+    shakeSeat: (seat) => set({ shake: { seat, at: performance.now() } }),
 
     panelOpen: false,
     panelTab: 'log',

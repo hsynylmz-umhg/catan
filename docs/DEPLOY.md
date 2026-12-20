@@ -24,7 +24,52 @@ docker build -t kervan-yolu .
 docker run -p 3000:3000 -v kervan-data:/data kervan-yolu
 ```
 
-## Render.com (önerilen, en az adım)
+## Cloudflare (önerilen, bedava)
+Oyun bir Cloudflare **Worker** + tek bir **Durable Object** olarak çalışır: Worker arayüzü sunar,
+`/ws` ve `/api` isteklerini Durable Object'e yönlendirir. Sunucu kodu Node sürümüyle aynıdır
+(aynı `RoomManager`). Ücretsiz planda kredi kartı gerekmez. Worker adı: `cihangir`.
+
+Kayıtlı oyunlar Durable Object'in kendi SQLite'ında tutulur (`data/kervan.db` değil).
+Yerel geliştirme (`npm run dev`) ve Docker hâlâ Node + `data/kervan.db` kullanır.
+
+1. **wrangler'ı bir kez kur** (`package.json`'da yok, depoyu şişirmesin diye proje dışında):
+   ```bash
+   npm install --prefix D:/kervan-tools wrangler
+   export PATH="/d/kervan-tools/node_modules/.bin:$PATH"   # Git Bash; her oturumda
+   ```
+   Alternatif: `npm i -g wrangler`.
+2. **Ücretsiz Cloudflare hesabı aç** (https://dash.cloudflare.com/sign-up).
+3. **Giriş yap** — kendi tarayıcında açılır:
+   ```bash
+   wrangler login
+   ```
+4. **Yayınla** (istemciyi derler, sonra `wrangler deploy` çalıştırır):
+   ```bash
+   npm run deploy
+   ```
+5. **Adres:** `https://cihangir.<hesap-alt-alanı>.workers.dev`. `<hesap-alt-alanı>`, hesabının
+   workers.dev alt alanıdır; Cloudflare panelinde (Workers & Pages) bir kez sen seçersin.
+   Bu yüzden yalın `https://cihangir.workers.dev` mümkün değildir.
+6. **Doğrula:**
+   ```bash
+   npm run smoke -- https://cihangir.<hesap-alt-alanı>.workers.dev
+   ```
+   Tüm adımlar `✓` olmalı.
+
+**Ücretsiz plan sınırları** (günlük sayaçlar 00:00 UTC'de sıfırlanır):
+
+| Kaynak | Sınır |
+|---|---|
+| İstek | 100.000 / gün |
+| Durable Object süresi | 13.000 GB-sn / gün |
+| SQLite satır okuma | 5 milyon / gün |
+| SQLite satır yazma | 100.000 / gün |
+| Depolama | 5 GB |
+
+Sınır aşılırsa ilgili işlemler hata verir (oyun o gün için durur); **ücret kesilmez**.
+Ertesi gün 00:00 UTC'de kendiliğinden düzelir.
+
+## Render.com (en az adım)
 1. Projeyi GitHub'a gönder.
 2. Render → New → **Web Service** → repoyu seç → Runtime: **Docker**.
 3. **Disks** → Add Disk → Mount path `/data`, 1 GB. (Ücretsiz planda disk yoktur; disk için ücretli en küçük plan gerekir.)

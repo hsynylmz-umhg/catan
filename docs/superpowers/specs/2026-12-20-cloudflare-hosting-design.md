@@ -4,7 +4,7 @@
 Oyun bugün kullanıcının bilgisayarında çalışıp tünelle dışarı açılıyor. Bilgisayar kapanınca oyun da kapanıyor, gecikme tünele bağlı. Hedef: **bedava, kartsız, bakım istemeyen, Türkiye'den hızlı** kalıcı bir adres. Kullanıcı Oracle Always Free'yi bu iş için harcamak istemedi ve Cloudflare Durable Objects'i seçti (2026-12-20).
 
 ## Hedefler
-- Oyun `https://kervan-yolu.<hesap>.workers.dev` adresinde 7/24 açık. HTTPS ve wss hazır, PWA kurulabiliyor.
+- Oyun `https://cihangir.<hesap>.workers.dev` adresinde 7/24 açık. HTTPS ve wss hazır, PWA kurulabiliyor.
 - Odalar, sohbet, günlük, bitmiş oyunlar kalıcı (DO SQLite). Yeniden yayında oyunlar silinmiyor; istemci kendiliğinden yeniden bağlanıp kaldığı yerden devam ediyor.
 - İstemci–sunucu protokolü **değişmiyor** (aynı `/ws`, aynı `/api/*`, aynı mesajlar).
 - Node sürümü yerelde (`npm run dev`), testlerde ve Docker'da aynen çalışmaya devam ediyor; oda mantığı (`rooms.ts`) tek kopya.

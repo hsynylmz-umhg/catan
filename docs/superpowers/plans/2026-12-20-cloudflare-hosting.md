@@ -155,7 +155,7 @@
   - `GameServer` kurucusu: `new Store(doSql(ctx.storage))`, `new RoomManager(store, { log: console.log })`, bir kez `manager.sweep()`, `setInterval(sweep, 60_000)` (try/catch, hata log'a).
   - `/ws`: `Upgrade: websocket` değilse 426. `new WebSocketPair()`, `server.accept()`; `Client` = ws.ts'tekinin aynısı (`send` yalnızca `readyState === 1` iken, `close` → `server.close(CLOSE_REPLACED, 'replaced')`, `device` = `describeDevice(user-agent)`); `message` → `parseFrame` → `manager.handle` ya da `badRequest`; `close`/`error` → `manager.disconnect(client)` (bir kez). `new Response(null, { status: 101, webSocket: client })`.
   - `/api/*`: `apiResponse(manager, path.slice(4), url.searchParams)` → `Response.json(body, { status })`.
-- `wrangler.jsonc` değerleri: `"name": "kervan-yolu"`, `"main": "src/worker.ts"`, `"compatibility_date": "2026-12-01"`, `"compatibility_flags": ["nodejs_compat"]`, `"assets": { "directory": "../client/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/ws", "/api/*"] }`, `"durable_objects": { "bindings": [{ "name": "GAME", "class_name": "GameServer" }] }`, `"migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameServer"] }]`. `@kervan/shared` paketi `src/index.ts`'e işaret ettiği için wrangler doğrudan paketler; alias gerekmez.
+- `wrangler.jsonc` değerleri: `"name": "cihangir"`, `"main": "src/worker.ts"`, `"compatibility_date": "2026-12-01"`, `"compatibility_flags": ["nodejs_compat"]`, `"assets": { "directory": "../client/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/ws", "/api/*"] }`, `"durable_objects": { "bindings": [{ "name": "GAME", "class_name": "GameServer" }] }`, `"migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameServer"] }]`. `@kervan/shared` paketi `src/index.ts`'e işaret ettiği için wrangler doğrudan paketler; alias gerekmez.
 
 - [ ] **Adım 1:** `npm install -D -w @kervan/server wrangler@^4.20 @cloudflare/workers-types` (kullanıcıdan indirme onayı alındıktan sonra).
 - [ ] **Adım 2:** Dosyaları yaz.
@@ -175,4 +175,4 @@
 - [ ] **Adım 2:** `wrangler dev` ile `/assets/<herhangi>.js` yanıt başlığını kontrol et → `immutable`.
 - [ ] **Adım 3:** Commit: `Docs: Cloudflare deploy guide; long cache for hashed assets`
 - [ ] **Adım 4 (kullanıcı):** Cloudflare hesabı açar, `npx wrangler login` ile kendi tarayıcısında giriş yapar. (Hesap ve giriş kullanıcıya ait; ajan yapmaz.)
-- [ ] **Adım 5 (kullanıcı "yayınla" dedikten sonra):** `npm run deploy` → çıktıdaki `https://kervan-yolu.<hesap>.workers.dev`; `npm run smoke -- <bu adres>` → hepsi `✓`. Adres kullanıcıya bildirilir.
+- [ ] **Adım 5 (kullanıcı "yayınla" dedikten sonra):** `npm run deploy` → çıktıdaki `https://cihangir.<hesap>.workers.dev`; `npm run smoke -- <bu adres>` → hepsi `✓`. Adres kullanıcıya bildirilir.

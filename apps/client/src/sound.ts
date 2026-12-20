@@ -90,16 +90,35 @@ function tone(freq: number, at: number, dur: number, type: OscillatorType = 'tri
 export type Blip = 'dice' | 'build' | 'road' | 'card' | 'bandit' | 'turn' | 'error' | 'chat' | 'trade' | 'win';
 const KINDS: Blip[] = ['dice', 'build', 'road', 'card', 'bandit', 'turn', 'error', 'chat', 'trade', 'win'];
 
-/** Start decoding every effect so the first play is not silent (call after the audio context can exist). */
+function ensureCtx(): AudioContext {
+  ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+  if (ctx.state === 'suspended') void ctx.resume();
+  return ctx;
+}
+
+/** Start decoding every effect so the first play is not a fallback blip. */
 function preload(): void {
   for (const k of KINDS) sample(k);
 }
+// the first tap may create an AudioContext: decode the effects then, before the first one is needed
+if (typeof window !== 'undefined')
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      try {
+        ensureCtx();
+        preload();
+      } catch {
+        /* audio unavailable */
+      }
+    },
+    { once: true },
+  );
 
 export function blip(kind: Blip): void {
   if (muted) return;
   try {
-    ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    if (ctx.state === 'suspended') void ctx.resume();
+    ensureCtx();
     if (samples.size === 0) preload();
     const buf = sample(kind);
     if (buf) return playSample(buf);

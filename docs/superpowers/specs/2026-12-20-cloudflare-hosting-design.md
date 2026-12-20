@@ -33,7 +33,7 @@ Oyun bugün kullanıcının bilgisayarında çalışıp tünelle dışarı açı
 2. **Oda başına DO.** Daha "doğal" ama: (a) `create` mesajında oda kodu yok, bağlantı açılırken hangi DO'ya gideceği bilinmiyor → istemci protokolü değişmeli; (b) bitmiş oyun geçmişi için ayrı bir DO gerekir; (c) hibernation olmadan her eşzamanlı oda ayrı süre yazar, iki oda gün boyu açık kalırsa ücretsiz süre biter. Daha çok kod, ücretsiz planda daha pahalı.
 3. **Oracle küçük VM / Render.** Kullanıcı Oracle'ı istemedi; Render uyuyor ve diski yok. Elendi.
 
-Önceki mesajda "her oda bir DO" önerilmişti; kod okununca (1) daha az kod, protokol değişmeden ve ücretsiz süreye daha uygun çıktığı için tasarım (1)'e çevrildi. **Kullanıcının onayına sunulan değişiklik budur.**
+Önceki mesajda "her oda bir DO" önerilmişti; kod okununca (1) daha az kod, protokol değişmeden ve ücretsiz süreye daha uygun çıktığı için tasarım (1)'e çevrildi. **Kullanıcı tek DO tasarımını 2026-12-20 onayladı.**
 
 ## Tasarım
 - **Depolama soyutlaması:** `Store` (db.ts) artık doğrudan `node:sqlite` açmıyor; küçük bir `Sql` arayüzü alıyor (`exec/all/run/tx/close/label`). Node uyarlayıcısı `db-node.ts` (`openStore(dir)`), Cloudflare uyarlayıcısı `sqlite-do.ts` (`doSql(storage)`). SQL cümleleri ve şema aynı kalır.

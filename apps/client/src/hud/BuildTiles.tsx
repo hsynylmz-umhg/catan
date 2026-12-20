@@ -71,13 +71,16 @@ export function BuildTiles({
   draft,
   onTap,
   onMore,
+  peek = false,
 }: {
   view: PlayerView;
   me: PublicPlayer;
   tiles: Tile[];
   draft: Draft | null;
-  onTap: (t: Tile) => void;
+  onTap?: (t: Tile) => void;
   onMore?: () => void;
+  /** Shown only for reference (a gold pick is under way): nothing can be tapped. */
+  peek?: boolean;
 }) {
   const t = useT();
   const names = useNames();
@@ -85,7 +88,7 @@ export function BuildTiles({
   const bag = me.resources ?? emptyBag();
   const after = draft ? addBag(addBag(bag, draft.give, -1), draft.want) : null;
   return (
-    <div className={`build-tiles${onMore ? ' more' : ''}`} role="group" aria-label={t('build.title')}>
+    <div className={`build-tiles${onMore ? ' more' : ''}${peek ? ' peek' : ''}`} role="group" aria-label={t('build.title')}>
       {tiles.map((tile, i) => {
         const label = tile.kind === 'card' ? names.decree : names.piece(tile.kind);
         const withTrade = tile.state === 'missing' && !!after && covers(after, tile.cost);
@@ -105,10 +108,10 @@ export function BuildTiles({
           <button
             key={tile.kind}
             className={`bt bt-${tile.state}${withTrade ? ' bt-trade' : ''}${lost ? ' bt-lost' : ''}${draft?.fromBuild === tile.kind ? ' on' : ''}`}
-            disabled={off}
+            disabled={off || peek}
             aria-pressed={draft?.fromBuild === tile.kind}
             aria-label={`${label} (${tile.free ? t('build.free') : bagText(tile.cost, names)}): ${line}`}
-            onClick={() => onTap(tile)}
+            onClick={() => onTap?.(tile)}
           >
             {keyHint(i)}
             <span className="bt-ico" aria-hidden>

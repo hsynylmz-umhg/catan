@@ -11,7 +11,7 @@ import {
   BuildDialog,
   CardsDialog,
   DiscardDialog,
-  GoldDialog,
+  GoldPicker,
   MAP_PENDING,
   PendingDialog,
   ProgressDialog,
@@ -275,6 +275,7 @@ export function Game() {
         ) : (
           <Board2D {...boardProps} />
         )}
+        {me && myGold > 0 && !paused && <GoldPicker key={`g${view.turn}-${view.dice?.join('')}`} me={me} need={myGold} />}
         {kn && <KnightsBadge view={view} onOpen={() => setDialog('chart')} />}
         {sea && (
           <span className="mode-badge sea-badge">
@@ -330,7 +331,6 @@ export function Game() {
       {me && moverNow && view.step === 'running' && view.rush!.banditStep === 'steal' && <StealDialog view={view} />}
       {me && dialog === 'build' && myTurn && <BuildDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && dialog === 'cards' && <CardsDialog view={view} me={me} canAct={myTurn} onClose={() => setDialog(null)} />}
-      {me && myGold > 0 && !paused && <GoldDialog key={`g${view.turn}-${view.dice?.join('')}`} me={me} need={myGold} />}
       {me && myDiscard > 0 && !paused && <DiscardDialog key={`d${view.turn}-${view.rush?.rolls ?? 0}`} me={me} need={myDiscard} commodities={kn?.commodities[me.seat]} />}
       {me && kn && dialog === 'progress' && <ProgressDialog view={view} me={me} onClose={() => setDialog(null)} />}
       {me && kn && dialog === 'knight' && myTurn && <KnightDialog view={view} me={me} onClose={() => setDialog(null)} />}

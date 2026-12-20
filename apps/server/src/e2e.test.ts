@@ -110,6 +110,7 @@ describe('http + ws transport', () => {
     expect(await (await fetch(`${base}/api/health`)).json()).toEqual({ ok: true });
     expect(await (await fetch(`${base}/api/history?limit=5`)).json()).toEqual([]);
     expect((await fetch(`${base}/api/rooms/ZZZZZ`)).status).toBe(404);
+    expect((await fetch(`${base}/api//?a=1`)).status).toBe(404);
   });
 
   it('survives garbage, answers ping, exposes the room over REST', async () => {

@@ -51,7 +51,7 @@ export function startServer(opts: ServerOptions = {}): Promise<RunningServer> {
 
   // Express strips the /api prefix under app.use, so req.path is already /health, /rooms/ABCDE, /history.
   app.use('/api', (req, res) => {
-    const { status, body } = apiResponse(manager, req.path, new URL(req.url, 'http://x').searchParams);
+    const { status, body } = apiResponse(manager, req.path, new URLSearchParams(req.url.split('?')[1] ?? ''));
     res.status(status).json(body);
   });
 

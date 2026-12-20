@@ -1,5 +1,7 @@
 # Yayın Kılavuzu
 
+> Ücretsiz ve önerilen yol Cloudflare'dir: aşağıdaki [Cloudflare](#cloudflare-önerilen-bedava) bölümüne bakın. Bu girişteki anlatım Node/Docker sürümünü kapsar.
+
 Oyun tek bir Node.js servisidir: aynı port hem arayüzü hem WebSocket'i hem REST'i sunar.
 Kalıcı veri tek bir SQLite dosyasıdır (`DATA_DIR/kervan.db`) — **kalıcı disk** bağlanmazsa
 her yeniden yayında kayıtlı/duraklatılmış oyunlar silinir.
@@ -37,6 +39,10 @@ Yerel geliştirme (`npm run dev`) ve Docker hâlâ Node + `data/kervan.db` kulla
    npm install --prefix D:/kervan-tools wrangler
    export PATH="/d/kervan-tools/node_modules/.bin:$PATH"   # Git Bash; her oturumda
    ```
+   PowerShell kullanıyorsan (`npm run deploy` için şart):
+   ```powershell
+   $env:Path = "D:\kervan-tools\node_modules\.bin;$env:Path"
+   ```
    Alternatif: `npm i -g wrangler`.
 2. **Ücretsiz Cloudflare hesabı aç** (https://dash.cloudflare.com/sign-up).
 3. **Giriş yap** — kendi tarayıcında açılır:
@@ -47,6 +53,8 @@ Yerel geliştirme (`npm run dev`) ve Docker hâlâ Node + `data/kervan.db` kulla
    ```bash
    npm run deploy
    ```
+   Hesabında henüz workers.dev alt alanı yoksa ilk `wrangler deploy` bir tane kaydetmeni ister;
+   istenen adı yazıp onaylaman yeterli.
 5. **Adres:** `https://cihangir.<hesap-alt-alanı>.workers.dev`. `<hesap-alt-alanı>`, hesabının
    workers.dev alt alanıdır; Cloudflare panelinde (Workers & Pages) bir kez sen seçersin.
    Bu yüzden yalın `https://cihangir.workers.dev` mümkün değildir.
@@ -56,7 +64,7 @@ Yerel geliştirme (`npm run dev`) ve Docker hâlâ Node + `data/kervan.db` kulla
    ```
    Tüm adımlar `✓` olmalı.
 
-**Ücretsiz plan sınırları** (günlük sayaçlar 00:00 UTC'de sıfırlanır):
+**Ücretsiz plan sınırları** (günlük satırlar 00:00 UTC'de sıfırlanır; depolama toplam üst sınırdır, sıfırlanmaz):
 
 | Kaynak | Sınır |
 |---|---|
@@ -64,7 +72,7 @@ Yerel geliştirme (`npm run dev`) ve Docker hâlâ Node + `data/kervan.db` kulla
 | Durable Object süresi | 13.000 GB-sn / gün |
 | SQLite satır okuma | 5 milyon / gün |
 | SQLite satır yazma | 100.000 / gün |
-| Depolama | 5 GB |
+| Depolama | 5 GB (toplam) |
 
 Sınır aşılırsa ilgili işlemler hata verir (oyun o gün için durur); **ücret kesilmez**.
 Ertesi gün 00:00 UTC'de kendiliğinden düzelir.

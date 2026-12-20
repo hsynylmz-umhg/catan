@@ -13,9 +13,18 @@ export interface Env {
 }
 
 const SWEEP_MS = 60_000;
+// Hidden tabs may throttle timers to once a minute, so only sockets silent for 2 minutes count as dead.
+const SILENT_MS = 120_000;
+
+interface Live {
+  lastSeen: number;
+  leave: () => void;
+  server: WebSocket;
+}
 
 export class GameServer extends DurableObject<Env> {
   private manager: RoomManager;
+  private live = new Set<Live>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -29,6 +38,7 @@ export class GameServer extends DurableObject<Env> {
     };
     sweep();
     setInterval(sweep, SWEEP_MS);
+    setInterval(() => this.dropSilent(), SWEEP_MS);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -39,6 +49,19 @@ export class GameServer extends DurableObject<Env> {
       return Response.json(body, { status });
     }
     return new Response('not found', { status: 404 });
+  }
+
+  // Node's ws.ts pings and terminates silent sockets; here the client's own 25 s ping keeps lastSeen fresh.
+  private dropSilent(): void {
+    const now = Date.now();
+    for (const l of [...this.live]) {
+      if (now - l.lastSeen <= SILENT_MS) continue;
+      this.live.delete(l);
+      l.leave();
+      try {
+        l.server.close(1001, 'timeout');
+      } catch {}
+    }
   }
 
   private openSocket(req: Request): Response {
@@ -53,7 +76,9 @@ export class GameServer extends DurableObject<Env> {
         if (server.readyState === 1) server.send(JSON.stringify(msg));
       },
       close() {
-        server.close(CLOSE_REPLACED, 'replaced');
+        try {
+          server.close(CLOSE_REPLACED, 'replaced');
+        } catch {}
       },
     };
     let gone = false;
@@ -62,13 +87,23 @@ export class GameServer extends DurableObject<Env> {
       gone = true;
       manager.disconnect(c);
     };
+    const live: Live = { lastSeen: Date.now(), leave, server };
+    this.live.add(live);
     server.addEventListener('message', (ev) => {
+      live.lastSeen = Date.now();
       const msg = parseFrame(ev.data as string | ArrayBuffer);
       if (msg === undefined) return c.send({ t: 'error', code: 'badRequest' });
       manager.handle(c, msg);
     });
-    server.addEventListener('close', leave);
-    server.addEventListener('error', leave);
+    server.addEventListener('close', () => {
+      this.live.delete(live);
+      leave();
+    });
+    server.addEventListener('error', (ev) => {
+      console.log(`ws error: ${(ev as { message?: string }).message ?? 'unknown'}`);
+      this.live.delete(live);
+      leave();
+    });
     return new Response(null, { status: 101, webSocket: client });
   }
 }

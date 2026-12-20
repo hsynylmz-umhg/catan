@@ -136,8 +136,9 @@ async function run() {
   await Promise.all([a.waitFrom(mark[0], gotView, 'A game view'), b.waitFrom(mark[1], gotView, 'B game view')]);
   step('A start → game view to both');
 
-  // Setup placements. The RUSH clock only starts once setup is over, so play it out: try candidate ids one by
-  // one (the server answers an illegal one with `error`, a legal one with `state`) for whoever is on turn.
+  // Setup placements. The RUSH clock only starts once setup is over, so play it out: pick legal spots locally
+  // from the view for whoever is on turn, falling back to trying candidate ids sequentially (the server answers an
+  // illegal one with `error`, a legal one with `state`) if the view offers none.
   // seats are reassigned (turn order is shuffled) when the game starts: map by each socket's own `you`
   const seats = { [a.view().you]: a, [b.view().you]: b };
   let attempts = 0;

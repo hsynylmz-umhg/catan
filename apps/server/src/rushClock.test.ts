@@ -39,7 +39,7 @@ let store: Store;
 let mgr: RoomManager;
 
 const players = [0, 1, 2].map((i) => ({ name: `P${i}`, color: PLAYER_COLORS[i]! }));
-const config: LobbyConfig = { mapSize: 'standard', targetPoints: 10, theme: 'anatolia', dice: 'digital', quickStart: false, variant: 'rush', rush: { ...DEFAULT_RUSH } };
+const config: LobbyConfig = { mapSize: 'standard', targetPoints: 10, theme: 'anatolia', dice: 'digital', quickStart: false, hidden: false, variant: 'rush', rush: { ...DEFAULT_RUSH } };
 const rushGame = (): GameState =>
   runSetup(createGame({ mapSize: 'standard', seed: 1, targetPoints: 10, variant: 'rush', rush: DEFAULT_RUSH }, players));
 

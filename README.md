@@ -25,7 +25,7 @@ npm run dev
 npm run build
 npm start
 ```
-Tek port (3000) hem oyunu hem WebSocket'i sunar. Buluta yayın için: [docs/DEPLOY.md](docs/DEPLOY.md).
+Tek port (3000) hem oyunu hem WebSocket'i sunar. Buluta yayın için (önerilen: bedava Cloudflare): [docs/DEPLOY.md](docs/DEPLOY.md#cloudflare-önerilen-bedava).
 
 ## Nasıl oynanır
 1. Takma adını yaz → **Oda oluştur**. Oda kodunu ya da davet linkini arkadaşlarına gönder.

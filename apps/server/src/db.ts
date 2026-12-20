@@ -1,8 +1,4 @@
-// SQLite persistence (built-in node:sqlite, synchronous). One file: <DATA_DIR>/kervan.db
-import { mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
-import type { DatabaseSync, StatementSync } from 'node:sqlite';
+// SQLite persistence over a small synchronous `Sql` interface (node:sqlite adapter: db-node.ts; Durable Object adapter elsewhere).
 import type {
   Action,
   ChatMessage,
@@ -14,9 +10,6 @@ import type {
   RoomStatus,
   Seat,
 } from '@kervan/shared';
-
-// Loaded through require so bundlers / vite never try to resolve the `node:sqlite` builtin themselves.
-const sqlite = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
 export interface StoredMember {
   seat: Seat;
@@ -38,7 +31,7 @@ export interface StoredRoom {
   updatedAt: number;
 }
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS rooms (
   code TEXT PRIMARY KEY, status TEXT NOT NULL, host_seat INTEGER NOT NULL,
   config TEXT NOT NULL, members TEXT NOT NULL, state TEXT,
@@ -59,55 +52,46 @@ CREATE TABLE IF NOT EXISTS finished (
 CREATE INDEX IF NOT EXISTS finished_at ON finished(finished_at);
 `;
 
-type Row = Record<string, any>;
+export type Row = Record<string, any>;
+
+/** The only thing Store needs from a database. Synchronous on both node:sqlite and Durable Object storage. */
+export interface Sql {
+  /** For logs: the db file path, or 'durable-object'. */
+  readonly label: string;
+  /** No parameters, may hold several statements (the schema). */
+  exec(sql: string): void;
+  all(sql: string, ...params: unknown[]): Row[];
+  run(sql: string, ...params: unknown[]): void;
+  /** Run fn in one transaction; rolls back if fn throws. */
+  tx<T>(fn: () => T): T;
+  close(): void;
+}
 
 export class Store {
   readonly file: string;
-  private db: DatabaseSync;
-  private stmts = new Map<string, StatementSync>();
 
-  constructor(dataDir: string) {
-    const dir = resolve(dataDir);
-    mkdirSync(dir, { recursive: true });
-    this.file = join(dir, 'kervan.db');
-    this.db = new sqlite.DatabaseSync(this.file);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
-    this.db.exec(SCHEMA);
-  }
-
-  private q(sql: string): StatementSync {
-    let s = this.stmts.get(sql);
-    if (!s) this.stmts.set(sql, (s = this.db.prepare(sql)));
-    return s;
+  constructor(private sql: Sql) {
+    this.file = sql.label;
+    sql.exec(SCHEMA);
   }
 
   /** Run fn inside one transaction. */
   tx<T>(fn: () => T): T {
-    this.db.exec('BEGIN');
-    try {
-      const out = fn();
-      this.db.exec('COMMIT');
-      return out;
-    } catch (e) {
-      this.db.exec('ROLLBACK');
-      throw e;
-    }
+    return this.sql.tx(fn);
   }
 
   close(): void {
-    this.stmts.clear();
-    this.db.close();
+    this.sql.close();
   }
 
   // ----- rooms -----
   saveRoom(r: StoredRoom): void {
-    this.q(
+    this.sql.run(
       `INSERT INTO rooms (code, status, host_seat, config, members, state, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(code) DO UPDATE SET status = excluded.status, host_seat = excluded.host_seat,
          config = excluded.config, members = excluded.members, state = excluded.state,
          updated_at = excluded.updated_at`,
-    ).run(
       r.code,
       r.status,
       r.hostSeat,
@@ -120,7 +104,7 @@ export class Store {
   }
 
   loadRoom(code: string): StoredRoom | null {
-    const row = this.q('SELECT * FROM rooms WHERE code = ?').get(code) as Row | undefined;
+    const row = this.sql.all('SELECT * FROM rooms WHERE code = ?', code)[0];
     if (!row) return null;
     const { targetTouched, ...config } = JSON.parse(row.config);
     return {
@@ -137,28 +121,28 @@ export class Store {
   }
 
   roomExists(code: string): boolean {
-    return !!this.q('SELECT 1 FROM rooms WHERE code = ?').get(code);
+    return this.sql.all('SELECT 1 FROM rooms WHERE code = ?', code).length > 0;
   }
 
   /** Remove a room that never started, with its lobby chat. */
   deleteRoom(code: string): void {
-    this.q('DELETE FROM rooms WHERE code = ?').run(code);
-    this.q('DELETE FROM chat WHERE room = ?').run(code);
+    this.sql.run('DELETE FROM rooms WHERE code = ?', code);
+    this.sql.run('DELETE FROM chat WHERE room = ?', code);
   }
 
   /** Codes of lobby-status rooms not updated since `cutoff`. */
   staleLobbies(cutoff: number): string[] {
-    const rows = this.q(`SELECT code FROM rooms WHERE status = 'lobby' AND updated_at < ?`).all(cutoff) as Row[];
+    const rows = this.sql.all(`SELECT code FROM rooms WHERE status = 'lobby' AND updated_at < ?`, cutoff);
     return rows.map((r) => r.code);
   }
 
   // ----- chat -----
   addChat(room: string, m: ChatMessage): void {
-    this.q('INSERT INTO chat (room, seat, name, text, ts) VALUES (?, ?, ?, ?, ?)').run(room, m.seat, m.name, m.text, m.ts);
+    this.sql.run('INSERT INTO chat (room, seat, name, text, ts) VALUES (?, ?, ?, ?, ?)', room, m.seat, m.name, m.text, m.ts);
   }
 
   chat(room: string, limit = 100): ChatMessage[] {
-    const rows = this.q('SELECT seat, name, text, ts FROM chat WHERE room = ? ORDER BY id DESC LIMIT ?').all(room, limit) as Row[];
+    const rows = this.sql.all('SELECT seat, name, text, ts FROM chat WHERE room = ? ORDER BY id DESC LIMIT ?', room, limit);
     return rows.reverse().map((r) => ({ seat: r.seat, name: r.name, text: r.text, ts: r.ts }));
   }
 
@@ -166,40 +150,40 @@ export class Store {
   remapChatSeats(room: string, pairs: [from: Seat, to: Seat][]): void {
     // two passes through a parking range, so a swap (0→1, 1→0) cannot merge two players' lines
     const PARK = 1000;
-    for (const [from, to] of pairs) this.q('UPDATE chat SET seat = ? WHERE room = ? AND seat = ?').run(PARK + to, room, from);
-    this.q('UPDATE chat SET seat = seat - ? WHERE room = ? AND seat >= ?').run(PARK, room, PARK);
+    for (const [from, to] of pairs) this.sql.run('UPDATE chat SET seat = ? WHERE room = ? AND seat = ?', PARK + to, room, from);
+    this.sql.run('UPDATE chat SET seat = seat - ? WHERE room = ? AND seat >= ?', PARK, room, PARK);
   }
 
   // ----- log + actions -----
   addLog(room: string, seq: number, ts: number, event: GameEvent): void {
-    this.q('INSERT INTO log (room, seq, ts, event) VALUES (?, ?, ?, ?)').run(room, seq, ts, JSON.stringify(event));
+    this.sql.run('INSERT INTO log (room, seq, ts, event) VALUES (?, ?, ?, ?)', room, seq, ts, JSON.stringify(event));
   }
 
   log(room: string, limit = 200): LogEntry[] {
-    const rows = this.q('SELECT ts, event FROM log WHERE room = ? ORDER BY seq DESC LIMIT ?').all(room, limit) as Row[];
+    const rows = this.sql.all('SELECT ts, event FROM log WHERE room = ? ORDER BY seq DESC LIMIT ?', room, limit);
     return rows.reverse().map((r) => ({ ts: r.ts, event: JSON.parse(r.event) }));
   }
 
   /** actor -1 rows are server-driven rush steps: a dice roll, or the server-only record `{ type: 'rushAutoBandit' }` (not an `Action`). */
   addAction(room: string, seq: number, ts: number, seat: Seat, action: Action): void {
-    this.q('INSERT INTO actions (room, seq, ts, seat, action) VALUES (?, ?, ?, ?, ?)').run(room, seq, ts, seat, JSON.stringify(action));
+    this.sql.run('INSERT INTO actions (room, seq, ts, seat, action) VALUES (?, ?, ?, ?, ?)', room, seq, ts, seat, JSON.stringify(action));
   }
 
   actions(room: string): { seq: number; ts: number; seat: Seat; action: Action }[] {
-    const rows = this.q('SELECT seq, ts, seat, action FROM actions WHERE room = ? ORDER BY seq').all(room) as Row[];
+    const rows = this.sql.all('SELECT seq, ts, seat, action FROM actions WHERE room = ? ORDER BY seq', room);
     return rows.map((r) => ({ seq: r.seq, ts: r.ts, seat: r.seat, action: JSON.parse(r.action) }));
   }
 
   /** Highest used sequence numbers, to continue counting after a reload. */
   seqs(room: string): { log: number; actions: number } {
-    const l = this.q('SELECT COALESCE(MAX(seq), 0) AS n FROM log WHERE room = ?').get(room) as Row;
-    const a = this.q('SELECT COALESCE(MAX(seq), 0) AS n FROM actions WHERE room = ?').get(room) as Row;
+    const l = this.sql.all('SELECT COALESCE(MAX(seq), 0) AS n FROM log WHERE room = ?', room)[0];
+    const a = this.sql.all('SELECT COALESCE(MAX(seq), 0) AS n FROM actions WHERE room = ?', room)[0];
     return { log: l.n, actions: a.n };
   }
 
   // ----- finished games -----
   addFinished(g: FinishedGame): void {
-    this.q('INSERT INTO finished (code, finished_at, map_size, turns, winner, players) VALUES (?, ?, ?, ?, ?, ?)').run(
+    this.sql.run('INSERT INTO finished (code, finished_at, map_size, turns, winner, players) VALUES (?, ?, ?, ?, ?, ?)',
       g.code,
       g.finishedAt,
       g.mapSize,
@@ -210,7 +194,7 @@ export class Store {
   }
 
   history(limit = 20): FinishedGame[] {
-    const rows = this.q('SELECT * FROM finished ORDER BY finished_at DESC, rowid DESC LIMIT ?').all(limit) as Row[];
+    const rows = this.sql.all('SELECT * FROM finished ORDER BY finished_at DESC, rowid DESC LIMIT ?', limit);
     return rows.map((r) => ({
       code: r.code,
       finishedAt: r.finished_at,

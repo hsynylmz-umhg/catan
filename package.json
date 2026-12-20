@@ -3,13 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm run dev -w @kervan/server\" \"npm run dev -w @kervan/client\"",
     "build": "npm run build -w @kervan/client && npm run build -w @kervan/server",
     "start": "npm run start -w @kervan/server",
+    "smoke": "node scripts/smoke.mjs",
     "test": "vitest run packages apps",
-    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client"
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client && tsc -p apps/server/tsconfig.worker.json",
+    "deploy": "npm run build -w @kervan/client && npm run cf:deploy -w @kervan/server"
   },
   "devDependencies": {
     "concurrently": "^9.0.0",
@@ -18,5 +23,7 @@
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   },
-  "engines": { "node": ">=22.13" }
+  "engines": {
+    "node": ">=22.13"
+  }
 }

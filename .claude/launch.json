@@ -4,6 +4,7 @@
     { "name": "server-dev", "runtimeExecutable": "npx", "runtimeArgs": ["tsx", "watch", "apps/server/src/index.ts"], "port": 3000 },
     { "name": "client-dev", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "apps/client", "--port", "5173", "--strictPort"], "port": 5173 },
     { "name": "kervan-prod", "runtimeExecutable": "node", "runtimeArgs": ["apps/server/dist/server.mjs"], "port": 3000 },
-    { "name": "client-3d", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "apps/client", "--port", "5188", "--strictPort"], "port": 5188 }
+    { "name": "client-3d", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "apps/client", "--port", "5188", "--strictPort"], "port": 5188 },
+    { "name": "worker-dev", "runtimeExecutable": "node", "runtimeArgs": ["D:/kervan-tools/node_modules/wrangler/bin/wrangler.js", "dev", "-c", "apps/server/wrangler.jsonc", "--port", "8787"], "port": 8787 }
   ]
 }

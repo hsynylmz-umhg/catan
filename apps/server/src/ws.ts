@@ -3,14 +3,13 @@ import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ServerMsg } from '@kervan/shared';
 import type { Client, RoomManager } from './rooms';
+import { CLOSE_REPLACED, MAX_FRAME, describeDevice, parseFrame } from './transport';
 
 const HEARTBEAT_MS = 30_000;
-/** Close code sent to a socket whose seat was taken over by a newer connection (client should NOT auto-reconnect). */
-export const CLOSE_REPLACED = 4000;
 
 export function attachWs(server: Server, manager: RoomManager, log: (line: string) => void): { close(): void } {
   // State frames are 10-30 KB of JSON and shrink ~4x; small frames (pong, chat) skip compression.
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_FRAME, perMessageDeflate: { threshold: 1024 } });
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on('connection', (ws, req) => {
@@ -26,13 +25,8 @@ export function attachWs(server: Server, manager: RoomManager, log: (line: strin
     };
     ws.on('pong', () => alive.set(ws, true));
     ws.on('message', (data, isBinary) => {
-      let msg: unknown;
-      try {
-        if (isBinary) throw new Error('binary frame');
-        msg = JSON.parse(data.toString());
-      } catch {
-        return client.send({ t: 'error', code: 'badRequest' });
-      }
+      const msg = parseFrame(isBinary ? new Uint8Array(0) : data.toString());
+      if (msg === undefined) return client.send({ t: 'error', code: 'badRequest' });
       manager.handle(client, msg);
     });
     ws.on('close', () => manager.disconnect(client));
@@ -59,12 +53,4 @@ export function attachWs(server: Server, manager: RoomManager, log: (line: strin
       wss.close();
     },
   };
-}
-
-/** Rough, privacy-friendly device label for the host's approval list (no version numbers or IDs). */
-export function describeDevice(ua: string): string {
-  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android telefon' : 'Android tablet')
-    : /Windows/.test(ua) ? 'Windows bilgisayar' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Bilinmeyen cihaz';
-  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
-  return br ? `${os} · ${br}` : os;
 }

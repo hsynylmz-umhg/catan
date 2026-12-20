@@ -29,7 +29,7 @@
 
 ---
 
-### Görev 1: Platformdan bağımsız `Store`
+### Task 1: Platformdan bağımsız `Store`
 
 **Dosyalar:**
 - Değiştir: `apps/server/src/db.ts` (node içe aktarmaları ve `DatabaseSync` gider)
@@ -74,7 +74,7 @@
 - [ ] **Adım 4:** `npm test` → 26 dosya geçer; `npm run typecheck` temiz.
 - [ ] **Adım 5:** Commit: `Server: Store takes a small Sql interface; node:sqlite adapter moves to db-node.ts`
 
-### Görev 2: Ortak taşıma yardımcıları ve tek `/api` yanıtlayıcısı
+### Task 2: Ortak taşıma yardımcıları ve tek `/api` yanıtlayıcısı
 
 **Dosyalar:**
 - Oluştur: `apps/server/src/transport.ts`, `apps/server/src/api.ts`
@@ -113,7 +113,7 @@
 - [ ] **Adım 4:** `npm test` (e2e dahil) geçer; `npm run typecheck` temiz.
 - [ ] **Adım 5:** Commit: `Server: shared frame parsing, device label and /api responder for both transports`
 
-### Görev 3: Uçtan uca smoke betiği (Node'a karşı doğrulanmış)
+### Task 3: Uçtan uca smoke betiği (Node'a karşı doğrulanmış)
 
 **Dosyalar:**
 - Oluştur: `scripts/smoke.mjs`
@@ -136,7 +136,7 @@
 - [ ] **Adım 3:** Sunucuyu durdur; betiği kapalı adrese çalıştır → çıkış 1 ve anlaşılır hata.
 - [ ] **Adım 4:** Commit: `Smoke test: one script that plays a lobby to a rush start and a resume against any deployed URL`
 
-### Görev 4: Worker + Durable Object
+### Task 4: Worker + Durable Object
 
 **Dosyalar:**
 - Oluştur: `apps/server/src/worker.ts`, `apps/server/src/sqlite-do.ts`, `apps/server/wrangler.jsonc`, `apps/server/tsconfig.worker.json`
@@ -165,7 +165,7 @@
 - [ ] **Adım 6:** Tarayıcıda `http://127.0.0.1:8787`: ana sayfa açılır, bir oda kurulur, konsolda hata yok, `/assets/*` yanıtında `Cache-Control: public, max-age=31536000, immutable` (Görev 5'ten önce yoksa not düşülür).
 - [ ] **Adım 7:** Commit: `Cloudflare: Worker serves the client and routes /ws and /api to one Durable Object running the same RoomManager on DO SQLite`
 
-### Görev 5: Önbellek başlıkları, belgeler, ilk yayın
+### Task 5: Önbellek başlıkları, belgeler, ilk yayın
 
 **Dosyalar:**
 - Oluştur: `apps/client/public/_headers` (`/assets/*` → `Cache-Control: public, max-age=31536000, immutable`)

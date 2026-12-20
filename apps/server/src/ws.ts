@@ -9,7 +9,8 @@ const HEARTBEAT_MS = 30_000;
 export const CLOSE_REPLACED = 4000;
 
 export function attachWs(server: Server, manager: RoomManager, log: (line: string) => void): { close(): void } {
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+  // State frames are 10-30 KB of JSON and shrink ~4x; small frames (pong, chat) skip compression.
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on('connection', (ws, req) => {

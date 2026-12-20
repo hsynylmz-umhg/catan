@@ -1,6 +1,6 @@
 // Integration: real HTTP + WebSocket server on an ephemeral port, real engine.
 // Skips itself while the shared engine is still a stub.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -132,6 +132,30 @@ describe('http + ws transport', () => {
     expect((await b.next('joined')).seat).toBe(0);
     expect(await closed).toBe(4000);
     b.close();
+  });
+});
+
+describe('latency', () => {
+  it('compresses websocket frames (state messages are ~10 KB of JSON)', async () => {
+    const a = await Conn.open(server.port);
+    expect(a.ws.extensions).toContain('permessage-deflate');
+    a.close();
+  });
+
+  it('lets browsers keep hashed assets and always revalidate index.html', async () => {
+    const dist = join(dir, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<!doctype html>');
+    writeFileSync(join(dist, 'assets', 'app-1a2b.js'), 'x');
+    const web = await startServer({ port: 0, dataDir: join(dir, 'web'), quiet: true, clientDist: dist });
+    try {
+      const base = `http://127.0.0.1:${web.port}`;
+      expect((await fetch(`${base}/assets/app-1a2b.js`)).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-cache');
+      expect((await fetch(`${base}/room/ABCDE`)).headers.get('cache-control')).toBe('no-cache');
+    } finally {
+      await web.close();
+    }
   });
 });
 

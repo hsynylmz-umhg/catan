@@ -6,11 +6,18 @@ export interface Footing {
   plinth: number;
 }
 
-/** Highest / lowest tile surface under a piece and the gap between them. Empty input -> all zeros. */
+/** How far a plinth rises above the highest tile: a plinth top level with a tile top flickers (z-fighting). */
+export const PLINTH_LIFT = 0.012;
+
+/**
+ * Where a piece stands over the tiles under it and the plinth that fills the gap. On tiles of one height the piece
+ * sits on them; otherwise it stands on a plinth from the lowest tile to a little above the highest. Empty -> zeros.
+ */
 export function footing(tops: number[]): Footing {
   if (tops.length === 0) return { top: 0, bottom: 0, plinth: 0 };
-  const top = Math.max(...tops);
   const bottom = Math.min(...tops);
+  const high = Math.max(...tops);
+  const top = high > bottom ? high + PLINTH_LIFT : high;
   return { top, bottom, plinth: top - bottom };
 }
 

@@ -191,6 +191,17 @@ export function MenuDialog({ view, room, isHost, onClose }: { view: PlayerView; 
           </div>
         </div>
         <div className="menu-row">
+          <span>{t('menu.music')}</span>
+          <div className="seg" role="group" aria-label={t('menu.music')}>
+            <button className={settings.music ? 'on' : ''} aria-pressed={settings.music} onClick={() => setSetting('music', true)}>
+              {t('menu.soundOn')}
+            </button>
+            <button className={!settings.music ? 'on' : ''} aria-pressed={!settings.music} onClick={() => setSetting('music', false)}>
+              {t('menu.soundOff')}
+            </button>
+          </div>
+        </div>
+        <div className="menu-row">
           <span>{t('menu.board')}</span>
           <div className="seg" role="group" aria-label={t('menu.board')}>
             <button className={settings.boardMode === '3d' ? 'on' : ''} aria-pressed={settings.boardMode === '3d'} onClick={() => setSetting('boardMode', '3d')}>

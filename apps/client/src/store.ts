@@ -12,7 +12,7 @@ import type {
   ServerMsg,
 } from '@kervan/shared';
 import { findSeat, loadSettings, removeSeat, saveSeat, saveSettings, type Settings } from './storage';
-import { blip, setMuted } from './sound';
+import { blip, setMusicOn, setMuted } from './sound';
 import { demoKnightsAct, demoSeaAct, makeDemo } from './demo';
 import type { Key, Vars } from './i18n';
 import { keepBoard } from './board/types';
@@ -123,6 +123,7 @@ const setUrlRoom = (code: string | null) => {
 
 const initialSettings = loadSettings();
 setMuted(initialSettings.muted);
+setMusicOn(initialSettings.music);
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const demoData = params.get('demo') === '1' ? makeDemo(params) : null;
 
@@ -170,7 +171,7 @@ export const useStore = create<Store>((set, get) => {
         blip('dice');
       } else if (ev.type === 'built' || ev.type === 'shipMoved') {
         patch.lastBuilt = ev.type === 'shipMoved' ? { kind: 'edge', id: ev.to, at: now } : 'edge' in ev ? { kind: 'edge', id: ev.edge, at: now } : { kind: 'vertex', id: ev.vertex, at: now };
-        blip('build');
+        blip(patch.lastBuilt.kind === 'edge' ? 'road' : 'build');
         clearTimeout(builtTimer);
         builtTimer = setTimeout(() => set({ lastBuilt: null }), 3500);
       } else if (ev.type === 'knightBuilt' || ev.type === 'knightMoved' || ev.type === 'knightDisplaced' || ev.type === 'wallBuilt') {
@@ -185,6 +186,8 @@ export const useStore = create<Store>((set, get) => {
       else if (ev.type === 'tradeCompleted') blip('trade');
       else if (ev.type === 'goldOwed' && view.you !== null && (ev.counts[view.you] ?? 0) > 0) blip('turn');
       else if (ev.type === 'gameWon') blip('win');
+      else if (ev.type === 'boughtCard' || ev.type === 'playedCard' || ev.type === 'progressPlayed') blip('card');
+      else if (ev.type === 'banditMoved' || ev.type === 'pirateMoved' || ev.type === 'stole') blip('bandit');
     }
     set(patch);
   };
@@ -339,6 +342,7 @@ export const useStore = create<Store>((set, get) => {
       const settings = { ...get().settings, [key]: value };
       saveSettings(settings);
       if (key === 'muted') setMuted(Boolean(value));
+      if (key === 'music') setMusicOn(Boolean(value));
       set({ settings });
     },
 

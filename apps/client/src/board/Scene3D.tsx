@@ -665,12 +665,14 @@ const PG = {
   dome: new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
   drum: new THREE.CylinderGeometry(1, 1, 1, 16),
   finial: new THREE.ConeGeometry(0.012, 0.06, 6),
-  road: new THREE.BoxGeometry(0.6, 0.055, 0.11),
-  roadEdge: new THREE.BoxGeometry(0.64, 0.035, 0.15),
+  road: new THREE.BoxGeometry(0.6, 0.06, 0.14),
+  roadEdge: new THREE.BoxGeometry(0.64, 0.035, 0.18),
   plinth: new THREE.CylinderGeometry(1, 1, 1, 6),
 };
 const PLINTH_COLOR: Record<string, string> = { anatolia: '#8d7a63', archipelago: '#7a5536', space: '#59607e' };
 const PLINTH_R = 0.17;
+/** Radius of the owner's colour disc under a building. */
+const BASE_R: Record<BuildingKind, number> = { outpost: 0.24, keep: 0.3 };
 const PLINTH_MIN = 0.005;
 
 /** Gable roof prism of width w (x), depth d (z), height h, sitting on y = 0. */
@@ -764,6 +766,30 @@ function Drop({ children, animate, position, rotation }: { children: ReactNode; 
       </group>
     </group>
   );
+}
+
+const SHAKE_MS = 900;
+/** Shakes its children for a moment when the owner's banner is tapped (store `shake`); read per frame, no re-render. */
+function Shake({ seat, children }: { seat: number; children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const s = useStore.getState().shake;
+    const t = s && s.seat === seat ? (performance.now() - s.at) / SHAKE_MS : 1;
+    if (t >= 1 || t < 0) {
+      if (g.rotation.z !== 0) {
+        g.rotation.set(0, 0, 0);
+        g.position.set(0, 0, 0);
+      }
+      return;
+    }
+    const k = 1 - t; // decays to rest
+    g.rotation.z = Math.sin(t * 44) * 0.35 * k;
+    g.rotation.x = Math.cos(t * 37) * 0.14 * k;
+    g.position.y = Math.abs(Math.sin(t * 22)) * 0.16 * k;
+  });
+  return <group ref={ref}>{children}</group>;
 }
 
 // ---------------------------------------------------------------- bandit
@@ -1334,7 +1360,14 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
               />
             )}
             <Drop animate={anim} position={[v.x, f.top, v.y]} rotation={[0, face, 0]}>
-              <ThemedPiece theme={theme.id} kind={b.kind} color={colorOf(b.owner)} fallback={<C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />} />
+              {/* owner's colour disc with a dark rim under the piece, so ownership reads from far away */}
+              <mesh geometry={PG.drum} material={pm.dark} scale={[BASE_R[b.kind] + 0.03, 0.016, BASE_R[b.kind] + 0.03]} position={[0, 0.008, 0]} receiveShadow />
+              <mesh geometry={PG.drum} material={bodyOf(b.owner)} scale={[BASE_R[b.kind], 0.026, BASE_R[b.kind]]} position={[0, 0.013, 0]} receiveShadow />
+              <Shake seat={b.owner}>
+                <group position={[0, 0.026, 0]} scale={1.35}>
+                  <ThemedPiece theme={theme.id} kind={b.kind} color={colorOf(b.owner)} fallback={<C body={bodyOf(b.owner)} trim={pm.trim} dark={pm.dark} />} />
+                </group>
+              </Shake>
             </Drop>
           </group>
         );

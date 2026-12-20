@@ -228,6 +228,7 @@ const tr = {
   'pl.cards': 'Kart',
   'pl.raiders': 'Oynanan {card}',
   'pl.offline': 'bağlı değil',
+  'pl.shake': '3D tahtada yapılarını göster',
   'bonus.longestRoute': 'En Uzun Güzergâh',
   'bonus.strongestGuard': 'En Güçlü Muhafız',
 
@@ -878,6 +879,7 @@ const en: Record<Key, string> = {
   'pl.cards': 'Cards',
   'pl.raiders': '{card} played',
   'pl.offline': 'offline',
+  'pl.shake': 'Show their pieces on the 3D board',
   'bonus.longestRoute': 'Longest Route',
   'bonus.strongestGuard': 'Strongest Guard',
 

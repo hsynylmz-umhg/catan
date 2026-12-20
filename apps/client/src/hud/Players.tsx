@@ -12,6 +12,7 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
   const names = useNames();
   const rush = isRush(view) ? view.rush! : null;
   const left = useCountdown(useStore((s) => s.rushClock?.banditDeadline));
+  const shakeSeat = useStore((s) => s.shakeSeat);
   return (
     <div className="players" role="list">
       {view.players.map((p) => {
@@ -30,6 +31,10 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
             aria-current={turn ? 'true' : undefined}
             className={`pl${turn ? ' turn' : ''}${mover ? ' mover' : ''}${owes > 0 ? ' owes' : ''}${me ? ' me' : ''}${connected ? '' : ' offline'}`}
             style={{ ['--pc' as string]: p.color }}
+            tabIndex={0}
+            title={t('pl.shake')}
+            onClick={() => shakeSeat(p.seat)}
+            onKeyDown={(e) => e.key === 'Enter' && shakeSeat(p.seat)}
           >
             <span className="pl-flag" aria-hidden />
             <div className="pl-body">

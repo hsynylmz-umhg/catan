@@ -16,6 +16,8 @@ export interface LobbyConfig {
   dice: 'digital' | 'tabletop';
   /** Quick start setup: round 2 places a keep + two roads (double production). Default false. */
   quickStart: boolean;
+  /** Gizli: the map stays hidden until setup is over (any variant). Default false. */
+  hidden: boolean;
   /** Game variant. Rush forces `dice: 'digital'`. Default 'classic'. */
   variant: Variant;
   /** RUSH options (kept even when variant is not rush). */

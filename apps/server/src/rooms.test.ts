@@ -151,7 +151,7 @@ describe('lobby', () => {
     expect(host.last('room').room).toMatchObject({ maxPlayers: 6, config: { mapSize: 'large', targetPoints: 11, theme: 'space' } });
     mgr.handle(host, { t: 'config', config: { targetPoints: 9 } });
     mgr.handle(host, { t: 'config', config: { mapSize: 'standard' } });
-    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital', quickStart: false, variant: 'classic', rush: DEFAULT_RUSH });
+    expect(host.last('room').room.config).toEqual({ mapSize: 'standard', targetPoints: 9, theme: 'space', dice: 'digital', quickStart: false, hidden: false, variant: 'classic', rush: DEFAULT_RUSH });
   });
 
   it('color must be a free palette entry', () => {
@@ -492,6 +492,41 @@ describe('dice', () => {
     const { c: host } = create('A');
     mgr.handle(host, { t: 'config', config: { dice: 'loaded' } });
     expect(host.lastError()).toBe('badRequest');
+  });
+});
+
+describe('hidden map (Gizli)', () => {
+  it('defaults to false, accepts booleans in every variant, rejects other values', () => {
+    const { c: host, joined } = create('A');
+    expect(joined.room.config.hidden).toBe(false);
+    mgr.handle(host, { t: 'config', config: { hidden: 'yes' } });
+    expect(host.lastError()).toBe('badRequest');
+    mgr.handle(host, { t: 'config', config: { variant: 'knights', hidden: true } });
+    expect(host.last('room').room.config).toMatchObject({ variant: 'knights', hidden: true });
+  });
+
+  it('onStart passes hidden to the engine', () => {
+    const seen: unknown[] = [];
+    mgr = new RoomManager(store, {
+      engine: { ...fakeEngine, createGame: (config, players) => (seen.push(config), fakeEngine.createGame(config, players)) },
+      now: () => clock,
+    });
+    const { c: host, joined } = create('A');
+    join_(joined.code, 'B');
+    mgr.handle(host, { t: 'config', config: { hidden: true } });
+    mgr.handle(host, { t: 'start' });
+    expect(seen[0]).toMatchObject({ hidden: true });
+  });
+
+  it('an old stored room without hidden loads as false', () => {
+    const { joined } = create('A');
+    const stored = store.loadRoom(joined.code)!;
+    const { hidden: _h, ...old } = stored.config as typeof stored.config & { hidden?: boolean };
+    store.saveRoom({ ...stored, config: old as typeof stored.config });
+    mgr = newManager();
+    const h2 = new FakeClient();
+    mgr.handle(h2, { t: 'resume', code: joined.code, token: joined.token });
+    expect(h2.last('room').room.config.hidden).toBe(false);
   });
 });
 

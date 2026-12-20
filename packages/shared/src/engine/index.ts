@@ -32,6 +32,7 @@ export {
 export { openRoad } from './knights/progress';
 export {
   validOutpostVertices,
+  mapHidden,
   validRoadEdges,
   validUpgradeVertices,
   validBanditHexes,

@@ -1,6 +1,6 @@
-import type { GameEvent, GameState, KnightsState, KnightsView, PlayerState, PlayerView, PublicPlayer, Seat } from '../types';
+import type { Board, GameEvent, GameState, KnightsState, KnightsView, PlayerState, PlayerView, PublicPlayer, Seat } from '../types';
 import { PROGRESS_VP_CARDS, TRACKS, bagTotal } from '../types';
-import { piecesLeft, publicPoints } from './rules';
+import { mapHidden, piecesLeft, publicPoints } from './rules';
 
 /** publicPoints + glory cards held (playable or bought this turn). */
 export function totalPoints(state: GameState, seat: Seat): number {
@@ -61,14 +61,27 @@ export function getView(state: GameState, seat: Seat | null): PlayerView {
   };
   // The board is shared by reference: the engine never changes it in place (knights Inventor replaces it with a
   // new object), so a client must not keep the board of an earlier view either.
+  const hidden = mapHidden(state);
   return {
     ...structuredClone(rest),
-    board,
+    board: hidden ? hiddenBoard(board) : board,
+    ...(hidden ? { bandit: -1 } : {}),
     players: players.map(pub),
     you,
     deckCount: deck.length,
     ...(knights ? { knights: knightsView(state, knights, you) } : {}),
   };
+}
+
+const hiddenBoards = new WeakMap<Board, Board>();
+/** Gizli: the board with every land tile blank (no terrain, no number) and no harbours; the sea keeps its shape. */
+function hiddenBoard(board: Board): Board {
+  let out = hiddenBoards.get(board);
+  if (!out) {
+    out = { ...board, hexes: board.hexes.map((h) => (h.terrain === 'sea' ? h : { ...h, terrain: 'barren', number: null })), harbors: [] };
+    hiddenBoards.set(board, out);
+  }
+  return out;
 }
 
 /**

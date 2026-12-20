@@ -183,6 +183,7 @@ export function createGame(config: GameConfig, players: { name: string; color: s
       seed,
       // knights uses its own (official) setup: quick start never applies
       quickStart: config.quickStart === true && variant !== 'knights',
+      ...(config.hidden === true ? { hidden: true } : {}),
       ...(variant === 'rush' ? { variant, rush } : variant === 'sea' || variant === 'knights' ? { variant } : {}),
     },
     board,

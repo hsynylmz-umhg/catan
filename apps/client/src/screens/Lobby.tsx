@@ -318,6 +318,24 @@ export function Lobby({ room }: { room: RoomInfo }) {
                   </button>
                 </div>
                 <div className="field">
+                  <button
+                    role="switch"
+                    aria-checked={!!room.config.hidden}
+                    className={`dice-opt${room.config.hidden ? ' on' : ''}`}
+                    disabled={!isHost}
+                    onClick={() => cfg({ hidden: !room.config.hidden })}
+                  >
+                    <span className="dice-opt-ico" aria-hidden>
+                      <Ico name="island" size={20} />
+                    </span>
+                    <span className="dice-opt-text">
+                      <b>{t('lobby.hidden')}</b>
+                      <small>{t('lobby.hiddenD')}</small>
+                    </span>
+                  </button>
+                </div>
+                {room.config.hidden && room.config.variant === 'sea' && <p className="muted small">{t('lobby.hiddenSea')}</p>}
+                <div className="field">
                   <span>{t('lobby.roomTheme')}</span>
                   <ThemePicker value={room.config.theme} onChange={(v) => v && cfg({ theme: v })} disabled={!isHost} />
                 </div>

@@ -123,7 +123,11 @@ export interface DemoData {
   clock: RushClock | null;
 }
 
+/** `&hidden=1`: a Gizli (hidden map) sea or knights demo. */
+let demoHidden = false;
+
 export function makeDemo(params: URLSearchParams): DemoData {
+  demoHidden = params.get('hidden') === '1';
   if (params.get('variant') === 'sea') return makeSeaDemo(params);
   if (params.get('variant') === 'knights') return makeKnightsDemo(params);
   const rushMode = params.get('variant') === 'rush';
@@ -230,7 +234,7 @@ export function makeDemo(params: URLSearchParams): DemoData {
     code: 'DEMO1',
     status: stepParam === 'lobby' ? 'lobby' : stepParam === 'paused' ? 'paused' : finished ? 'finished' : 'playing',
     hostSeat: seatParam('host', names.length) ?? 0,
-    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' && !rush ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1', variant: rush ? 'rush' : 'classic', rush: DEFAULT_RUSH },
+    config: { mapSize: board.size, targetPoints: 10, theme: 'anatolia', dice: params.get('dice') === 'tabletop' && !rush ? 'tabletop' : 'digital', quickStart: params.get('quick') === '1', hidden: false, variant: rush ? 'rush' : 'classic', rush: DEFAULT_RUSH },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: seat !== 2 })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,
@@ -375,7 +379,7 @@ function settle(st: GameState, log: GameEvent[]): GameState {
 
 function buildSeaGame(large: boolean, stepParam: string, names: string[], log: GameEvent[]): GameState {
   let st = createGame(
-    { mapSize: large ? 'large' : 'standard', seed: 11, targetPoints: 14, variant: 'sea' },
+    { mapSize: large ? 'large' : 'standard', seed: 11, targetPoints: 14, variant: 'sea', hidden: demoHidden },
     names.map((name, seat) => ({ name, color: PLAYER_COLORS[seat] })),
   );
   const board = st.board;
@@ -485,7 +489,7 @@ function makeSeaDemo(params: URLSearchParams): DemoData {
     code: 'DEMO1',
     status: 'playing',
     hostSeat: 0,
-    config: { mapSize: view.config.mapSize, targetPoints: 14, theme: 'anatolia', dice: 'digital', quickStart: false, variant: 'sea', rush: DEFAULT_RUSH },
+    config: { mapSize: view.config.mapSize, targetPoints: 14, theme: 'anatolia', dice: 'digital', quickStart: false, hidden: demoHidden, variant: 'sea', rush: DEFAULT_RUSH },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: true })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,
@@ -601,7 +605,7 @@ function settleKnights(st: GameState, log: GameEvent[]): GameState {
 
 function buildKnightsGame(large: boolean, stepParam: string, names: string[], params: URLSearchParams, log: GameEvent[]): GameState {
   let st = createGame(
-    { mapSize: large ? 'large' : 'standard', seed: 23, targetPoints: KNIGHTS_TARGET, variant: 'knights', quickStart: false },
+    { mapSize: large ? 'large' : 'standard', seed: 23, targetPoints: KNIGHTS_TARGET, variant: 'knights', quickStart: false, hidden: demoHidden },
     names.map((name, seat) => ({ name, color: PLAYER_COLORS[seat] })),
   );
   if (stepParam === 'setup') return st;
@@ -793,7 +797,7 @@ function makeKnightsDemo(params: URLSearchParams): DemoData {
     code: 'DEMO1',
     status: 'playing',
     hostSeat: 0,
-    config: { mapSize: view.config.mapSize, targetPoints: KNIGHTS_TARGET, theme, dice: 'digital', quickStart: false, variant: 'knights', rush: DEFAULT_RUSH },
+    config: { mapSize: view.config.mapSize, targetPoints: KNIGHTS_TARGET, theme, dice: 'digital', quickStart: false, hidden: demoHidden, variant: 'knights', rush: DEFAULT_RUSH },
     members: names.map((name, seat) => ({ seat, name, color: PLAYER_COLORS[seat], connected: true })),
     maxPlayers: large ? 6 : 4,
     createdAt: now - 3600_000,

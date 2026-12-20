@@ -18,7 +18,12 @@ const SQ3 = Math.sqrt(3);
 export const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface SceneProps {
-  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'> & { sea?: PlayerView['sea']; knights?: PlayerView['knights'] };
+  view: Pick<PlayerView, 'board' | 'players' | 'roads' | 'buildings' | 'bandit'> & {
+    sea?: PlayerView['sea'];
+    knights?: PlayerView['knights'];
+    config?: PlayerView['config'];
+    phase?: PlayerView['phase'];
+  };
   theme: ThemeDef;
   highlights: Highlights;
   onPick: (kind: PickKind, id: number) => void;
@@ -1300,7 +1305,8 @@ export function Scene({ view, theme, highlights, onPick, lastBuilt, mode }: Scen
       />
 
       <Island board={board} L={L} />
-      <Props groups={decor} L={L} />
+      {/* Gizli: blank land (no trees, rocks or fields) until setup is over */}
+      {!(view.config?.hidden && view.phase === 'setup') && <Props groups={decor} L={L} />}
       <Medallions board={board} L={L} />
       <Harbors board={board} L={L} theme={theme} lang={lang} vTop={vTop} />
       <SeaGrid board={board} L={L} />

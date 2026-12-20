@@ -88,6 +88,8 @@ export interface GameConfig {
   quickStart?: boolean;
   /** Game variant. Missing = 'classic'. */
   variant?: Variant;
+  /** Gizli (hidden map): during setup views show no terrain, numbers, harbours or bandit. Missing = false. Any variant. */
+  hidden?: boolean;
   /** RUSH options; required when variant is 'rush'. */
   rush?: RushConfig;
 }

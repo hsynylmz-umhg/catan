@@ -194,6 +194,8 @@ export function setupPieceSpotOk(s: Situation, e: number): boolean {
 export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
   if (!s.setup || !distanceOk(s, v)) return false;
   if (s.sea && !vertexOnHome(s.board, v)) return false;
+  // Gizli + sea: placing blind, a corner with water on two sides (one land tile) is closed
+  if (s.sea && mapHidden(s) && s.board.vertices[v]!.hexes.filter((h) => s.board.hexes[h]!.terrain !== 'sea').length < 2) return false;
   const keep = s.setup.expecting === 'keep';
   const sim: Situation = {
     ...s,
@@ -209,6 +211,11 @@ export function setupVertexOk(s: Situation, seat: Seat, v: number): boolean {
     const options = [setupRoadSpotOk(sim, e.id) ? asRoad : null, asShip && setupShipSpotOk(sim, e.id) ? asShip : null];
     return options.some((next) => next !== null && next.board.edges.some((x) => setupPieceSpotOk(next, x.id)));
   });
+}
+
+/** Gizli: the map is hidden from the views (and placing is blind) until setup is over. */
+export function mapHidden(s: Pick<Situation, 'config' | 'phase'>): boolean {
+  return s.config.hidden === true && s.phase === 'setup';
 }
 
 /** Whether `seat` may build / buy / trade right now (classic: own turn after rolling; rush: any seat while running). */

@@ -27,6 +27,9 @@ describe('sea maps', () => {
       expect(b.islands!.length).toBe(5);
       expect(count(small, 'gold')).toBe(2);
       expect(land(b).filter((h) => h.number !== null).length).toBe(size === 'standard' ? 23 : 35);
+      // every number fits the boxes it comes from (base + Seafarers, or 5–6 + Seafarers): 2/12 ≤ 2|3, others ≤ 3|4
+      const cap = (n: number) => (size === 'standard' ? (n === 2 || n === 12 ? 2 : 3) : n === 2 || n === 12 ? 3 : 4);
+      for (const n of [2, 3, 4, 5, 6, 8, 9, 10, 11, 12]) expect(land(b).filter((h) => h.number === n).length).toBeLessThanOrEqual(cap(n));
       if (size === 'standard') {
         expect([count(main, 'forest'), count(main, 'pasture'), count(main, 'field'), count(main, 'quarry'), count(main, 'mine'), count(main, 'barren')]).toEqual([3, 3, 3, 3, 3, 1]);
       } else {

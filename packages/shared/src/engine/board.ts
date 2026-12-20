@@ -5,15 +5,13 @@ const SQ3 = Math.sqrt(3);
 
 export const TERRAIN_COUNTS: Record<MapSize, Partial<Record<Terrain, number>>> = {
   standard: { forest: 4, pasture: 4, field: 4, quarry: 3, mine: 3, barren: 1 },
-  large: { forest: 8, pasture: 7, field: 7, quarry: 6, mine: 6, barren: 3 },
+  large: { forest: 6, pasture: 6, field: 6, quarry: 5, mine: 5, barren: 2 },
 };
 
 export const NUMBER_TOKENS: Record<MapSize, number[]> = {
   standard: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12],
-  large: [
-    2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12,
-    12,
-  ],
+  // the official 5–6 set: two each of 2 and 12, three each of 3–6 and 8–11
+  large: [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12],
 };
 
 /** Corner offsets, clockwise from the top corner (y grows downward, like screen coordinates). */
@@ -40,8 +38,8 @@ export function hexNeighbours(board: Board, hex: number): number[] {
   return out;
 }
 
-/** Hex/vertex/edge geometry of a hexagonal board of the given radius (all hexes 'barren', no numbers). */
-export function buildGrid(radius: number): { hexes: Hex[]; vertices: Vertex[]; edges: Edge[] } {
+/** Hex/vertex/edge geometry of a hexagonal board of the given radius, optionally only the hexes `keep` accepts (all 'barren', no numbers). */
+export function buildGrid(radius: number, keep?: (q: number, r: number) => boolean): { hexes: Hex[]; vertices: Vertex[]; edges: Edge[] } {
   const hexes: Hex[] = [];
   const vertices: Vertex[] = [];
   const edges: Edge[] = [];
@@ -50,7 +48,7 @@ export function buildGrid(radius: number): { hexes: Hex[]; vertices: Vertex[]; e
 
   for (let r = -radius; r <= radius; r++) {
     for (let q = -radius; q <= radius; q++) {
-      if (Math.abs(q + r) > radius) continue;
+      if (Math.abs(q + r) > radius || (keep && !keep(q, r))) continue;
       const x = SQ3 * (q + r / 2);
       const y = 1.5 * r;
       const id = hexes.length;
@@ -92,7 +90,8 @@ export function generateBoard(size: MapSize, seed: number): Board {
   const radius = size === 'standard' ? 2 : 3;
   const rng: Rng = { s: seedToState(seed) };
 
-  const { hexes, vertices, edges } = buildGrid(radius);
+  // large is the official 5–6 board: rows of 3-4-5-6-5-4-3 (the radius-3 hexagon minus the last hex of every row)
+  const { hexes, vertices, edges } = buildGrid(radius, size === 'large' ? (q, r) => q !== Math.min(radius, radius - r) : undefined);
 
   // Terrain
   const terrainPool: Terrain[] = [];
@@ -195,8 +194,8 @@ export function placeHarbors(board: Board, seed: number, coast: number[] = coast
     if (gap(prev, cand) >= 2 && gap(cand, next) >= 2) pos[k] = cand;
   }
   const kinds: (Resource | 'any')[] = [...RESOURCES];
-  const extra = counts.specific - RESOURCES.length;
-  for (let i = 0; i < extra; i++) kinds.push(RESOURCES[nextInt(rng, RESOURCES.length)]!);
+  // the 5–6 box adds a 2:1 wool (fiber) harbour
+  for (let i = RESOURCES.length; i < counts.specific; i++) kinds.push('fiber');
   for (let i = 0; i < counts.any; i++) kinds.push('any');
   const shuffled = shuffle(rng, kinds);
   return pos.map((p, k) => ({ edge: coast[p]!, kind: shuffled[k]! }));

@@ -240,7 +240,7 @@ export function checkInvariants(s: GameState): void {
     }
   }
   const total = s.deck.length + s.players.reduce((n, p) => n + p.cards.length + p.newCards.length, 0);
-  const max = s.config.mapSize === 'standard' ? 24 : 36; // deck sizes incl. levy
+  const max = s.config.mapSize === 'standard' ? 25 : 34; // official deck sizes
   if (total > max) bad('too many cards in play');
 }
 

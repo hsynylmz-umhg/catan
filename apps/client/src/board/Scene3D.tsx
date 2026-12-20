@@ -116,10 +116,13 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
     const coast: { x: number; z: number; top: number }[] = [];
     for (const h of landHexes) plate.push(new THREE.Matrix4().makeTranslation(h.x, 0, h.y));
     const openWater = harborSpots(board).map((h) => h.out);
-    if (!seaMap) for (let q = -R - 1; q <= R + 1; q++)
-      for (let s = -R - 1; s <= R + 1; s++) {
-        const d = (Math.abs(q) + Math.abs(s) + Math.abs(-q - s)) / 2;
-        if (d !== R + 1) continue;
+    // the ring of hexes just outside the board (any board shape, e.g. the 3-4-5-6-5-4-3 large map)
+    const onBoard = new Set(board.hexes.map((h) => `${h.q},${h.r}`));
+    const ring = new Map<string, [number, number]>();
+    if (!seaMap)
+      for (const h of board.hexes)
+        for (const [dq, dr] of HEX_DIRS) if (!onBoard.has(`${h.q + dq},${h.r + dr}`)) ring.set(`${h.q + dq},${h.r + dr}`, [h.q + dq, h.r + dr]);
+    for (const [q, s] of ring.values()) {
         const x = SQ3 * (q + s / 2);
         const z = 1.5 * s;
         const keep = r();
@@ -182,8 +185,7 @@ function Island({ board, L }: { board: Board; L: Look3D }) {
     const foam: THREE.Matrix4[] = [];
     if (L.sea) {
       for (const c of coast) foam.push(new THREE.Matrix4().makeTranslation(c.x, 0.004, c.z));
-      const shore = seaMap ? coastHexes(board) : board.hexes.filter((h) => (Math.abs(h.q) + Math.abs(h.r) + Math.abs(-h.q - h.r)) / 2 === R);
-      for (const h of shore) foam.push(new THREE.Matrix4().makeTranslation(h.x, 0.004, h.y));
+      for (const h of coastHexes(board)) foam.push(new THREE.Matrix4().makeTranslation(h.x, 0.004, h.y));
     }
     return { plate, tiles, tileGeo, plateGeo, coastGeo, coastMats, spikes, coastProps, foam };
   }, [board, L, R]);

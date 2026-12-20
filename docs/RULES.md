@@ -5,16 +5,16 @@ ekranda görünen adlar temaya göre değişir (bkz. PLAN.md → Temalar).
 
 ## Harita
 - Sivri-tepeli altıgenler, eksenel koordinat (q, r). Altıgen boyutu 1 → `x = √3·(q + r/2)`, `y = 1.5·r`.
-- **standard** (2–4 oyuncu): yarıçap 2 altıgen → 19 karo. **large** (5–6 oyuncu): yarıçap 3 → 37 karo.
+- **standard** (2–4 oyuncu): yarıçap 2 altıgen → 19 karo. **large** (5–6 oyuncu): resmi 5–6 haritası, satırlar 3-4-5-6-5-4-3 → 30 karo (yarıçap 3 altıgenin her satırının son karosu yok).
 - Arazi dağılımı (seed ile karıştırılır):
   - standard: forest 4, pasture 4, field 4, quarry 3, mine 3, barren 1
-  - large: forest 8, pasture 7, field 7, quarry 6, mine 6, barren 3
+  - large: forest 6, pasture 6, field 6, quarry 5, mine 5, barren 2
 - Sayı pulları (barren hariç her karoya bir tane, seed ile karıştırılır):
   - standard (18): 2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12
-  - large (34): 2×2, 3×4, 4×4, 5×4, 6×3, 8×3, 9×4, 10×4, 11×4, 12×2
+  - large (28): 2×2, 3×3, 4×3, 5×3, 6×3, 8×3, 9×3, 10×3, 11×3, 12×2
   - Kısıt: 6 ve 8 taşıyan iki karo komşu olamaz (olursa yeniden karıştır; 200 denemeden sonra olduğu gibi kabul et).
 - Eşkıya başlangıçta bir barren karosundadır (en küçük id'li).
-- **Limanlar:** Kıyı kenarlarına (tek karoya komşu kenarlar) rastgele yerleşir. standard: 9 (4 × 3:1, 5 × 2:1 — her kaynaktan bir), large: 11 (5 × 3:1, 6 × 2:1 — her kaynaktan bir + bir rastgele kaynak).
+- **Limanlar:** Kıyı kenarlarına (tek karoya komşu kenarlar) rastgele yerleşir. standard: 9 (4 × 3:1, 5 × 2:1 — her kaynaktan bir), large: 11 (5 × 3:1, 6 × 2:1 — her kaynaktan bir + bir yün/fiber).
   Kıyı boyunca eşit aralıkla, rastgele bir başlangıç noktasından ve ±1 kenar oynamayla dağıtılır; iki liman köşe paylaşmaz. Aynı (size, seed) aynı limanları verir; yerleşim ayrı bir PRNG akışı kullandığı için arazi ve sayılar değişmez.
 - Köşe (vertex) ve kenar (edge) kimlikleri 0'dan başlayan sıralı tam sayılardır; aynı (size, seed) her zaman aynı tahtayı üretir.
 
@@ -105,14 +105,15 @@ Zar atmadan önce (`step = 'roll'`) yalnızca `roll` ve `playCard` (raider dahil
 - Teklif sahibi `confirmTrade {with}` ile kabul edenlerden biriyle takası yapar (o anda iki tarafın da eli yetmeli) ya da `cancelTrade`.
 
 ## Ferman kartları (deste)
+Resmi deste: standard 25, large 34 kart.
 | Kart | standard | large | Etki |
 |---|---|---|---|
-| raider (akıncı) | 12 | 18 | Eşkıyayı taşı (→ `moveBandit` akışı, bitince oynandığı adıma döner: zar atılmadıysa `roll`, atıldıysa `actions`). `raidersPlayed += 1`. |
+| raider (akıncı) | 14 | 20 | Eşkıyayı taşı (→ `moveBandit` akışı, bitince oynandığı adıma döner: zar atılmadıysa `roll`, atıldıysa `actions`). `raidersPlayed += 1`. |
 | caravan (kervan) | 2 | 3 | `freeRoads = min(2, kalan yol parçası)`; sonraki `buildRoad`'lar bedava. Tur sonunda yanar. |
 | bounty (bereket) | 2 | 3 | Bankadan seçtiği 2 kaynak. |
 | levy (tekel) | 2 | 3 | Bir kaynak türü seçilir; diğer tüm oyunculardaki o kaynağın tamamı alınır (`levied` olayı: `total`, `from`). |
-| bargain (pazarlık) | 2 | 3 | Tur sonuna kadar tüm banka takasları 2:1. |
-| glory (şan) | 4 | 6 | Oynanmaz; elde durdukça gizli +1 puan. |
+| bargain (pazarlık) | 0 | 0 | Resmi destede yok (2026-12-20); kodda duruyor: tur sonuna kadar tüm banka takasları 2:1. |
+| glory (şan) | 5 | 5 | Oynanmaz; elde durdukça gizli +1 puan. |
 
 - Alındığı tur oynanamaz. Turda en fazla 1 ferman (glory sayılmaz). Deste boşsa `deckEmpty`.
 

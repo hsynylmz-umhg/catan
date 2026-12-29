@@ -1,6 +1,6 @@
 # Uzman bot v0 — tasarım
 
-Durum: **onay bekliyor**. Dal: `feat/bots-v0` (`fix/hidden-start-log` üzerinde; botun hilesizliği oradaki `seed` düzeltmesine dayanıyor).
+Durum: **onaylandı (2026-12-29)**. Dal: `feat/bots-v0` (`fix/hidden-start-log` üzerinde; botun hilesizliği oradaki `seed` düzeltmesine dayanıyor).
 
 ## Amaç
 

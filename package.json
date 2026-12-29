@@ -12,6 +12,7 @@
     "build": "npm run build -w @kervan/client && npm run build -w @kervan/server",
     "start": "npm run start -w @kervan/server",
     "smoke": "node scripts/smoke.mjs",
+    "bots": "tsx scripts/bots.ts",
     "test": "vitest run packages apps",
     "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client && tsc -p apps/server/tsconfig.worker.json",
     "deploy": "npm run build -w @kervan/client && npm run cf:deploy -w @kervan/server"

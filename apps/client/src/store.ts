@@ -207,7 +207,7 @@ export const useStore = create<Store>((set, get) => {
           code: msg.code,
           seat: msg.view?.you ?? msg.seat,
           room: msg.room,
-          view: msg.view,
+          view: msg.view && keepBoard(get().view, msg.view),
           chat: msg.chat,
           log: msg.log,
           ...(fresh ? { mode: null, moveFrom: null, lastBuilt: null, unreadChat: 0, unreadLog: 0, panelOpen: false } : {}),

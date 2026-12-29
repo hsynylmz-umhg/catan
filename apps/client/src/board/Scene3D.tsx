@@ -11,6 +11,7 @@ import { GLOW, SWAY, TIME, groupProps, layoutProps, propGeometry, propMaterial, 
 import { edgeFooting, vertexFooting } from './footing';
 import { BarbarianShip, GoldDeco, MerchantModel, MetropolisCrown, PirateShip, SpaceDock, ThemedKnight, ThemedPiece, ThemedShip, WallModel } from './Models3D';
 import { pips, SHIP_NUDGE, type Highlights, type PickKind } from './types';
+import { nextViewport, type Viewport } from './viewport';
 import { useStore, type LastBuilt } from '../store';
 
 const PLATE = 0.06; // sand plate top
@@ -1029,6 +1030,14 @@ function KnightFallback({ body, dark, level, active }: { body: THREE.Material; d
   );
 }
 
+/** See nextViewport: stable while only the board's height changes. */
+function usePortrait(): boolean {
+  const size = useThree((s) => s.size);
+  const vp = useRef<Viewport | null>(null);
+  vp.current = nextViewport(vp.current, size.width, size.height);
+  return vp.current.portrait;
+}
+
 /**
  * Point on the barbarians' course for step `i` of the track: an arc of open water just past the island's beach,
  * kept inside the default camera's view: off the far-left side on a wide screen, along the far side in portrait.
@@ -1048,8 +1057,7 @@ function barbarianSpot(i: number, extent: number, portrait: boolean): { x: numbe
 /** The invading fleet on its course: buoys for the eight steps (the last one red) and the ship gliding along. */
 function Barbarians({ step, extent, L, theme }: { step: number; extent: number; L: Look3D; theme: ThemeDef }) {
   const ref = useRef<THREE.Group>(null);
-  const size = useThree((s) => s.size);
-  const portrait = size.width < size.height;
+  const portrait = usePortrait();
   const goal = barbarianSpot(step, extent, portrait);
   const pos = useRef(new THREE.Vector3(goal.x, 0, goal.z));
   const mats = useMemo(
@@ -1172,8 +1180,9 @@ function Highlight({ highlights, board, L, vTop, eTop, onPick }: {
 function GameRig({ extent }: { extent: number }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);
-  const controls = useThree((s) => s.controls) as unknown as { enabled: boolean; update: () => void } | null;
-  const portrait = size.width < size.height;
+  const controls = useThree((s) => s.controls) as unknown as { enabled: boolean; target: THREE.Vector3; update: () => void } | null;
+  const portrait = usePortrait();
+  const introPlayed = useRef(false);
   const intro = useRef<{ t0: number | null; from: THREE.Spherical; to: THREE.Spherical } | null>(null);
 
   useEffect(() => {
@@ -1181,12 +1190,17 @@ function GameRig({ extent }: { extent: number }) {
     const tanV = Math.tan((camera.fov * Math.PI) / 360);
     const d = Math.max(extent / (tanV * aspect), (extent * 0.8) / tanV) * (aspect < 1 ? 1.04 : 1.2);
     const to = new THREE.Spherical(d, (36 * Math.PI) / 180, 0);
-    if (intro.current === null && !reducedMotion()) {
+    if (!introPlayed.current && !reducedMotion()) {
+      introPlayed.current = true;
       intro.current = { t0: null, from: new THREE.Spherical(d * 1.9, (8 * Math.PI) / 180, -1.25), to };
       camera.position.setFromSpherical(intro.current.from);
     } else {
       intro.current = null;
       camera.position.setFromSpherical(to);
+      if (controls) {
+        controls.enabled = true; // the refit may have cut the intro short
+        controls.target.set(0, 0, 0); // undo a pan, the refit looks at the centre
+      }
     }
     camera.lookAt(0, 0, 0);
     controls?.update();

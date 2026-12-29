@@ -139,6 +139,12 @@ Puan = köy×1 + şehir×2 + bonuslar + glory kartları. Bir oyuncu **kendi sır
 - Olaylar koltuk başına süzülür (`eventsFor`; sunucu canlı olaylarda ve `joined` günlüğünde uygular): `progressDrawn.card` yalnız çekene (puan kartları herkese), `progressTaken.card` yalnız iki tarafa; diğerlerinde `null`.
 - Tahta (`board`) her görünümde yeniden gelir; Mucit onu değiştirebilir, istemci eskisini saklamamalı.
 
+## Uzman botlar (klasik mod)
+- Kurucu lobide boş koltuğa bot ekler ve çıkarır (haritanın oyuncu sınırına kadar). Yalnızca klasik mod ve sanal zar; hızlı başlangıç, gizli ve büyük harita olur. Odada bot varken diğer modlar ve yüz yüze zar seçilemez.
+- **Hile yok:** bot kararını koltuğunun `getView` görünümünden ve `eventsFor` olaylarından verir (`packages/shared/src/bot`); rakip eli, kapalı ferman, deste sırası, gelecek zar ve tohum ona hiç verilmez. Rakip elini herkese açık olaylardan sayar.
+- Bot hamlesi insan hamlesiyle aynı yoldan geçer. Bekleme: hamle 0,8–2 sn, teklife yanıt 1,5–3,5 sn, kendi teklifi en çok 15 sn açık kalır. Tur başına en çok 2 teklif; hedefe 2 puan kalana takas yok.
+- Bağlı insan yokken ve oyun duraklatılmışken botlar durur. Karar hatası günlüğe yazılır, yerine güvenli bir yasal hamle oynanır. Bot koltuğu devralınamaz.
+
 ## Seferler (deniz) modu — `variant: 'sea'`
 Harita (`engine/sea/maps.ts`): bir ana ada + küçük adalar, aralarında deniz; dış halka deniz. Yeni araziler `sea` (üretmez) ve `gold` (Altın Ocağı, yalnız küçük adalarda). `board.islands` küçük adaların petek listesidir. Kurulum yalnız ana adada; liman ana ada kıyısındadır. Hedef puan varsayılan 14 (10-16).
 

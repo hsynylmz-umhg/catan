@@ -47,6 +47,7 @@ Tek port (3000) hem oyunu hem WebSocket'i sunar. Buluta yayın için (önerilen:
 | `npm test` | Tüm testler (motor + sunucu) |
 | `npm run typecheck` | TypeScript denetimi |
 | `npm run build` | İstemci + sunucu derlemesi |
+| `npm run bots -- --games 1000 --seed 1 --a v0 --b random` | Botları sunucusuz oynatıp ölçer (`random`, `basit`, `v0`, `v0:ağırlık=sayı`) |
 | `npx tsx scripts/bot.ts KOD [ad] [ws-url]` | Odaya test botu sokar (tek başına denemek için) |
 
 Gereksinim: Node.js 22.13+ (yerleşik SQLite için).

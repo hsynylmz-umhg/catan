@@ -48,6 +48,8 @@ export function eventLine(
         .map((p) => `${nameOf(p.seat)}: ${p.txt}`);
       return { seat: null, text: parts.length ? t('ev.produced', { list: parts.join('; ') }) : t('ev.producedNone') };
     }
+    case 'startingGoods':
+      return { seat: ev.seat, text: t('ev.startingGoods', { name: nameOf(ev.seat), n: ev.count }) };
     case 'mustDiscard': {
       const list = Object.entries(ev.counts)
         .filter(([, n]) => n > 0)

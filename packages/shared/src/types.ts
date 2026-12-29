@@ -82,7 +82,7 @@ export interface GameConfig {
   mapSize: MapSize;
   /** Points needed to win. Allowed 8..14 (sea, knights: 10..16). Default 10 (standard) / 11 (large); sea 14; knights 13. */
   targetPoints: number;
-  /** Seed for board generation, deck shuffle and dice. */
+  /** Seed for board generation, deck shuffle and dice. Always 0 in a PlayerView. */
   seed: number;
   /** Quick start: round 2 of setup places a keep and two roads instead of an outpost and one. Missing = false. Always false in knights. */
   quickStart?: boolean;
@@ -322,6 +322,8 @@ export type GameEvent =
   /** `seat: -1` = rolled by the server clock (RUSH). */
   | { type: 'rolled'; seat: Seat; dice: [number, number] }
   | { type: 'produced'; gains: Record<Seat, Partial<ResourceBag>> }
+  /** Gizli setup: `seat` took `count` starting resources (their kinds would give the hidden tiles away). */
+  | { type: 'startingGoods'; seat: Seat; count: number }
   /** A 7 was rolled: these seats must discard this many cards. */
   | { type: 'mustDiscard'; counts: Record<Seat, number> }
   /** RUSH: a 7 made `seat` the bandit mover. */

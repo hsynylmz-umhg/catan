@@ -71,7 +71,7 @@ Lobide açılır (`LobbyConfig.quickStart`, varsayılan kapalı; motorda `GameCo
 
 - Oda ayarı; dört kipte de seçilebilir (klasik, RUSH, Seferler, Muhafızlar). Kurallar değişmez, yalnız görünüm.
 - Kurulum evresi boyunca (`phase === 'setup'`) `getView` kara karolarını boş gösterir: arazi `barren`, sayı yok, liman listesi boş, `bandit = -1`. Deniz karoları ve ada grupları açıktır (köşe seçmek için). Gizleme sunucudadır.
-- Kurulum bitip ana evre başlayınca gerçek harita görünür. Kurulumun 2. turunda alınan başlangıç kaynakları günlükte görünür; bu karoları kısmen ele verebilir.
+- Kurulum bitip ana evre başlayınca gerçek harita görünür. Kurulumun 2. turunda alınan başlangıç kaynaklarının türü günlüğe yazılmaz, yalnız sayısı (`startingGoods`: "Ayşe 3 kaynak aldı").
 - **Seferler + Gizli:** kurulumda komşu üç karosundan en az ikisi su (ya da harita dışı) olan köşeye köy/kale konamaz (`setupVertexOk`). Ana evrede bu sınır yoktur.
 
 ## Temalı parça adları
@@ -132,7 +132,7 @@ Resmi deste: standard 25, large 34 kart.
 Puan = köy×1 + şehir×2 + bonuslar + glory kartları. Bir oyuncu **kendi sırasında** `targetPoints`'e ulaştığı anda (herhangi bir eylemden sonra kontrol edilir) oyun biter: `phase = 'finished'`, `winner` atanır. Varsayılan hedef: standard 10, large 11.
 
 ## Gizlilik (`getView`)
-- Rakiplerin kaynak dağılımı ve ferman kartları gizli; yalnızca sayıları görünür. Deste ve `rng` gönderilmez.
+- Rakiplerin kaynak dağılımı ve ferman kartları gizli; yalnızca sayıları görünür. Deste ve `rng` gönderilmez; `config.seed` 0 gelir (harita ve deste sırası ondan hesaplanabilir).
 - `totalPoints` yalnızca kişinin kendisine; oyun bitince herkese açık.
 - `stole` olayında çalınan kaynak yazmaz.
 - Knights (`PlayerView.knights: KnightsView`): `decks` gönderilmez, yalnız `deckCounts`; `hands` / `commodities` yalnız kişinin kendisine (başkalarında `null`), sayıları `handCounts` / `commodityCounts`. Casus (`takeProgress`) kuyruğun başındayken seçen oyuncu rakibin kartlarını, Usta Tüccar (`takeFromHand`) iken rakibin kaynak ve mallarını görür.

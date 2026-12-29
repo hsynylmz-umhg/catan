@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RUSH, type GameState, PLAYER_COLORS, type Variant } from '../types';
-import { createGame } from './game';
-import { validOutpostVertices } from './rules';
+import { DEFAULT_RUSH, type GameEvent, type GameState, PLAYER_COLORS, type Variant, bagTotal } from '../types';
+import { applyAction, createGame } from './game';
+import { validOutpostVertices, validRoadEdges } from './rules';
 import { vertexOnHome } from './sea/rules';
 import { getView } from './view';
 
@@ -55,6 +55,31 @@ describe('hidden map (Gizli)', () => {
     expect(hiddenSpots.length).toBeGreaterThan(10);
     // the masked view the client sees offers exactly the same corners
     expect(validOutpostVertices(getView(hidden, hidden.current), hidden.current)).toEqual(hiddenSpots);
+  });
+
+  for (const variant of ['classic', 'rush', 'sea', 'knights'] as const) {
+    it(`${variant}: the starting goods are logged by count only when hidden, by kind when not`, () => {
+      for (const hidden of [true, false]) {
+        let s = game(variant, hidden);
+        const events: GameEvent[] = [];
+        while (s.phase === 'setup') {
+          const seat = s.current;
+          const [v, e] = [validOutpostVertices(s, seat)[0], validRoadEdges(s, seat)[0]];
+          const r = applyAction(s, seat, v !== undefined ? { type: 'buildOutpost', vertex: v } : { type: 'buildRoad', edge: e! });
+          if (!r.ok) throw new Error(r.error);
+          s = r.state;
+          events.push(...r.events);
+        }
+        const goods = events.filter((e) => e.type === 'startingGoods');
+        expect(events.some((e) => e.type === 'produced')).toBe(!hidden);
+        expect(goods.length > 0).toBe(hidden);
+        for (const g of goods) expect(g).toEqual({ type: 'startingGoods', seat: g.seat, count: bagTotal(s.players[g.seat]!.resources) });
+      }
+    });
+  }
+
+  it('no view carries the seed: the map and the deck order could be computed from it', () => {
+    for (const hidden of [true, false]) expect(getView(game('classic', hidden), 0).config.seed).toBe(0);
   });
 
   it('classic: hiding changes no rule, only what is shown', () => {

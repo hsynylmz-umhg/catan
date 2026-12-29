@@ -64,6 +64,8 @@ export function getView(state: GameState, seat: Seat | null): PlayerView {
   const hidden = mapHidden(state);
   return {
     ...structuredClone(rest),
+    // the map and the deck order can be computed from the seed
+    config: { ...rest.config, seed: 0 },
     board: hidden ? hiddenBoard(board) : board,
     ...(hidden ? { bandit: -1 } : {}),
     players: players.map(pub),

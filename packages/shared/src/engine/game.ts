@@ -41,7 +41,7 @@ import {
 } from './build';
 import { type Rng, nextDie, seedToState, shuffle } from './rng';
 import { applyRush, initialRush } from './rush';
-import { setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
+import { mapHidden, setupPieceSpotOk, setupRoadSpotOk, setupVertexOk } from './rules';
 import { initialKnights } from './knights/setup';
 import { roundTwoKeep, setupKeep } from './knights/setupRules';
 import { buildWallFor, improveFor } from './knights/improve';
@@ -257,7 +257,8 @@ function applySetup(st: GameState, seat: Seat, action: Action, ev: GameEvent[]):
       }
       if (bagTotal(got) > 0) {
         gain(st.players[seat]!.resources, got);
-        ev.push({ type: 'produced', gains: { [seat]: got } });
+        // Gizli: the kinds would give the hidden tiles away, so only the count is public
+        ev.push(mapHidden(st) ? { type: 'startingGoods', seat, count: bagTotal(got) } : { type: 'produced', gains: { [seat]: got } });
       }
     }
     setup.expecting = 'road';

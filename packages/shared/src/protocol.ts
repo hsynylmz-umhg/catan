@@ -29,6 +29,8 @@ export interface Member {
   name: string;
   color: string;
   connected: boolean;
+  /** Version of the bot that plays this seat; missing for people. */
+  bot?: string;
 }
 
 export interface RoomInfo {
@@ -82,6 +84,8 @@ export type ClientMsg =
   | { t: 'leave' } // lobby: frees the seat. In game: just disconnects (seat is kept). While pending: cancels the request.
   | { t: 'approve'; id: string } // host, lobby only: let a waiting device in
   | { t: 'reject'; id: string } // host, lobby only: turn a waiting device away
+  | { t: 'addBot' } // host, lobby only, classic mode with digital dice
+  | { t: 'removeBot'; seat: Seat } // host, lobby only
   | { t: 'ping' };
 
 // ----- server -> client -----
@@ -121,6 +125,10 @@ export type ServerErrorCode =
   | 'badRequest'
   | 'rejected'
   | 'requestGone'
+  /** Bots play the classic mode with digital dice only. */
+  | 'botsClassicOnly'
+  /** That setting needs the bots out of the room first. */
+  | 'botsFirst'
   // plus any ActionError code from the engine, forwarded verbatim
   | (string & {});
 

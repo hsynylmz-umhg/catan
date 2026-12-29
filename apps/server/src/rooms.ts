@@ -1,8 +1,9 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RUSH, EVENT_FACES, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, applyAction, createGame, eventsFor, getView, rushAutoBandit, rushPaused, rushRoll } from '@kervan/shared';
+import { DEFAULT_RUSH, EVENT_FACES, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, V0, applyAction, createGame, decide, duty, eventsFor, getView, newMemory, observe, rushAutoBandit, rushPaused, rushRoll, safeMove } from '@kervan/shared';
 import type {
   Action,
+  BotMemory,
   ChatMessage,
   FinishedGame,
   GameEvent,
@@ -53,6 +54,16 @@ interface PendingJoin {
   client: Client;
 }
 
+/** What the server keeps about a bot's seat while the room is in memory; rebuilt from the log after a restart. */
+interface BotSeat {
+  memory: BotMemory;
+  /** The running timer and what it is for. */
+  timer: { handle: unknown; duty: NonNullable<ReturnType<typeof duty>> } | null;
+  /** Moves made in `turn` (stops a turn that would never end). */
+  turn: number;
+  moves: number;
+}
+
 interface Room {
   code: string;
   status: RoomStatus;
@@ -74,16 +85,20 @@ interface Room {
   requests: Map<string, PendingJoin>;
   /** Last RUSH clock deadlines sent to the room (runtime only). */
   clock?: ClockDeadlines;
+  /** Bot seats of a running game (runtime only). */
+  bots?: Map<Seat, BotSeat>;
 }
 
 export interface ManagerOptions {
   engine?: Engine;
   now?: () => number;
   log?: (line: string) => void;
-  /** Timer functions for the RUSH clock (default: setTimeout / clearTimeout). */
+  /** Timer functions for the RUSH clock and the bots (default: setTimeout / clearTimeout). */
   timers?: Timers;
   /** Turn order of the members when a game starts (default: a fair random shuffle). */
   turnOrder?: <T>(members: T[]) => T[];
+  /** The bots' judgement (tests replace it). */
+  decide?: typeof decide;
 }
 
 /** Fisher–Yates with the crypto generator: who plays first is not decided by who joined first. */
@@ -98,6 +113,14 @@ export function shuffleOrder<T>(members: T[]): T[] {
 
 /** How long the seat moving the bandit has before the server does it (RUSH). */
 export const BANDIT_MS = 30_000;
+/** Bots take their time like people do: a move, an answer to an offer, and the longest wait for answers to their own. */
+const MOVE_MS = [800, 2000] as const;
+const ANSWER_MS = [1500, 3500] as const;
+export const OFFER_MS = 15_000;
+/** Pause after a bot's move could not be made at all (e.g. the database refused it). */
+const RETRY_MS = 10_000;
+const MAX_BOT_MOVES = 60;
+const BOT_NAMES = ['Kâmil', 'Zehra', 'Rıza', 'Nigâr', 'Şakir', 'Feride'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const MAX_SEATS = 6;
 const MAX_NAME = 20;
@@ -125,18 +148,23 @@ export class RoomManager {
   private log: (line: string) => void;
   private clock: RushClock;
   private turnOrder: <T>(members: T[]) => T[];
+  private timers: Timers;
+  private decide: typeof decide;
 
   constructor(private store: Store, opts: ManagerOptions = {}) {
     this.engine = opts.engine ?? realEngine;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => {});
-    this.clock = new RushClock(opts.timers ?? defaultTimers, this.now);
+    this.timers = opts.timers ?? defaultTimers;
+    this.clock = new RushClock(this.timers, this.now);
+    this.decide = opts.decide ?? decide;
     this.turnOrder = opts.turnOrder ?? shuffleOrder;
   }
 
-  /** Stop every RUSH timer (shutdown / tests). */
+  /** Stop every RUSH and bot timer (shutdown / tests). */
   dispose(): void {
     this.clock.clearAll();
+    for (const room of this.rooms.values()) this.stopBots(room);
   }
 
   // ---------------------------------------------------------------- public API
@@ -161,7 +189,7 @@ export class RoomManager {
     if (!room || seat === undefined || room.clients.get(seat) !== client) return;
     room.clients.delete(seat);
     room.lastActive = this.now();
-    this.syncClock(room);
+    this.sync(room);
     this.broadcastRoom(room);
   }
 
@@ -239,6 +267,10 @@ export class RoomManager {
         return this.onDecide(client, msg.id, true);
       case 'reject':
         return this.onDecide(client, msg.id, false);
+      case 'addBot':
+        return this.onAddBot(client);
+      case 'removeBot':
+        return this.onRemoveBot(client, msg.seat);
       default:
         return this.err(client, 'badRequest');
     }
@@ -311,18 +343,50 @@ export class RoomManager {
       req.client.send({ t: 'error', code: 'roomFull' });
       return this.broadcastRoom(room);
     }
+    const { seat, name } = this.addMember(room, req.name, { token: newToken() });
+    this.attach(room, seat, req.client);
+    this.log(`room ${room.code}: approved "${name}"`);
+    this.sendJoined(room, seat);
+    this.broadcastRoom(room);
+  }
+
+  /** Seats a newcomer: lowest free seat, first free colour, a name nobody has. */
+  private addMember(room: Room, wanted: string, extra: Pick<StoredMember, 'token' | 'bot'>): StoredMember {
     const seats = new Set(room.members.map((m) => m.seat));
     let seat = 0;
     while (seats.has(seat)) seat++;
     const used = new Set(room.members.map((m) => m.color));
     const color = PLAYER_COLORS.find((c) => !used.has(c))!;
-    const name = uniqueName(req.name, room.members.map((m) => m.name));
-    room.members.push({ seat, name, color, token: newToken() });
+    const member = { seat, name: uniqueName(wanted, room.members.map((m) => m.name)), color, ...extra };
+    room.members.push(member);
     room.members.sort((a, b) => a.seat - b.seat);
     this.touch(room);
-    this.attach(room, seat, req.client);
-    this.log(`room ${room.code}: approved "${name}"`);
-    this.sendJoined(room, seat);
+    return member;
+  }
+
+  private onAddBot(client: Client): void {
+    const ctx = this.ctx(client);
+    if (!ctx) return;
+    const { room, member } = ctx;
+    if (room.hostSeat !== member.seat) return this.err(client, 'notHost');
+    if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
+    if (!botsAllowed(room.config)) return this.err(client, 'botsClassicOnly');
+    if (room.members.length >= maxPlayers(room.config.mapSize)) return this.err(client, 'roomFull');
+    const taken = new Set(room.members.map((m) => m.name));
+    this.addMember(room, BOT_NAMES.find((n) => !taken.has(n)) ?? BOT_NAMES[0]!, { token: '', bot: V0.version });
+    this.broadcastRoom(room);
+  }
+
+  private onRemoveBot(client: Client, seat: unknown): void {
+    const ctx = this.ctx(client);
+    if (!ctx) return;
+    const { room, member } = ctx;
+    if (room.hostSeat !== member.seat) return this.err(client, 'notHost');
+    if (room.status !== 'lobby') return this.err(client, 'gameAlreadyStarted');
+    const bot = room.members.find((m) => m.seat === seat && m.bot);
+    if (!bot) return this.err(client, 'badRequest');
+    room.members = room.members.filter((m) => m !== bot);
+    this.touch(room);
     this.broadcastRoom(room);
   }
 
@@ -338,7 +402,7 @@ export class RoomManager {
     if (typeof rawCode !== 'string' || typeof token !== 'string' || client.code || client.pending) return this.err(client, 'badRequest');
     const room = this.getRoom(rawCode);
     if (!room) return this.err(client, 'roomNotFound');
-    const member = room.members.find((m) => m.token === token);
+    const member = room.members.find((m) => !m.bot && m.token === token);
     if (!member) return this.err(client, 'badToken');
     const old = room.clients.get(member.seat);
     if (old && old !== client) {
@@ -347,7 +411,7 @@ export class RoomManager {
       old.close();
     }
     this.attach(room, member.seat, client);
-    this.syncClock(room);
+    this.sync(room);
     this.sendJoined(room, member.seat);
     this.broadcastRoom(room);
   }
@@ -390,13 +454,14 @@ export class RoomManager {
       return this.err(client, 'badRequest');
     }
     const next = { ...room.config };
+    let touched = room.targetTouched;
     if (targetPoints !== undefined) {
       next.targetPoints = targetPoints as number;
-      room.targetTouched = true;
+      touched = true;
     }
     if (mapSize !== undefined && mapSize !== next.mapSize) {
       next.mapSize = mapSize as MapSize;
-      if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, nextVariant);
+      if (!touched) next.targetPoints = defaultTarget(next.mapSize, nextVariant);
     }
     if (theme !== undefined) next.theme = theme as ThemeId;
     if (dice !== undefined) next.dice = dice;
@@ -409,14 +474,16 @@ export class RoomManager {
         next.quickStart = false;
         next.dice = 'digital';
       }
-      if (!room.targetTouched) next.targetPoints = defaultTarget(next.mapSize, variant);
+      if (!touched) next.targetPoints = defaultTarget(next.mapSize, variant);
     }
     if (next.targetPoints < minTarget || next.targetPoints > maxTarget) {
       next.targetPoints = defaultTarget(next.mapSize, nextVariant); // e.g. 16 carried out of sea
-      room.targetTouched = false;
+      touched = false;
     }
     if (nextRush) next.rush = nextRush;
+    if (!botsAllowed(next) && room.members.some((m) => m.bot)) return this.err(client, 'botsFirst');
     room.config = next;
+    room.targetTouched = touched;
     this.touch(room);
     this.broadcastRoom(room);
   }
@@ -488,6 +555,7 @@ export class RoomManager {
     this.log(`room ${room.code} started (${sorted.length} players, ${room.config.mapSize})`);
     for (const seat of room.clients.keys()) this.sendJoined(room, seat);
     this.broadcastRoom(room);
+    this.sync(room);
   }
 
   private onAction(client: Client, action: unknown): void {
@@ -497,18 +565,24 @@ export class RoomManager {
     const seat = ctx.member.seat;
     if (!isObj(action) || typeof action.type !== 'string') return this.err(client, 'badRequest');
     if (room.status === 'paused') return this.err(client, 'paused');
-    if (room.status !== 'playing' || !room.state) return this.err(client, 'wrongPhase');
+    const error = this.play(room, seat, action as Action);
+    if (error) this.err(client, error);
+  }
+
+  /** One move of a player or a bot: rolls the dice where the server has to, applies and commits it. Returns why it was refused. */
+  private play(room: Room, seat: Seat, action: Action): ServerErrorCode | null {
+    if (room.status !== 'playing' || !room.state) return 'wrongPhase';
 
     // Dice never come from a player's own device:
     //  digital  -> the server rolls with Node's CSPRNG (crypto.randomInt: unbiased, unpredictable);
     //  tabletop -> real dice are rolled at the table and only the HOST may enter the result,
     //              which is applied on behalf of whoever's turn it is.
     let actor = seat;
-    let act = action as Action;
+    let act = action;
     if (act.type === 'roll') {
       if ((room.config.dice ?? 'digital') === 'tabletop') {
-        if (seat !== room.hostSeat) return this.err(client, 'notHost');
-        if (!Array.isArray(act.dice)) return this.err(client, 'badAction');
+        if (seat !== room.hostSeat) return 'notHost';
+        if (!Array.isArray(act.dice)) return 'badAction';
         actor = room.state.current;
       } else if (room.state.knights) {
         // knights: the event die too; after Alchemy the production dice are the card's, so only the event die rolls
@@ -524,31 +598,39 @@ export class RoomManager {
       res = this.engine.applyAction(room.state, actor, act);
     } catch (e) {
       this.log(`room ${room.code} applyAction threw: ${(e as Error)?.stack ?? e}`);
-      return this.err(client, 'badAction');
+      return 'badAction';
     }
-    if (!res.ok) return this.err(client, res.error);
+    if (!res.ok) return res.error;
     this.commit(room, actor, act, res.state, res.events);
+    return null;
   }
 
-  /** Persist an accepted action, broadcast per-seat views, then re-sync the RUSH clock. */
+  /** Persist an accepted action, broadcast per-seat views, then re-sync the timers. A failed write leaves the room as it was. */
   private commit(room: Room, actor: Seat, act: Action, state: GameState, events: GameEvent[]): void {
     const ts = this.now();
     const finished = state.phase === 'finished';
+    const { state: before, status, actionSeq, logSeq, updatedAt } = room;
     room.state = state;
     if (finished) room.status = 'finished';
-    this.store.tx(() => {
-      this.store.addAction(room.code, ++room.actionSeq, ts, actor, act);
-      for (const event of events) this.store.addLog(room.code, ++room.logSeq, ts, event);
-      if (finished) this.store.addFinished(this.finishedRecord(room, state, ts));
-      this.touch(room);
-    });
+    try {
+      this.store.tx(() => {
+        this.store.addAction(room.code, ++room.actionSeq, ts, actor, act);
+        for (const event of events) this.store.addLog(room.code, ++room.logSeq, ts, event);
+        if (finished) this.store.addFinished(this.finishedRecord(room, state, ts));
+        this.touch(room);
+      });
+    } catch (e) {
+      Object.assign(room, { state: before, status, actionSeq, logSeq, updatedAt });
+      throw e;
+    }
+    this.showBots(room, state, events);
     // hidden card names (knights progress cards) only reach the seats allowed to see them
     for (const [s, c] of room.clients) c.send({ t: 'state', view: this.engine.getView(state, s), events: eventsFor(events, s) });
     if (finished) {
       this.log(`room ${room.code} finished (winner seat ${state.winner}, turn ${state.turn})`);
       this.broadcastRoom(room);
     }
-    this.syncClock(room);
+    this.sync(room);
   }
 
   private onChat(client: Client, rawText: unknown): void {
@@ -581,7 +663,7 @@ export class RoomManager {
     this.touch(room);
     this.log(`room ${room.code} ${pause ? 'paused' : 'resumed'}`);
     this.broadcastRoom(room);
-    this.syncClock(room);
+    this.sync(room);
   }
 
   private onLeave(client: Client): void {
@@ -595,17 +677,18 @@ export class RoomManager {
     if (room.status === 'lobby') {
       room.members = room.members.filter((m) => m !== member);
       room.chatTimes.delete(member.seat);
-      if (room.members.length === 0) {
+      const people = room.members.filter((m) => !m.bot);
+      if (people.length === 0) {
         this.clock.clear(room.code);
         this.rooms.delete(room.code);
         this.store.deleteRoom(room.code);
         this.log(`room ${room.code} deleted (empty lobby)`);
         return;
       }
-      if (room.hostSeat === member.seat) room.hostSeat = Math.min(...room.members.map((m) => m.seat));
+      if (room.hostSeat === member.seat) room.hostSeat = Math.min(...people.map((m) => m.seat));
       this.touch(room);
     }
-    this.syncClock(room);
+    this.sync(room);
     this.broadcastRoom(room);
   }
 
@@ -647,7 +730,7 @@ export class RoomManager {
       requests: new Map(),
     };
     this.rooms.set(code, room);
-    this.syncClock(room);
+    this.sync(room);
     return room;
   }
 
@@ -674,7 +757,7 @@ export class RoomManager {
       status: room.status,
       hostSeat: room.hostSeat,
       config: room.config,
-      members: room.members.map((m) => ({ seat: m.seat, name: m.name, color: m.color, connected: room.clients.has(m.seat) })),
+      members: room.members.map((m) => ({ seat: m.seat, name: m.name, color: m.color, connected: !!m.bot || room.clients.has(m.seat), ...(m.bot ? { bot: m.bot } : {}) })),
       maxPlayers: maxPlayers(room.config.mapSize),
       requests: [...room.requests.values()].map(({ id, name, device, ts }) => ({ id, name, device, ts })),
       createdAt: room.createdAt,
@@ -703,6 +786,101 @@ export class RoomManager {
       view: room.state ? this.engine.getView(room.state, seat) : null,
     });
     if (room.clock) room.clients.get(seat)?.send(this.clockMsg(room.clock));
+  }
+
+  /** Make every timer of the room match its state. Call after any change of state, status or connections. */
+  private sync(room: Room): void {
+    this.syncClock(room);
+    this.syncBots(room);
+  }
+
+  // ---------------------------------------------------------------- bots
+
+  /** Bots play only while somebody is there to play with. */
+  private botsLive(room: Room): boolean {
+    return this.rooms.get(room.code) === room && room.status === 'playing' && room.state !== null && room.clients.size > 0;
+  }
+
+  private stopBots(room: Room): void {
+    for (const b of room.bots?.values() ?? []) this.clearBot(b);
+  }
+
+  private clearBot(b: BotSeat): void {
+    if (b.timer) this.timers.clear(b.timer.handle);
+    b.timer = null;
+  }
+
+  /** The room's bot seats; after a restart their memory is folded again from the stored log. */
+  private botSeats(room: Room): Map<Seat, BotSeat> {
+    if (!room.bots) {
+      const seats = room.members.filter((m) => m.bot).map((m) => m.seat);
+      const log = seats.length && room.logSeq ? this.store.log(room.code, -1).map((e) => e.event) : [];
+      const state = room.state!;
+      room.bots = new Map(
+        seats.map((seat) => [seat, { memory: observe(newMemory(room.members.length), this.engine.getView(state, seat), eventsFor(log, seat)), timer: null, turn: -1, moves: 0 }]),
+      );
+    }
+    return room.bots;
+  }
+
+  /** Bots see what happened the way a player in their seat would. */
+  private showBots(room: Room, state: GameState, events: GameEvent[]): void {
+    for (const [seat, b] of room.bots ?? []) {
+      try {
+        b.memory = observe(b.memory, this.engine.getView(state, seat), eventsFor(events, seat));
+      } catch (e) {
+        this.log(`room ${room.code} bot ${seat} memory failed: ${(e as Error)?.stack ?? e}`);
+      }
+    }
+  }
+
+  /** Each bot that owes the game something gets one timer; a running one for the same duty is kept. */
+  private syncBots(room: Room): void {
+    if (!room.members.some((m) => m.bot)) return;
+    if (!this.botsLive(room)) return this.stopBots(room);
+    for (const [seat, b] of this.botSeats(room)) {
+      const d = duty(room.state!, seat);
+      if (b.timer && b.timer.duty === d) continue;
+      this.clearBot(b);
+      if (d === null) continue;
+      const [least, most] = d === 'respond' ? ANSWER_MS : MOVE_MS;
+      this.startBot(room, seat, b, d, d === 'await' ? OFFER_MS : randomInt(least, most));
+    }
+  }
+
+  private startBot(room: Room, seat: Seat, b: BotSeat, d: NonNullable<ReturnType<typeof duty>>, ms: number): void {
+    const handle = this.timers.set(() => {
+      if (b.timer?.handle !== handle) return;
+      b.timer = null;
+      try {
+        if (this.botsLive(room)) this.botMove(room, seat, b, d);
+      } catch (e) {
+        this.log(`room ${room.code} bot ${seat} could not move: ${(e as Error)?.stack ?? e}`);
+        if (!b.timer && this.botsLive(room)) this.startBot(room, seat, b, d, RETRY_MS);
+      }
+    }, ms);
+    b.timer = { handle, duty: d };
+  }
+
+  private botMove(room: Room, seat: Seat, b: BotSeat, d: ReturnType<typeof duty>): void {
+    const view = this.engine.getView(room.state!, seat);
+    if (b.turn !== view.turn) [b.turn, b.moves] = [view.turn, 0];
+    if (++b.moves <= MAX_BOT_MOVES) {
+      let action: Action | undefined;
+      try {
+        action = this.decide(view, b.memory, V0, randomInt(2 ** 31), { tradeExpired: d === 'await' })?.action;
+      } catch (e) {
+        this.log(`room ${room.code} bot ${seat} failed: ${(e as Error)?.stack ?? e}`);
+      }
+      if (action) {
+        const error = this.play(room, seat, action);
+        if (!error) return;
+        this.log(`room ${room.code} bot ${seat} move refused: ${error} ${JSON.stringify(action)}`);
+      }
+    }
+    const safe = safeMove(view);
+    const error = safe ? this.play(room, seat, safe) : 'no safe move';
+    if (error) throw new Error(`${error} ${JSON.stringify(safe)}`);
   }
 
   // ---------------------------------------------------------------- RUSH clock
@@ -760,7 +938,7 @@ export class RoomManager {
     } catch (e) {
       this.log(`room ${room.code} server tick threw: ${(e as Error)?.stack ?? e}`);
     }
-    if (this.rooms.get(room.code) === room) this.syncClock(room);
+    if (this.rooms.get(room.code) === room) this.sync(room);
   }
 
   private finishedRecord(room: Room, state: GameState, ts: number): FinishedGame {
@@ -775,6 +953,9 @@ export class RoomManager {
     };
   }
 }
+
+/** Bots know the classic rules and need dice the server rolls. */
+const botsAllowed = (c: LobbyConfig) => c.variant === 'classic' && c.dice === 'digital';
 
 function randomCode(): string {
   let out = '';

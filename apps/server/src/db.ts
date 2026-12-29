@@ -15,7 +15,10 @@ export interface StoredMember {
   seat: Seat;
   name: string;
   color: string;
+  /** '' for a bot: nobody resumes its seat. */
   token: string;
+  /** Bot version ('v0'); missing for people. */
+  bot?: string;
 }
 
 export interface StoredRoom {
@@ -159,6 +162,7 @@ export class Store {
     this.sql.run('INSERT INTO log (room, seq, ts, event) VALUES (?, ?, ?, ?)', room, seq, ts, JSON.stringify(event));
   }
 
+  /** The last `limit` events, oldest first (-1: all). */
   log(room: string, limit = 200): LogEntry[] {
     const rows = this.sql.all('SELECT ts, event FROM log WHERE room = ? ORDER BY seq DESC LIMIT ?', room, limit);
     return rows.reverse().map((r) => ({ ts: r.ts, event: JSON.parse(r.event) }));

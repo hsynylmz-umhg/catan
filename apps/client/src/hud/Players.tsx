@@ -17,7 +17,8 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
     <div className="players" role="list">
       {view.players.map((p) => {
         const me = p.seat === view.you;
-        const connected = room?.members.find((m) => m.seat === p.seat)?.connected ?? true;
+        const member = room?.members.find((m) => m.seat === p.seat);
+        const connected = member?.connected ?? true;
         const turn = !rush && view.phase !== 'finished' && view.current === p.seat;
         const next = rush?.banditNext === p.seat;
         const mover = rush?.banditMover === p.seat;
@@ -41,6 +42,7 @@ export function PlayersStrip({ view, room }: { view: PlayerView; room: RoomInfo 
               <div className="pl-top">
                 <span className="pl-name">{p.name}</span>
                 {me && <span className="tag">{t('common.you')}</span>}
+                {member?.bot && <span className="tag info">{t('common.bot')}</span>}
                 {(next || mover) && (
                   <span
                     className={`bandit-mark${mover ? ' now' : ''}`}

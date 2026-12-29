@@ -41,6 +41,8 @@ export function Lobby({ room }: { room: RoomInfo }) {
   const knightsOn = room.config.variant === 'knights';
   const [minTarget, maxTarget] = knightsOn ? KNIGHTS_TARGETS : seaOn ? [10, 16] : [8, 14];
   const rushCfg = room.config.rush ?? DEFAULT_RUSH;
+  const hasBots = room.members.some((m) => m.bot);
+  const botsFit = room.config.variant === 'classic' && room.config.dice === 'digital';
   const cfg = (c: Partial<RoomInfo['config']>) => send({ t: 'config', config: c });
 
   return (
@@ -118,7 +120,13 @@ export function Lobby({ room }: { room: RoomInfo }) {
                       <span className="banner-name">{m.name}</span>
                       {m.seat === seat && <span className="tag gold">{t('common.you')}</span>}
                       {m.seat === room.hostSeat && <span className="tag">{t('common.host')}</span>}
+                      {m.bot && <span className="tag info">{t('common.bot')}</span>}
                       <span className="grow" />
+                      {m.bot && isHost && (
+                        <button className="btn ghost small" aria-label={t('lobby.removeBotN', { name: m.name })} onClick={() => send({ t: 'removeBot', seat: m.seat })}>
+                          {t('lobby.removeBot')}
+                        </button>
+                      )}
                       <span className={`conn-dot${m.connected ? ' on' : ''}`} title={m.connected ? '' : t('pl.offline')} />
                       {!m.connected && <span className="sr-only">{t('pl.offline')}</span>}
                     </li>
@@ -127,9 +135,20 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     <li key={`free-${i}`} className="banner empty">
                       <span className="banner-flag" aria-hidden />
                       <span className="banner-name">{t('lobby.free')}</span>
+                      <span className="grow" />
+                      {i === 0 && isHost && (
+                        <button className="btn small" disabled={!botsFit} aria-describedby={botsFit ? undefined : 'bot-why'} onClick={() => send({ t: 'addBot' })}>
+                          {t('lobby.addBot')}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
+                {isHost && free > 0 && !botsFit && (
+                  <p id="bot-why" className="muted small">
+                    {t('lobby.botsClassicOnly')}
+                  </p>
+                )}
                 <div className="field">
                   <span>{t('lobby.color')}</span>
                   <div className="colors" role="radiogroup" aria-label={t('lobby.color')}>
@@ -207,7 +226,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           role="radio"
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
-                          disabled={!isHost}
+                          disabled={!isHost || (hasBots && m !== 'classic')}
                           onClick={() =>
                             !on &&
                             cfg(
@@ -233,6 +252,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                     })}
                   </div>
                 </div>
+                {isHost && hasBots && <p className="muted small">{t('lobby.botsFirst')}</p>}
                 {seaOn && <p className="muted small">{t('lobby.seaTarget')}</p>}
                 {knightsOn && <p className="muted small">{t('lobby.knightsTarget')}</p>}
                 {rushOn && (
@@ -283,7 +303,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                           role="radio"
                           aria-checked={on}
                           className={`dice-opt${on ? ' on' : ''}`}
-                          disabled={!isHost || ((rushOn || knightsOn) && d === 'tabletop')}
+                          disabled={!isHost || ((rushOn || knightsOn || hasBots) && d === 'tabletop')}
                           onClick={() => !on && cfg({ dice: d })}
                         >
                           <span className="dice-opt-ico" aria-hidden>

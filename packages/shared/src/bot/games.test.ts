@@ -55,6 +55,16 @@ describe('whole games', () => {
   });
 });
 
+describe('longest road', () => {
+  it('a shared longest road is nobody\'s: the bot does not take itself for the winner', () => {
+    // both once ended with everybody passing for ever
+    for (const seed of [10363, 11482]) {
+      const r = playGame({ config: config(seed), brains: [v0, v0, v0, v0], maxTurns: 300 });
+      expect(r.stuck, `seed ${seed}`).toBe(false);
+    }
+  });
+});
+
 describe('trade manners', () => {
   it('offers at most twice a turn, never repeats a refused offer, never deals with a rival about to win', () => {
     let offers = 0;

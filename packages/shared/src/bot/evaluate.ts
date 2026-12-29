@@ -181,7 +181,7 @@ export function raceOf(view: PlayerView, seat: Seat, x: Extra, w: Weights, reach
   let route = 0;
   let points = x.points ?? 0;
   const len = routeLength(view, seat);
-  const beat = Math.max(MIN_ROUTE_FOR_BONUS, view.longestRoute.owner === null || own ? 0 : view.longestRoute.length + 1);
+  const beat = Math.max(MIN_ROUTE_FOR_BONUS, own ? 0 : view.longestRoute.length + 1);
   if (!own) {
     if (len >= beat) points += 2;
     else route = beat - len;

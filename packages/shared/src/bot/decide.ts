@@ -11,7 +11,7 @@ import {
   validRoadEdges,
 } from '../engine/rules';
 import { type Rng, nextFloat, seedToState } from '../engine/rng';
-import { type Action, type PlayerView, RESOURCES, type Resource, type ResourceBag, type Seat, type TradeOffer, emptyBag } from '../types';
+import { type Action, MIN_ROUTE_FOR_BONUS, type PlayerView, RESOURCES, type Resource, type ResourceBag, type Seat, type TradeOffer, emptyBag } from '../types';
 import { COST, type Extra, type Vec, covers, geo, plus, raceOf, rivalDistances, rounds, seatExtra, spotValue, sum, vec, yieldAt } from './evaluate';
 import { type BotMemory, offerKey } from './memory';
 import type { Weights } from './weights.v0';
@@ -101,12 +101,18 @@ class Thinker {
   private rng: Rng;
   private cached = new Map<Seat, number>();
 
+  readonly view: PlayerView;
+
   constructor(
-    readonly view: PlayerView,
+    seen: PlayerView,
     readonly memory: BotMemory,
     readonly w: Weights,
     seed: number,
   ) {
+    // nobody holds the longest road while two share it: keep its length, it still has to be beaten
+    const shared = seen.longestRoute.owner === null ? Math.max(...seen.players.map((p) => routeLength(seen, p.seat))) : 0;
+    const view = shared >= MIN_ROUTE_FOR_BONUS ? { ...seen, longestRoute: { owner: null, length: shared } } : seen;
+    this.view = view;
     this.me = view.you!;
     this.target = view.config.targetPoints;
     this.rng = { s: seedToState(seed) };
@@ -242,7 +248,7 @@ class Thinker {
         if (!roadSpotOk(view, me, e.id)) continue;
         const next: PlayerView = { ...view, roads: { ...view.roads, [e.id]: me } };
         const now = routeLength(next, me);
-        const takes = holder.owner !== me && now >= 5 && now > holder.length;
+        const takes = holder.owner !== me && now >= MIN_ROUTE_FOR_BONUS && now > holder.length;
         if (holder.owner === me || takes) next.longestRoute = { owner: me, length: now };
         step({ type: 'buildRoad', edge: e.id }, 'road', {
           view: next,

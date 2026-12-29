@@ -130,7 +130,7 @@ describe('bots in the lobby', () => {
     expect(members(c)).toHaveLength(3);
   });
 
-  it.each([{ variant: 'rush' }, { variant: 'sea' }, { variant: 'knights' }, { dice: 'tabletop' }] as Partial<LobbyConfig>[])('not with %o, and that cannot be chosen while a bot sits', (config) => {
+  it.each([{ variant: 'rush' }, { variant: 'sea' }, { variant: 'knights' }, { dice: 'tabletop' }, { targetPoints: 13 }] as Partial<LobbyConfig>[])('not with %o, and that cannot be chosen while a bot sits', (config) => {
     const other = host(0, config);
     say(other.c, { t: 'addBot' });
     expect(other.c.last('error').code).toBe('botsClassicOnly');
@@ -291,6 +291,23 @@ describe('bots in a game', () => {
       vi.advanceTimersByTime(1000);
     }
     expect(stateOf(code).current).toBe(0);
+  });
+
+  it('a pause or resume that cannot be saved changes nothing: the bots go on, and it can be tried again', () => {
+    const { c, code } = host(1);
+    say(c, { t: 'start' });
+    playOn(c, code, 60_000, (s) => s.current === 1);
+    say(c, { t: 'pause' });
+    vi.spyOn(store, 'saveRoom').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    say(c, { t: 'unpause' });
+    expect(c.last('error').code).toBe('internal');
+    say(c, { t: 'unpause' });
+    expect(c.last('room').room.status).toBe('playing');
+    const n = actionsOf(code);
+    vi.advanceTimersByTime(12_100);
+    expect(actionsOf(code)).toBeGreaterThan(n);
   });
 
   it('a failed write changes nothing and is tried again', () => {

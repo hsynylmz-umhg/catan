@@ -132,3 +132,17 @@
 - **İnşa kartları** (`hud/BuildTiles.tsx`): Yol, Gemi (Seferler), Oba, Kale, Ferman (Muhafızlar'da yok) bedel noktaları ve durumla dock'ta bekler; hazırsa yerleştirir/satın alır, eksikse paneli tam eksiklerle açar (Hekim indirimi dahil). Takas taslağı varken "Takasla ✓" / "Takasla eksik" gösterir. Sur ve gemi taşıma "Diğer" kartına taşındı; eski Banka/Takas pencereleri ve İnşa/Banka/Takas düğmeleri kaldırıldı.
 - **Klavye (PC):** 1–5 kaynak iste (6–8 mal), Shift+rakam ver, B sekme, Enter gönder, Esc kapat/vazgeç, Q W E R T Y soldan sağa inşa kartları (sonra Diğer), Space zar at / turu bitir. Yazarken ve pencere açıkken çalışmaz; PC'de kartlarda tuş ipuçları görünür.
 - Doğrulama: typecheck, test (takas mantığı + klasik/deniz/muhafızlar motor uyum testleri) ve build temiz. Tarayıcıda klasik, Seferler, Muhafızlar ve RUSH demoları mobil (375px) ve PC (1280px) boyutunda; teklif, banka (çoklu kart dahil), eksikten takasa, Ferman alma, Diğer, kilit ve klavye akışları denendi. Klasik demo takası uygulamadığı için klasik takas motor testleriyle doğrulandı.
+
+## 2026-12-29 — Uzman bot v0, klasik mod (`feat/bots-v0` dalı)
+- `packages/shared/src/bot/`: hafıza (açık olaylardan rakip eli tahmini), hedefe kalan tur tahmini, karar (kendi turunda 3 adım ileri arama), ağırlıklar `weights.v0.ts`. Tasarım ve plan `docs/superpowers/` altında.
+- Sunucu: lobiden bot ekleme/çıkarma, bot koltukları insanla aynı hamle yolundan oynar; bağlı insan yokken durur, yeniden başlatmada sürer. Yazılamayan hamle artık odayı eski hâline döndürür.
+- `npm run bots`: iki botu aynı tahta ve zarla, koltuk değiştirerek oynatır.
+- Ölçümler (1000 oyun, tohum 1, bir v0'a karşı üç rakip; eşit oyuncu %25 kazanır):
+  - `random`: %100,0 (%98,5–100), 55 tur. `basit`: %89,2 (%87,1–91,3), 78 tur. Takılan oyun 0, reddedilen hamle 0.
+  - Hedef 12: 2–6 kişi, standart ve büyük haritada 4.500'den çok bot oyununda takılma 0.
+  - Karar süresi (bu bilgisayarda): ortalama 0,7–1,1 ms, %99'u 13 ms altında, en uzun 97 ms.
+  - Yazılan satır: eylem başına 3, olay başına 2 (wrangler dev'de `rowsWritten` ile ölçüldü). Dört botluk kayıt 374 eylem + 395 olay = yaklaşık 1.900 satır; ücretsiz 100.000 satır/gün ile günde yaklaşık 50 oyun.
+- Ağırlık denemesi: 24 tek değişiklik, öne çıkanlar başka tohumlarda yeniden denendi. Kazananlar: kartı erken kullanma primi 0,06 → 0,3 ve ferman değeri 0,15 → 0,7 (birlikte %35,4, eşitlik %25); yola prim verilmemesi (%30,9).
+- Kendi kendine oyunda bulunup düzeltilen hatalar: paylaşılan en uzun yolu bot kendinin sanıyordu; birbirine komşu iki köşeyi ayrı ayrı kurulabilir sayıp son obayı hiç kurmuyordu.
+- Karar: odada bot varken hedef en çok 12. 13–14'te kalabalık tahtada köşeler ve deste tükenip kimse kazanamayabiliyor (dört botla 14'te oyunların yaklaşık %10'u).
+- Bilinen zayıflıklar: rakibin sonraki hamlesini aramaz; takası yalnızca tek tür eksik için açar; yalnızca dört kişilik oyunda ayarlandı; insana karşı gücü ölçülmedi.

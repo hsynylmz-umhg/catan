@@ -255,7 +255,6 @@ class Thinker {
           hand: n.freeRoads > 0 ? hand : plus(hand, COST.road, -1),
           freeRoads: Math.max(0, n.freeRoads - 1),
           points: n.points + (takes ? 2 : 0),
-          used: n.used + 2,
           bonus: n.bonus + (now > len ? 1e-3 : 0),
         });
       }
@@ -601,8 +600,12 @@ function respond(t: Thinker, trade: TradeOffer): Decision {
 
 /** The own offer is answered (or waited long enough): the least dangerous taker, or drop it. */
 function settle(t: Thinker, trade: TradeOffer): Decision {
-  const takers = t.rivals.filter((s) => trade.responses[s] === 'accept' && !t.nearWin(s)).sort((a, b) => t.far(b) - t.far(a));
-  if (takers.length && covers(t.hand(), vec(trade.give))) return { action: { type: 'confirmTrade', with: takers[0]! }, why: why('confirm', 0) };
+  const [give, want] = [vec(trade.give), vec(trade.want)];
+  const accepted = t.rivals.filter((s) => trade.responses[s] === 'accept');
+  const mine = accepted.length && covers(t.hand(), give) ? t.ownGain(want, give) : 0;
+  // the offer went to everybody, also to those it would help more than us
+  const takers = accepted.filter((s) => t.fair(mine, s, Math.max(0, t.rivalGain(s, give, want)))).sort((a, b) => t.far(b) - t.far(a));
+  if (takers.length) return { action: { type: 'confirmTrade', with: takers[0]! }, why: why('confirm', 0) };
   return { action: { type: 'cancelTrade' }, why: why('cancel', 0) };
 }
 

@@ -111,6 +111,7 @@ export function rivalDistances(view: PlayerView, seat: Seat): number[] {
 }
 
 interface Spot {
+  vertex: number;
   roads: number;
   gain: Vec;
   port: number;
@@ -172,10 +173,14 @@ export function raceOf(view: PlayerView, seat: Seat, x: Extra, w: Weights, reach
     const rival = reach ? reach[v]! : 99;
     if (rival < d) continue;
     const y = yieldAt(view, v, 1);
-    spots.push({ roads: d, gain: rival === d && d > 0 ? y.map((q) => q * w.contested) : y, port: g.port[v]! });
+    spots.push({ vertex: v, roads: d, gain: rival === d && d > 0 ? y.map((q) => q * w.contested) : y, port: g.port[v]! });
   }
   spots.sort((a, b) => (sum(b.gain) + 0.3) / (b.roads + 2) - (sum(a.gain) + 0.3) / (a.roads + 2));
-  spots.length = Math.min(spots.length, 5);
+  // an outpost closes the corners next to it: of two neighbours only the better one can still be had
+  const open: Spot[] = [];
+  for (const s of spots) {
+    if (open.length < 5 && !open.some((o) => view.board.vertices[s.vertex]!.adjacent.includes(o.vertex))) open.push(s);
+  }
 
   const own = view.longestRoute.owner === seat;
   let route = 0;
@@ -199,7 +204,7 @@ export function raceOf(view: PlayerView, seat: Seat, x: Extra, w: Weights, reach
     income,
     rates: RESOURCES.map((r) => bankRate(view, seat, r)),
     ups,
-    spots,
+    spots: open,
     left: { road: 15 - roads, outpost: 5 - outposts, keep: 4 - keeps },
     route,
     guard,
@@ -329,11 +334,12 @@ export function rounds(r: Race, target: number, w: Weights): number {
         cards--;
       });
     }
-    if (!take) return FAR;
+    // out of reach, but a point more still counts: otherwise taking the last corner would look like a loss
+    if (!take) return FAR + missing;
     hand = after(cost, hand, income, rates, wait);
     t += wait;
     (take as () => void)();
-    if (t >= FAR) return FAR;
+    if (t >= FAR) return FAR + target - points;
   }
   return points < target - 1e-6 ? Math.min(FAR, t + 4 * (target - points)) : t;
 }

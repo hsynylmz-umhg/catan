@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction } from '../engine/game';
+import { outpostSpotOk } from '../engine/rules';
 import { bag, blankMain, checkInvariants, edit } from '../engine/testkit';
 import { eventsFor, getView } from '../engine/view';
 import type { GameConfig, GameState, Seat } from '../types';
@@ -10,6 +11,7 @@ import { V0 } from './weights.v0';
 
 const config = (seed: number, more: Partial<GameConfig> = {}): GameConfig => ({ mapSize: 'standard', targetPoints: 10, seed, ...more });
 const v0 = expert(V0);
+const COST_OUTPOST = ['timber', 'stone', 'grain', 'fiber'] as const;
 
 describe('whole games', () => {
   const cases: [string, number, Partial<GameConfig>][] = [
@@ -65,6 +67,27 @@ describe('longest road', () => {
   });
 });
 
+describe('the last corners', () => {
+  it('takes the point an outpost gives although it closes the corner next to it', () => {
+    // each once ended with a bot holding the cards and a legal corner, and passing for ever
+    for (const [seed, targetPoints] of [[30011, 14], [30015, 14], [30136, 13]] as const) {
+      const idle = new Map<Seat, number>();
+      playGame({
+        config: config(seed, { targetPoints }),
+        brains: [v0, v0, v0, v0],
+        maxTurns: 300,
+        onMove: (seat, { action }, _e, _t, s) => {
+          if (action.type !== 'endTurn') return;
+          const could = s.players[seat]!.resources;
+          const open = s.board.vertices.some((v) => outpostSpotOk(getView(s, seat), seat, v.id)) && COST_OUTPOST.every((r) => could[r] > 0) && Object.values(s.buildings).filter((b) => b.owner === seat && b.kind === 'outpost').length < 5;
+          idle.set(seat, open ? (idle.get(seat) ?? 0) + 1 : 0);
+          expect(idle.get(seat), `seed ${seed} seat ${seat} turn ${s.turn}`).toBeLessThan(5);
+        },
+      });
+    }
+  });
+});
+
 describe('trade manners', () => {
   it('offers at most twice a turn, never repeats a refused offer, never deals with a rival about to win', () => {
     let offers = 0;
@@ -72,12 +95,20 @@ describe('trade manners', () => {
     for (let seed = 1; seed <= 25; seed++) {
       let turn = -1;
       let made: string[] = [];
+      const last: Record<Seat, { hand: string; no: string[] }> = {};
       playGame({
         config: config(seed),
         brains: [v0, v0, v0, v0],
         onMove: (seat, { action }, _e, _t, s) => {
           if (s.turn !== turn) [turn, made] = [s.turn, []];
+          for (const p of s.players) {
+            const hand = JSON.stringify(p.resources);
+            if (last[p.seat]?.hand !== hand) last[p.seat] = { hand, no: [] };
+          }
           if (action.type === 'offerTrade') {
+            const deal = JSON.stringify([action.give, action.want]);
+            expect(last[seat]!.no, `seed ${seed} turn ${s.turn}`).not.toContain(deal);
+            last[seat]!.no.push(deal);
             const key = JSON.stringify([action.give, action.want, s.players[seat]!.resources]);
             expect(made).not.toContain(key);
             made.push(key);
@@ -107,6 +138,12 @@ describe('trade manners', () => {
     expect(decide(view, memory, V0, 1)).toBeNull();
     expect(decide(view, memory, V0, 1, { tradeExpired: true })!.action).toEqual({ type: 'cancelTrade' });
     const taken = edit(s, (x) => void (x.trade!.responses = { 1: 'decline', 2: 'accept' }));
-    expect(decide(getView(taken, 0), memory, V0, 1)!.action).toEqual({ type: 'confirmTrade', with: 2 });
+    // nothing to build with it: a taker alone does not make the deal good
+    expect(decide(getView(taken, 0), memory, V0, 1)!.action).toEqual({ type: 'cancelTrade' });
+    const useful = edit(taken, (x) => {
+      x.buildings[0] = { owner: 0, kind: 'outpost' };
+      x.players[0]!.resources = bag({ timber: 1, grain: 2, ore: 2 });
+    });
+    expect(decide(getView(useful, 0), memory, V0, 1)!.action).toEqual({ type: 'confirmTrade', with: 2 });
   });
 });

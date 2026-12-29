@@ -33,7 +33,9 @@ interface Tally {
   games: number;
   turns: number;
   stuck: number;
-  refused: string[];
+  refused: number;
+  /** A few of the refused moves, to show. */
+  samples: string[];
   /** Wins of A per board (0..4 of its four games). */
   boards: number[];
   /** Counted for A only. */
@@ -44,14 +46,14 @@ interface Tally {
   events: number;
 }
 
-function play(a: BrainMaker, b: BrainMaker, seeds: number[], more: { hidden?: boolean; quickStart?: boolean }): Tally {
-  const t: Tally = { games: 0, turns: 0, stuck: 0, refused: [], boards: [], a: {}, us: [], actions: 0, events: 0 };
+function play(a: BrainMaker, b: BrainMaker, seeds: number[], more: { targetPoints: number; hidden?: boolean; quickStart?: boolean }): Tally {
+  const t: Tally = { games: 0, turns: 0, stuck: 0, refused: 0, samples: [], boards: [], a: {}, us: [], actions: 0, events: 0 };
   const count = (k: string, n = 1) => (t.a[k] = (t.a[k] ?? 0) + n);
   for (const seed of seeds) {
     let wins = 0;
     for (let seat = 0; seat < 4; seat++) {
       const r = playGame({
-        config: { mapSize: 'standard', targetPoints: 10, seed, ...more },
+        config: { mapSize: 'standard', seed, ...more },
         brains: [0, 1, 2, 3].map((i) => (i === seat ? a : b)),
         onMove: (s, move, events, ms) => {
           t.actions++;
@@ -73,7 +75,8 @@ function play(a: BrainMaker, b: BrainMaker, seeds: number[], more: { hidden?: bo
       t.games++;
       t.turns += r.state.turn;
       if (r.stuck) t.stuck++;
-      t.refused.push(...r.refused.slice(0, 5));
+      t.refused += r.refused.length;
+      if (t.samples.length < 5) t.samples.push(...r.refused.slice(0, 5));
       if (r.state.winner === seat) wins++;
     }
     t.boards.push(wins);
@@ -84,7 +87,7 @@ function play(a: BrainMaker, b: BrainMaker, seeds: number[], more: { hidden?: bo
 const [a, b] = [arg('a', 'v0'), arg('b', 'random')];
 const boards = Math.ceil(Number(arg('games', '1000')) / 4);
 const first = Number(arg('seed', '1'));
-const more = { hidden: process.argv.includes('--hidden'), quickStart: process.argv.includes('--quick') };
+const more = { targetPoints: Number(arg('target', '10')), hidden: process.argv.includes('--hidden'), quickStart: process.argv.includes('--quick') };
 if (!(boards > 0) || !Number.isInteger(first)) throw new Error('--games and --seed must be whole numbers');
 
 if (process.send) {
@@ -114,15 +117,19 @@ if (process.send) {
   // the four games of a board belong together, so the interval is taken over boards
   const sd = Math.sqrt(wins.reduce((q, w) => q + (w - mean) ** 2, 0) / Math.max(1, wins.length - 1));
   const half = (1.96 * sd) / Math.sqrt(wins.length);
+  // all boards won (or lost) says nothing about the spread: Wilson's bound for that many equal results
+  const sure = wins.length / (wins.length + 1.96 ** 2);
+  const [low, high] = mean === 1 ? [sure, 1] : mean === 0 ? [0, 1 - sure] : [mean - half, mean + half];
   const us = parts.flatMap((t) => t.us).sort((x, y) => x - y);
   const games = sum((t) => t.games);
   const per = (k: string) => (sum((t) => t.a[k] ?? 0) / games).toFixed(2);
   const pct = (x: number) => `${(100 * Math.min(1, Math.max(0, x))).toFixed(1)}%`;
   const raids = ['banditBlock', 'banditLeader', 'banditNeed'].map((k) => sum((t) => t.a[k] ?? 0));
   const share = (i: number) => pct(raids[i]! / Math.max(1, raids[0]! + raids[1]! + raids[2]!));
-  const refused = parts.flatMap((t) => t.refused);
+  const refused = sum((t) => t.refused);
+  const samples = [...new Set(parts.flatMap((t) => t.samples))].slice(0, 5);
   console.log(`${a} (1) vs ${b} (3): ${games} games on ${wins.length} boards, seed ${first}, ${((Date.now() - started) / 1000).toFixed(0)} s
-  A wins         ${pct(mean)}  (95% CI ${pct(mean - half)} – ${pct(mean + half)}; an equal player wins 25%)
+  A wins         ${pct(mean)}  (95% CI ${pct(low)} – ${pct(high)}; an equal player wins 25%)
   turns          ${(sum((t) => t.turns) / games).toFixed(1)} per game
   A builds       road ${per('road')}, oba ${per('outpost')}, kale ${per('keep')}, decree ${per('card')}
   A trades       bank ${per('bank')}, offers ${per('offers')}, done with players ${per('deals')}
@@ -131,5 +138,5 @@ if (process.send) {
   A decides in   ${(us.reduce((q, x) => q + x, 0) / us.length / 1000).toFixed(2)} ms mean, ${(us[Math.floor(us.length * 0.99)]! / 1000).toFixed(2)} ms p99, ${(us[us.length - 1]! / 1000).toFixed(1)} ms max
   log            ${(sum((t) => t.actions) / games).toFixed(0)} actions, ${(sum((t) => t.events) / games).toFixed(0)} events per game
   stuck          ${sum((t) => t.stuck)}
-  refused moves  ${refused.length}${refused.length ? `\n    ${[...new Set(refused)].slice(0, 5).join('\n    ')}` : ''}`);
+  refused moves  ${refused}${samples.map((x) => `\n    ${x}`).join('')}`);
 }

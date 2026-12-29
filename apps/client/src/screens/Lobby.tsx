@@ -1,4 +1,4 @@
-import { DEFAULT_RUSH, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, type MapSize, type RoomInfo } from '@kervan/shared';
+import { BOT_MAX_TARGET, DEFAULT_RUSH, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, type MapSize, type RoomInfo } from '@kervan/shared';
 import { useStore } from '../store';
 import { useNames, useT, useThemeDef } from '../hooks';
 import { ThemePicker } from '../hud/Menu';
@@ -39,10 +39,15 @@ export function Lobby({ room }: { room: RoomInfo }) {
   const seaOn = room.config.variant === 'sea';
   // Wardens: digital dice only (the server rolls the event die), no quick start, target 10–16
   const knightsOn = room.config.variant === 'knights';
-  const [minTarget, maxTarget] = knightsOn ? KNIGHTS_TARGETS : seaOn ? [10, 16] : [8, 14];
+  const [minTarget, maxTarget] = knightsOn ? KNIGHTS_TARGETS : seaOn ? [10, 16] : [8, room.members.some((m) => m.bot) ? BOT_MAX_TARGET : 14];
   const rushCfg = room.config.rush ?? DEFAULT_RUSH;
   const hasBots = room.members.some((m) => m.bot);
-  const botsFit = room.config.variant === 'classic' && room.config.dice === 'digital';
+  const botsFit = room.config.variant === 'classic' && room.config.dice === 'digital' && room.config.targetPoints <= BOT_MAX_TARGET;
+  // the pressed button may go away with its row: keep the keyboard in the list
+  const bots = (msg: { t: 'addBot' } | { t: 'removeBot'; seat: number }, last: boolean) => {
+    send(msg);
+    if (last) document.getElementById('players-title')?.focus();
+  };
   const cfg = (c: Partial<RoomInfo['config']>) => send({ t: 'config', config: c });
 
   return (
@@ -110,7 +115,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
 
             <section className="lacquer" aria-labelledby="players-title">
               <header className="panel-head strip">
-                <h2 id="players-title">{t('lobby.players', { n, max: room.maxPlayers })}</h2>
+                <h2 id="players-title" tabIndex={-1}>{t('lobby.players', { n, max: room.maxPlayers })}</h2>
               </header>
               <div className="panel-body">
                 <ul className="banners">
@@ -123,7 +128,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                       {m.bot && <span className="tag info">{t('common.bot')}</span>}
                       <span className="grow" />
                       {m.bot && isHost && (
-                        <button className="btn ghost small" aria-label={t('lobby.removeBotN', { name: m.name })} onClick={() => send({ t: 'removeBot', seat: m.seat })}>
+                        <button className="btn ghost small" aria-label={t('lobby.removeBotN', { name: m.name })} onClick={() => bots({ t: 'removeBot', seat: m.seat }, true)}>
                           {t('lobby.removeBot')}
                         </button>
                       )}
@@ -137,7 +142,7 @@ export function Lobby({ room }: { room: RoomInfo }) {
                       <span className="banner-name">{t('lobby.free')}</span>
                       <span className="grow" />
                       {i === 0 && isHost && (
-                        <button className="btn small" disabled={!botsFit} aria-describedby={botsFit ? undefined : 'bot-why'} onClick={() => send({ t: 'addBot' })}>
+                        <button className="btn small" disabled={!botsFit} aria-describedby={botsFit ? undefined : 'bot-why'} onClick={() => bots({ t: 'addBot' }, free === 1)}>
                           {t('lobby.addBot')}
                         </button>
                       )}

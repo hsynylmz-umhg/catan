@@ -27,7 +27,7 @@ export interface Weights {
   /** Production counted for a spot a rival reaches equally fast. */
   contested: number;
   // ----- own turn, in rounds -----
-  /** For every card put to use now rather than later. */
+  /** For every card put to use now rather than later; not for roads: they run out, and most lead nowhere. */
   tempo: number;
   /** Bonus of an unknown decree card beyond points and raiders. */
   card: number;

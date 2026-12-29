@@ -27,7 +27,7 @@ export interface BotMemory {
   freeRoads: number;
   /** Offers this seat made this turn. */
   offers: number;
-  /** This seat's open offer as last seen, and the ones nobody took (`offerKey` + the hand they were made with). */
+  /** This seat's open offer as last seen, and the ones nobody took with the hand it holds now. */
   openOffer: string | null;
   refused: string[];
   /** Hidden setup: where a seat took its starting goods; their kinds become known when the map is shown. */
@@ -106,7 +106,6 @@ export function observe(memory: BotMemory, view: PlayerView, events: readonly Ga
         m.started = true;
         m.freeRoads = 0;
         m.offers = 0;
-        m.refused = [];
         break;
       case 'built':
         if (!m.started) {
@@ -196,6 +195,8 @@ export function observe(memory: BotMemory, view: PlayerView, events: readonly Ga
     if (p.seat === you) m.est[p.seat] = { ...p.resources! };
     else if (Math.abs(bagTotal(m.est[p.seat]!) - p.resourceCount) > 1e-6) scaleTo(m.est[p.seat]!, p.resourceCount);
   }
+  // a refused offer stays refused until the own hand changes
+  if (you !== null && RESOURCES.some((r) => m.est[you]![r] !== memory.est[you]![r])) m.refused = [];
   if (you !== null && view.trade?.from === you) m.openOffer = offerKey(view.trade.give, view.trade.want, view.players[you]!.resources!);
   return m;
 }

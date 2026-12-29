@@ -1,6 +1,6 @@
 // Room logic, independent of sockets: a "client" is anything that can receive ServerMsg objects.
 import { randomBytes, randomInt } from 'node:crypto';
-import { DEFAULT_RUSH, EVENT_FACES, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, V0, applyAction, createGame, decide, duty, eventsFor, getView, newMemory, observe, rushAutoBandit, rushPaused, rushRoll, safeMove } from '@kervan/shared';
+import { BOT_MAX_TARGET, DEFAULT_RUSH, EVENT_FACES, KNIGHTS_TARGET, KNIGHTS_TARGETS, PLAYER_COLORS, RUSH_DISCARD_OVER, RUSH_INTERVALS, V0, applyAction, createGame, decide, duty, eventsFor, getView, newMemory, observe, rushAutoBandit, rushPaused, rushRoll, safeMove } from '@kervan/shared';
 import type {
   Action,
   BotMemory,
@@ -659,8 +659,14 @@ export class RoomManager {
     const { room } = ctx;
     if (ctx.member.seat !== room.hostSeat) return this.err(client, 'notHost');
     if (room.status !== (pause ? 'playing' : 'paused')) return this.err(client, 'badRequest');
+    const before = room.status;
     room.status = pause ? 'paused' : 'playing';
-    this.touch(room);
+    try {
+      this.touch(room);
+    } catch (e) {
+      room.status = before; // not saved: the table goes on as everybody still sees it
+      throw e;
+    }
     this.log(`room ${room.code} ${pause ? 'paused' : 'resumed'}`);
     this.broadcastRoom(room);
     this.sync(room);
@@ -955,7 +961,7 @@ export class RoomManager {
 }
 
 /** Bots know the classic rules and need dice the server rolls. */
-const botsAllowed = (c: LobbyConfig) => c.variant === 'classic' && c.dice === 'digital';
+const botsAllowed = (c: LobbyConfig) => c.variant === 'classic' && c.dice === 'digital' && c.targetPoints <= BOT_MAX_TARGET;
 
 function randomCode(): string {
   let out = '';

@@ -125,12 +125,15 @@ export type ServerErrorCode =
   | 'badRequest'
   | 'rejected'
   | 'requestGone'
-  /** Bots play the classic mode with digital dice only. */
+  /** Bots play the classic mode with digital dice, to BOT_MAX_TARGET points at most. */
   | 'botsClassicOnly'
   /** That setting needs the bots out of the room first. */
   | 'botsFirst'
   // plus any ActionError code from the engine, forwarded verbatim
   | (string & {});
+
+/** Highest target with a bot in the room: above it the board and the deck can run out before anybody wins. */
+export const BOT_MAX_TARGET = 12;
 
 // ----- REST -----
 /** GET /api/rooms/:code -> RoomSummary | 404. Used by the home screen to list "my saved games". */
